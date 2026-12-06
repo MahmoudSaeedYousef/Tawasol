@@ -135,16 +135,23 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
-if (app.Environment.IsDevelopment())
+// Swagger: يعمل دائماً في Development، وفي أي بيئة أخرى فقط عند Swagger:Enabled=true.
+// الواجهة على /swagger، والجذر / يحوّل إليها. لا علاقة له بالمصادقة: نقاط النهاية المحمية تبقى محمية.
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
 {
     app.UseSwagger();
     app.UseSwaggerUI(options =>
     {
-        options.SwaggerEndpoint("/swagger/v1/swagger.json", "v1");
-        options.RoutePrefix = string.Empty;
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "Tawasol API v1");
+        options.RoutePrefix = "swagger";
     });
 
-    // Temporarily disable automatic migration to break the cycle
+    app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+}
+
+// الترحيل والبذر عند البدء خلف إعداد صريح (مفعّل في appsettings.Development.json فقط)
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
     await DatabaseInitializer.InitializeDatabaseAsync(app.Services);
     await IdentityDataSeeder.SeedDataAsync(app.Services);
 }

@@ -16,8 +16,5 @@ public class CaseItemConfiguration : IEntityTypeConfiguration<CaseItem>
 
         builder.Property(x => x.Type)
             .HasConversion<string>();
-
-        builder.Property(x => x.TargetAmount)
-            .HasColumnType("decimal(18,2)");
     }
 }

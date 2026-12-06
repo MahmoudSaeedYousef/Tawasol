@@ -15,10 +15,8 @@ public static class DatabaseInitializer
         {
             // Migrate Application Database
             var context = services.GetRequiredService<AppDbContext>();
-            if (context.Database.IsSqlServer())
-            {
-                await context.Database.MigrateAsync();
-            }
+            // يعمل مع أي مزود (SQL Server أو Postgres). التشغيل نفسه يتحكم فيه Database:MigrateOnStartup
+            await context.Database.MigrateAsync();
 
             // // Migrate Identity Database
             // var identityContext = services.GetRequiredService<AppIdentityDbContext>();

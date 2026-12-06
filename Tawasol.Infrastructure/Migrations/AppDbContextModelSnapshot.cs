@@ -206,7 +206,8 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<string>("Status")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
 
                     b.Property<decimal>("TargetAmount")
                         .HasColumnType("decimal(18,2)");
@@ -219,6 +220,8 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedBy");
+
+                    b.HasIndex("Status", "CreatedAt");
 
                     b.ToTable("Cases");
                 });
@@ -284,8 +287,8 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("TargetAmount")
-                        .HasColumnType("decimal(18,2)");
+                    b.Property<int>("TargetAmount")
+                        .HasColumnType("int");
 
                     b.Property<string>("Type")
                         .IsRequired()
@@ -373,6 +376,8 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CaseItemId", "Status");
 
                     b.ToTable("InKindDonations");
                 });
@@ -583,9 +588,13 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<string>("Category")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Category")
+                        .IsUnique();
 
                     b.ToTable("Wallets");
                 });

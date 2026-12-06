@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -31,7 +32,18 @@ public static class IdentityDataSeeder
             }
         }
 
-        // 2. Seed Admin (Hakim)
+        // 2. Seed Wallets: خزنة لكل فئة، والفحص يمنع التكرار عند إعادة التشغيل
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        foreach (var category in Enum.GetValues<WalletCategory>())
+        {
+            if (!await dbContext.Wallets.AnyAsync(w => w.Category == category))
+            {
+                dbContext.Wallets.Add(new Wallet(category));
+            }
+        }
+        await dbContext.SaveChangesAsync();
+
+        // 3. Seed Admin (Hakim)
         // رقم الحكيم من الإعدادات، وكلمة السر لا تُكتب في الكود: تُقرأ من Seed:HakimPassword
         // (متغير بيئة أو User Secrets). إن غابت، لا نُنشئ الحكيم ونطبع تحذيراً واضحاً.
         var adminPhone = configuration["Seed:HakimPhone"] ?? "000000";

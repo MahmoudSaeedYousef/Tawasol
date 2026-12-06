@@ -12,7 +12,12 @@ public class WalletConfiguration : IEntityTypeConfiguration<Wallet>
 
         builder.Property(x => x.Category)
             .HasConversion<string>()
+            .HasMaxLength(30)
             .IsRequired();
+
+        // خزنة واحدة لكل فئة
+        builder.HasIndex(x => x.Category)
+            .IsUnique();
 
         builder.Property(x => x.Balance)
             .HasColumnType("decimal(18,2)");

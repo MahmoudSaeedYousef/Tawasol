@@ -34,7 +34,11 @@ public class CaseConfiguration : IEntityTypeConfiguration<Case>
             .HasColumnType("decimal(18,2)");
 
         builder.Property(c => c.Status)
-            .HasConversion<string>();
+            .HasConversion<string>()
+            .HasMaxLength(30);
+
+        // فهرس لقوائم الحالات حسب الحالة والأحدث
+        builder.HasIndex(c => new { c.Status, c.CreatedAt });
 
         builder.Property(c => c.CaseType)
             .IsRequired()

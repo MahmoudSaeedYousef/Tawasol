@@ -1,33 +1,60 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Tawasol.Application.Interfaces.Services;
+using Tawasol.Domain.Exceptions;
 
 namespace Tawasol.Infrastructure.Services;
 
 public class LocalFileService : IFileService
 {
     private readonly IWebHostEnvironment _environment;
+    private readonly IConfiguration _configuration;
     private readonly string[] _allowedExtensions = { ".jpg", ".jpeg", ".png", ".pdf" };
     private const long MaxFileSize = 5 * 1024 * 1024; // 5MB
 
-    public LocalFileService(IWebHostEnvironment environment)
+    public LocalFileService(IWebHostEnvironment environment, IConfiguration configuration)
     {
         _environment = environment;
+        _configuration = configuration;
+    }
+
+    // الملفات تُخزَّن خارج wwwroot (انظر UploadStorage)، وتُقدَّم من نقطة محمية. الرابط المحفوظ في الداتابيز يبقى /uploads/...
+    private string UploadsRoot => UploadStorage.GetRoot(_configuration, _environment.ContentRootPath);
+
+    // يتحقق من أن بداية الملف (Magic Bytes) تطابق الامتداد: ملف تنفيذي مُعاد تسميته .jpg يُرفض
+    private static bool HasValidSignature(Stream stream, string extension)
+    {
+        var header = new byte[8];
+        var read = stream.Read(header, 0, header.Length);
+        stream.Position = 0;
+
+        return extension switch
+        {
+            ".jpg" or ".jpeg" => read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
+            ".png" => read >= 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47
+                      && header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A && header[7] == 0x0A,
+            ".pdf" => read >= 4 && header[0] == 0x25 && header[1] == 0x50 && header[2] == 0x44 && header[3] == 0x46,
+            _ => false
+        };
     }
 
     public async Task<string> SaveFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken ct = default)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
         if (!_allowedExtensions.Contains(extension))
-            throw new Exception($"Invalid file extension: {extension}");
+            throw new DomainException($"Invalid file extension: {extension}");
 
         // Attempt to check length if seekable, otherwise proceed (validation happened at API level)
         if (fileStream.CanSeek && fileStream.Length > MaxFileSize)
-            throw new Exception("File size exceeds limit (5MB).");
+            throw new DomainException("File size exceeds limit (5MB).");
 
-        var rootPath = _environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
-        var uploadsFolder = Path.Combine(rootPath, "uploads", folderName);
-        
+        if (fileStream.CanSeek && !HasValidSignature(fileStream, extension))
+            throw new DomainException("File content does not match its extension.");
+
+        var uploadsFolder = UploadStorage.Resolve(UploadsRoot, folderName)
+            ?? throw new DomainException("Invalid upload folder.");
+
         if (!Directory.Exists(uploadsFolder))
             Directory.CreateDirectory(uploadsFolder);
 
@@ -47,18 +74,35 @@ public class LocalFileService : IFileService
         {
             if (file == null || file.Length == 0) return string.Empty;
 
-            // ⚡ حزام الأمان: لو الـ WebRootPath بـ null، استخدم مجلد تشغيل التطبيق الحالي كبديل آمن
-            var rootPath = _environment.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
-        
-            // تحديد مسار الـ uploads
-            var uploadsFolder = Path.Combine(rootPath, "uploads", subFolder);
+            // الامتداد من القائمة المسموحة فقط، والحجم، ومطابقة المحتوى للامتداد
+            var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!_allowedExtensions.Contains(extension))
+                throw new DomainException($"Invalid file extension: {extension}");
+
+            if (file.Length > MaxFileSize)
+                throw new DomainException("File size exceeds limit (5MB).");
+
+            await using (var checkStream = file.OpenReadStream())
+            {
+                // OpenReadStream قد لا يدعم Position، فننسخ البداية فقط
+                var header = new byte[8];
+                var read = await checkStream.ReadAsync(header.AsMemory(0, header.Length));
+                using var headerStream = new MemoryStream(header, 0, read);
+                if (!HasValidSignature(headerStream, extension))
+                    throw new DomainException("File content does not match its extension.");
+            }
+
+            // تحديد مسار الـ uploads (خارج wwwroot)
+            var uploadsFolder = UploadStorage.Resolve(UploadsRoot, subFolder)
+                ?? throw new DomainException("Invalid upload folder.");
     
             // إنشاء الفولدر لو مش موجود (هنا هيخلق الـ wwwroot والـ uploads مع بعض لو مش موجودين)
             if (!Directory.Exists(uploadsFolder))
                 Directory.CreateDirectory(uploadsFolder);
 
             // توليد اسم فريد للملف عشان نمنع التكرار (Unique Name)
-            var fileName = $"{Guid.NewGuid()}_{Path.GetFileName(file.FileName)}";
+            // الاسم من الخادم فقط (Guid + الامتداد المسموح)، لا من اسم الملف القادم من العميل
+            var fileName = $"{Guid.NewGuid()}{extension}";
             var filePath = Path.Combine(uploadsFolder, fileName);
 
             using (var stream = new FileStream(filePath, FileMode.Create))
@@ -78,9 +122,13 @@ public class LocalFileService : IFileService
 
     public void DeleteFile(string filePath)
     {
-        var rootPath = _environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
-        var fullPath = Path.Combine(rootPath, filePath.TrimStart('/'));
-        if (File.Exists(fullPath))
+        // المسار المحفوظ بصيغة /uploads/<folder>/<name>: نحذف البادئة ونحل المسار داخل الجذر فقط
+        var relative = filePath.TrimStart('/');
+        if (relative.StartsWith("uploads/", StringComparison.OrdinalIgnoreCase))
+            relative = relative.Substring("uploads/".Length);
+
+        var fullPath = UploadStorage.Resolve(UploadsRoot, relative);
+        if (fullPath != null && File.Exists(fullPath))
             File.Delete(fullPath);
     }
 }

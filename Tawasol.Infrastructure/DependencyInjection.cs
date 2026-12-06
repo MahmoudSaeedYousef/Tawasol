@@ -42,7 +42,12 @@ public static class DependencyInjection
         services.AddIdentity<User, IdentityRole<Guid>>(options =>
             {
                 options.Password.RequireDigit = false;
-                options.Password.RequiredLength = 6;
+                options.Password.RequiredLength = 8;
+
+                // قفل الحساب: 5 محاولات خاطئة ثم 15 دقيقة
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
                 options.Password.RequireNonAlphanumeric = false;
                 options.Password.RequireUppercase = false;
                 options.Password.RequireLowercase = false;
@@ -63,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<IFileService, LocalFileService>();
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<IFcmService, FcmService>();
+        services.AddSingleton<IPhoneVerificationService, FirebasePhoneVerificationService>();
         services.AddScoped<ICaseUpdateService, CaseUpdateService>();
         services.AddScoped<IDonationRepository, DonationRepository>();
 

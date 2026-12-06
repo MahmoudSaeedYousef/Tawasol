@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Wallet> Wallets => Set<Wallet>();
     public DbSet<CaseItem> CaseItems => Set<CaseItem>();
     public DbSet<InKindDonation> InKindDonations => Set<InKindDonation>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

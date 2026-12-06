@@ -17,6 +17,7 @@ using Tawasol.Application.BackgroundJobs;
 using Tawasol.Infrastructure;
 using Tawasol.Infrastructure.Hubs;
 using Tawasol.Infrastructure.Persistence;
+using Tawasol.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -57,11 +58,22 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
+// Firebase: يتحقق عند التشغيل من ProjectId وحساب الخدمة، ويوقف التطبيق برسالة تسمي الناقص بالضبط
+FirebaseSetup.Initialize(builder.Configuration);
+
 // Layer-specific registrations
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // Auth Registration
+// سر JWT لا يُحفظ في المستودع: يأتي من User Secrets (Development) أو متغير البيئة Jwt__Secret
+var jwtSecret = builder.Configuration["Jwt:Secret"];
+if (string.IsNullOrWhiteSpace(jwtSecret) || jwtSecret.Length < 32)
+{
+    throw new InvalidOperationException(
+        "Jwt:Secret غير مضبوط أو أقصر من 32 حرفاً. اضبطه بـ dotnet user-secrets أو متغير البيئة Jwt__Secret.");
+}
+
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -78,7 +90,7 @@ builder.Services.AddAuthentication(options =>
         ValidateIssuerSigningKey = true,
         ValidIssuer = builder.Configuration["Jwt:Issuer"],
         ValidAudience = builder.Configuration["Jwt:Audience"],
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Secret"]!)),
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
         ClockSkew = TimeSpan.Zero
     };
 });
@@ -101,15 +113,23 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database");
 
-// CORS
+// CORS: الأصول المسموحة من Cors:AllowedOrigins. في Development فقط، لو القائمة فارغة، يُسمح بأي أصل.
+// خارج Development والقائمة فارغة: لا يُسمح بأي أصل متصفح (تطبيق الموبايل لا يتأثر بـ CORS).
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    options.AddPolicy("Default", policy =>
     {
-        policy.SetIsOriginAllowed(_ => true) // allow any origin
-              .AllowAnyMethod()
-              .AllowAnyHeader()
-              .AllowCredentials(); // SignalR requires credentials
+        policy.AllowAnyMethod().AllowAnyHeader();
+
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins).AllowCredentials(); // SignalR يحتاج بيانات الاعتماد
+        }
+        else if (builder.Environment.IsDevelopment())
+        {
+            policy.SetIsOriginAllowed(_ => true).AllowCredentials();
+        }
     });
 });
 
@@ -163,8 +183,17 @@ if (builder.Configuration.GetValue<bool>("Http:UseHttpsRedirection"))
     app.UseHttpsRedirection();
 }
 
+// نقل الملفات القديمة من wwwroot/uploads إلى التخزين الخاص قبل تفعيل الملفات الثابتة (مرة واحدة)
+var uploadsRoot = UploadStorage.GetRoot(app.Configuration, app.Environment.ContentRootPath);
+var movedUploads = UploadStorage.MigrateLegacyFiles(
+    app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), uploadsRoot);
+if (movedUploads > 0)
+{
+    Log.Information("تم نقل {Count} ملف من wwwroot/uploads إلى {Path}", movedUploads, uploadsRoot);
+}
+
 app.UseStaticFiles();
-app.UseCors("AllowAll");
+app.UseCors("Default");
 app.UseRateLimiter();
 
 app.UseAuthentication();
@@ -189,6 +218,7 @@ app.MapCaseEndpoints();
 app.MapDonationEndpoints();
 app.MapUserEndpoints();
 app.MapAdminEndpoints();
+app.MapFileEndpoints();
 app.MapHub<CaseHub>("/hubs/cases");
 app.MapGet("/ping", () => "pong");
 

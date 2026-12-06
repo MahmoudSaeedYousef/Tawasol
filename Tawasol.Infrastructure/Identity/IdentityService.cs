@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using Tawasol.Application.Common.Models;
@@ -10,15 +11,19 @@ using Tawasol.Application.DTOs.Auth;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
+using Tawasol.Infrastructure.Persistence;
 
 namespace Tawasol.Infrastructure.Identity;
 
 public class IdentityService(
     UserManager<User> userManager,
     SignInManager<User> signInManager,
+    AppDbContext dbContext,
     IConfiguration configuration)
     : IIdentityService
 {
+    private static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(30);
+
     public async Task<Result<AuthResponseDto>> RegisterAsync(string fullName, string phoneNumber, string password)
     {
         // مستخدم واحد: بيانات الدخول والأدوار من Identity، وبيانات المشروع في نفس الصف
@@ -32,7 +37,7 @@ public class IdentityService(
         }
 
         // الدور لا يُقرأ من جسم الطلب: كل تسجيل جديد يبدأ GeneralUser،
-        // والترقية إلى Researcher أو Hakim تتم من نقاط النهاية الإدارية فقط
+        // والترقية إلى Researcher أو Hakim تتم من نقطة النهاية الإدارية فقط
         var defaultRole = nameof(UserRole.GeneralUser);
         await userManager.AddToRoleAsync(user, defaultRole);
 
@@ -43,7 +48,20 @@ public class IdentityService(
     {
         var user = await userManager.FindByNameAsync(phoneNumber);
 
-        if (user == null || !await userManager.CheckPasswordAsync(user, password))
+        if (user == null)
+        {
+            return Result<AuthResponseDto>.Failure("Invalid phone number or password");
+        }
+
+        // lockoutOnFailure: كل محاولة خاطئة تُحسب، وبعد 5 يُقفل الحساب 15 دقيقة (حتى لو كانت الكلمة صحيحة بعدها)
+        var signIn = await signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
+
+        if (signIn.IsLockedOut)
+        {
+            return Result<AuthResponseDto>.Failure("Account is temporarily locked. Try again in 15 minutes.");
+        }
+
+        if (!signIn.Succeeded)
         {
             return Result<AuthResponseDto>.Failure("Invalid phone number or password");
         }
@@ -54,21 +72,92 @@ public class IdentityService(
 
     public async Task<Result<AuthResponseDto>> RefreshTokenAsync(string expiredToken, string refreshToken)
     {
-        var principal = GetPrincipalFromExpiredToken(expiredToken);
+        ClaimsPrincipal? principal;
+        try
+        {
+            principal = GetPrincipalFromExpiredToken(expiredToken);
+        }
+        catch
+        {
+            principal = null;
+        }
+
         if (principal == null) return Result<AuthResponseDto>.Failure("Invalid token");
 
-        var userId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
-        var user = await userManager.FindByIdAsync(userId!);
+        if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Result<AuthResponseDto>.Failure("Invalid token");
 
-        // Refresh token logic should be implemented in the User entity if needed, or managed here.
-        // For now, assuming it's not part of the core domain User properties.
-        // if (user == null || user.RefreshToken != refreshToken || user.RefreshTokenExpiryTime <= DateTime.UtcNow)
-        // {
-        //     return Result<AuthResponseDto>.Failure("Invalid refresh token");
-        // }
+        var hash = HashToken(refreshToken);
+        var stored = await dbContext.RefreshTokens
+            .FirstOrDefaultAsync(t => t.UserId == userId && t.TokenHash == hash);
+
+        if (stored == null)
+            return Result<AuthResponseDto>.Failure("Invalid refresh token");
+
+        // رمز مُبطل أو منتهٍ: لو كان مُبطلاً فهذا إعادة استخدام مشبوهة، فنُبطل كل رموز المستخدم
+        if (!stored.IsActive)
+        {
+            if (stored.RevokedAt != null)
+            {
+                var active = await dbContext.RefreshTokens
+                    .Where(t => t.UserId == userId && t.RevokedAt == null)
+                    .ToListAsync();
+                foreach (var t in active) t.Revoke();
+                await dbContext.SaveChangesAsync();
+            }
+
+            return Result<AuthResponseDto>.Failure("Invalid refresh token");
+        }
+
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        if (user == null || await userManager.IsLockedOutAsync(user))
+            return Result<AuthResponseDto>.Failure("Invalid refresh token");
+
+        // تدوير: الرمز القديم يُبطل ويصدر رمز جديد (GenerateAuthResponse يحفظ الجديد ويحفظ هذا الإبطال معه)
+        stored.Revoke();
 
         var roles = await userManager.GetRolesAsync(user);
         return await GenerateAuthResponse(user, roles);
+    }
+
+    public async Task<Result<bool>> LogoutAsync(Guid userId, string refreshToken)
+    {
+        var hash = HashToken(refreshToken);
+        var stored = await dbContext.RefreshTokens
+            .FirstOrDefaultAsync(t => t.UserId == userId && t.TokenHash == hash);
+
+        if (stored != null)
+        {
+            stored.Revoke();
+            await dbContext.SaveChangesAsync();
+        }
+
+        return Result<bool>.Success(true);
+    }
+
+    public async Task<Result<bool>> ChangeRoleAsync(Guid userId, string role)
+    {
+        if (!Enum.GetNames<UserRole>().Contains(role))
+            return Result<bool>.Failure($"Unknown role: {role}");
+
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        if (user == null) return Result<bool>.Failure("User not found");
+
+        var current = await userManager.GetRolesAsync(user);
+        if (current.Count == 1 && current[0] == role) return Result<bool>.Success(true);
+
+        if (current.Count > 0)
+        {
+            var removed = await userManager.RemoveFromRolesAsync(user, current);
+            if (!removed.Succeeded)
+                return Result<bool>.Failure(removed.Errors.Select(e => e.Description).ToList());
+        }
+
+        var added = await userManager.AddToRoleAsync(user, role);
+        if (!added.Succeeded)
+            return Result<bool>.Failure(added.Errors.Select(e => e.Description).ToList());
+
+        return Result<bool>.Success(true);
     }
 
     private async Task<Result<AuthResponseDto>> GenerateAuthResponse(User user, IEnumerable<string> roles)
@@ -76,8 +165,9 @@ public class IdentityService(
         var token = GenerateJwtToken(user, roles);
         var refreshToken = GenerateRefreshToken();
 
-        // Refresh token logic is not part of the domain User entity.
-        // await userManager.UpdateAsync(user);
+        // يُحفظ تجزئة الرمز فقط، وأي إبطال معلّق في نفس الحفظ
+        dbContext.RefreshTokens.Add(new RefreshToken(user.Id, HashToken(refreshToken), DateTime.UtcNow.Add(RefreshTokenLifetime)));
+        await dbContext.SaveChangesAsync();
 
         return Result<AuthResponseDto>.Success(new AuthResponseDto(
             user.Id.ToString(),
@@ -89,6 +179,11 @@ public class IdentityService(
             user.Points,
             user.GetTitle() // Use the domain method to get the title
         ));
+    }
+
+    private static string HashToken(string token)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
     }
 
     private string GenerateJwtToken(User user, IEnumerable<string> roles)

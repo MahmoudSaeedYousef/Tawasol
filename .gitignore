@@ -5,3 +5,6 @@ obj/
 *.user
 Logs/
 wwwroot/uploads/
+App_Data/
+
+firebase-service-account.json

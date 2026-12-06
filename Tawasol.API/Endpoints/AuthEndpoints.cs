@@ -1,10 +1,15 @@
+using System.Security.Claims;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tawasol.Application.Features.Auth.Commands.Login;
+using Tawasol.Application.Features.Auth.Commands.Logout;
 using Tawasol.Application.Features.Auth.Commands.RefreshToken;
 using Tawasol.Application.Features.Auth.Commands.Register;
 
 namespace Tawasol.API.Endpoints;
+
+public record LogoutRequest(string RefreshToken);
 
 public static class AuthEndpoints
 {
@@ -34,5 +39,14 @@ public static class AuthEndpoints
             return Results.Ok(result);
         })
         .WithName("RefreshToken");
+
+        // تسجيل الخروج: يُبطل رمز التجديد المرسل. يتطلب توكن دخول صالح.
+        group.MapPost("/logout", [Authorize] async ([FromBody] LogoutRequest body, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new LogoutCommand(userId, body.RefreshToken));
+            return Results.Ok(result);
+        })
+        .WithName("Logout");
     }
 }

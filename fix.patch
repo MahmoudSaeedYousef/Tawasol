@@ -1,0 +1,494 @@
+diff --git a/.gitignore b/.gitignore
+index 21ebcc5..666251f 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -5,3 +5,4 @@ obj/
+ *.user
+ Logs/
+ wwwroot/uploads/
++App_Data/
+diff --git a/Tawasol.API/Endpoints/FileEndpoints.cs b/Tawasol.API/Endpoints/FileEndpoints.cs
+new file mode 100644
+index 0000000..b68eba2
+--- /dev/null
++++ b/Tawasol.API/Endpoints/FileEndpoints.cs
+@@ -0,0 +1,49 @@
++using Microsoft.AspNetCore.Hosting;
++using Tawasol.Infrastructure.Services;
++
++namespace Tawasol.API.Endpoints;
++
++public static class FileEndpoints
++{
++    private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
++    {
++        [".jpg"] = "image/jpeg",
++        [".jpeg"] = "image/jpeg",
++        [".png"] = "image/png",
++        [".pdf"] = "application/pdf"
++    };
++
++    // /api/files/{path}: المسار الأساسي المحمي.
++    // /uploads/{path}: نفس المعالج، حتى تبقى الروابط القديمة المحفوظة في قاعدة البيانات تعمل بلا تعديل.
++    // الملفات تحتاج توكن دخول، إلا لو ضُبط Uploads:AllowAnonymous=true (مؤقتاً فقط لحين تحديث التطبيق).
++    public static void MapFileEndpoints(this IEndpointRouteBuilder app)
++    {
++        var config = app.ServiceProvider.GetRequiredService<IConfiguration>();
++        var allowAnonymous = config.GetValue<bool>("Uploads:AllowAnonymous");
++
++        var canonical = app.MapGet("/api/files/{**path}", Serve).WithName("GetFile");
++        var legacy = app.MapGet("/uploads/{**path}", Serve).ExcludeFromDescription();
++
++        if (!allowAnonymous)
++        {
++            canonical.RequireAuthorization();
++            legacy.RequireAuthorization();
++        }
++    }
++
++    private static IResult Serve(string path, HttpContext context, IConfiguration config, IWebHostEnvironment env)
++    {
++        var extension = Path.GetExtension(path);
++        if (!ContentTypes.TryGetValue(extension, out var contentType))
++            return Results.NotFound();
++
++        var root = UploadStorage.GetRoot(config, env.ContentRootPath);
++        var fullPath = UploadStorage.Resolve(root, path);
++        if (fullPath == null || !File.Exists(fullPath))
++            return Results.NotFound();
++
++        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
++        context.Response.Headers["Cache-Control"] = "private, max-age=3600";
++        return Results.File(fullPath, contentType, enableRangeProcessing: true);
++    }
++}
+diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
+index 0057abf..b0807ab 100644
+--- a/Tawasol.API/Program.cs
++++ b/Tawasol.API/Program.cs
+@@ -17,6 +17,7 @@ using Tawasol.Application.BackgroundJobs;
+ using Tawasol.Infrastructure;
+ using Tawasol.Infrastructure.Hubs;
+ using Tawasol.Infrastructure.Persistence;
++using Tawasol.Infrastructure.Services;
+ 
+ var builder = WebApplication.CreateBuilder(args);
+ 
+@@ -57,6 +58,9 @@ builder.Services.AddSwaggerGen(c =>
+     });
+ });
+ 
++// Firebase: يتحقق عند التشغيل من ProjectId وحساب الخدمة، ويوقف التطبيق برسالة تسمي الناقص بالضبط
++FirebaseSetup.Initialize(builder.Configuration);
++
+ // Layer-specific registrations
+ builder.Services.AddApplication();
+ builder.Services.AddInfrastructure(builder.Configuration);
+@@ -179,6 +183,15 @@ if (builder.Configuration.GetValue<bool>("Http:UseHttpsRedirection"))
+     app.UseHttpsRedirection();
+ }
+ 
++// نقل الملفات القديمة من wwwroot/uploads إلى التخزين الخاص قبل تفعيل الملفات الثابتة (مرة واحدة)
++var uploadsRoot = UploadStorage.GetRoot(app.Configuration, app.Environment.ContentRootPath);
++var movedUploads = UploadStorage.MigrateLegacyFiles(
++    app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), uploadsRoot);
++if (movedUploads > 0)
++{
++    Log.Information("تم نقل {Count} ملف من wwwroot/uploads إلى {Path}", movedUploads, uploadsRoot);
++}
++
+ app.UseStaticFiles();
+ app.UseCors("Default");
+ app.UseRateLimiter();
+@@ -205,6 +218,7 @@ app.MapCaseEndpoints();
+ app.MapDonationEndpoints();
+ app.MapUserEndpoints();
+ app.MapAdminEndpoints();
++app.MapFileEndpoints();
+ app.MapHub<CaseHub>("/hubs/cases");
+ app.MapGet("/ping", () => "pong");
+ 
+diff --git a/Tawasol.API/appsettings.json b/Tawasol.API/appsettings.json
+index fd88feb..5e86995 100644
+--- a/Tawasol.API/appsettings.json
++++ b/Tawasol.API/appsettings.json
+@@ -10,6 +10,10 @@
+     "DefaultConnection_postgres": "Host=aws-1-eu-central-1.pooler.supabase.com;Port=5432;Database=postgres;Username=postgres.vuqhtbqqxrekhjunkwbu;Password=[YOUR_PASSWORD];SSL Mode=Require;Trust Server Certificate=true;",
+     "DefaultConnection": "Server=localhost,1433;Database=TawasolDb;User Id=SA;Password=Twas0lP@ssw0rd;TrustServerCertificate=True;MultipleActiveResultSets=true"
+   },
++  "Firebase": {
++    "ProjectId": "tawasul-2712d",
++    "RequireRegisterVerification": true
++  },
+   "Jwt": {
+     "Issuer": "TawasolAPI",
+     "Audience": "TawasolFlutterApp"
+diff --git a/Tawasol.Application/Features/Auth/Commands/Register/RegisterCommand.cs b/Tawasol.Application/Features/Auth/Commands/Register/RegisterCommand.cs
+index 0bb1c16..857fe41 100644
+--- a/Tawasol.Application/Features/Auth/Commands/Register/RegisterCommand.cs
++++ b/Tawasol.Application/Features/Auth/Commands/Register/RegisterCommand.cs
+@@ -7,4 +7,5 @@ namespace Tawasol.Application.Features.Auth.Commands.Register;
+ public record RegisterCommand(
+     string FullName,
+     string PhoneNumber,
+-    string Password) : IRequest<Result<AuthResponseDto>>;
++    string Password,
++    string? FirebaseIdToken = null) : IRequest<Result<AuthResponseDto>>;
+diff --git a/Tawasol.Application/Features/Auth/Commands/Register/RegisterCommandHandler.cs b/Tawasol.Application/Features/Auth/Commands/Register/RegisterCommandHandler.cs
+index a0b18ce..514fae3 100644
+--- a/Tawasol.Application/Features/Auth/Commands/Register/RegisterCommandHandler.cs
++++ b/Tawasol.Application/Features/Auth/Commands/Register/RegisterCommandHandler.cs
+@@ -5,11 +5,18 @@ using Tawasol.Application.Interfaces.Services;
+ 
+ namespace Tawasol.Application.Features.Auth.Commands.Register;
+ 
+-public class RegisterCommandHandler(IIdentityService identityService)
++public class RegisterCommandHandler(IIdentityService identityService, IPhoneVerificationService phoneVerification)
+     : IRequestHandler<RegisterCommand, Result<AuthResponseDto>>
+ {
+     public async Task<Result<AuthResponseDto>> Handle(RegisterCommand request, CancellationToken ct)
+     {
++        // التحقق من ملكية رقم الهاتف عبر Firebase قبل إنشاء أي حساب
++        var verification = await phoneVerification.VerifyAsync(request.FirebaseIdToken, request.PhoneNumber);
++        if (!verification.IsSuccess)
++        {
++            return Result<AuthResponseDto>.Failure(verification.Errors ?? new List<string>(), verification.Message);
++        }
++
+         // لا يوجد دور في الأمر: أي حقل role يرسله العميل يُتجاهل، والدور GeneralUser يُحدَّد في الخدمة
+         return await identityService.RegisterAsync(request.FullName, request.PhoneNumber, request.Password);
+     }
+diff --git a/Tawasol.Application/Interfaces/Services/IPhoneVerificationService.cs b/Tawasol.Application/Interfaces/Services/IPhoneVerificationService.cs
+new file mode 100644
+index 0000000..c1db980
+--- /dev/null
++++ b/Tawasol.Application/Interfaces/Services/IPhoneVerificationService.cs
+@@ -0,0 +1,12 @@
++using Tawasol.Application.Common.Models;
++
++namespace Tawasol.Application.Interfaces.Services;
++
++public interface IPhoneVerificationService
++{
++    // هل التحقق من رقم الهاتف عبر Firebase مطلوب عند التسجيل (Firebase:RequireRegisterVerification)
++    bool IsRequired { get; }
++
++    // يتحقق من Firebase ID Token ومن أن رقم الهاتف داخله يطابق الرقم المُسجَّل به
++    Task<Result<string>> VerifyAsync(string? firebaseIdToken, string phoneNumber);
++}
+diff --git a/Tawasol.Infrastructure/DependencyInjection.cs b/Tawasol.Infrastructure/DependencyInjection.cs
+index 5f00c29..47ba80e 100644
+--- a/Tawasol.Infrastructure/DependencyInjection.cs
++++ b/Tawasol.Infrastructure/DependencyInjection.cs
+@@ -68,6 +68,7 @@ public static class DependencyInjection
+         services.AddScoped<IFileService, LocalFileService>();
+         services.AddScoped<IIdentityService, IdentityService>();
+         services.AddScoped<IFcmService, FcmService>();
++        services.AddSingleton<IPhoneVerificationService, FirebasePhoneVerificationService>();
+         services.AddScoped<ICaseUpdateService, CaseUpdateService>();
+         services.AddScoped<IDonationRepository, DonationRepository>();
+ 
+diff --git a/Tawasol.Infrastructure/Services/FcmService.cs b/Tawasol.Infrastructure/Services/FcmService.cs
+index bb2dc53..262c1f8 100644
+--- a/Tawasol.Infrastructure/Services/FcmService.cs
++++ b/Tawasol.Infrastructure/Services/FcmService.cs
+@@ -10,17 +10,8 @@ public class FcmService : IFcmService
+ {
+     public FcmService(IConfiguration configuration)
+     {
+-        if (FirebaseApp.DefaultInstance == null)
+-        {
+-            var jsonPath = configuration["Firebase:ServiceAccountPath"];
+-            if (!string.IsNullOrEmpty(jsonPath) && File.Exists(jsonPath))
+-            {
+-                FirebaseApp.Create(new AppOptions()
+-                {
+-                    Credential = GoogleCredential.FromFile(jsonPath)
+-                });
+-            }
+-        }
++        // التهيئة المشتركة (نفس تطبيق Firebase يستخدمه التحقق من رقم الهاتف)
++        FirebaseSetup.Initialize(configuration);
+     }
+ 
+     public async Task SendNotificationAsync(string deviceToken, string title, string body, Dictionary<string, string>? data = null)
+diff --git a/Tawasol.Infrastructure/Services/FirebasePhoneVerificationService.cs b/Tawasol.Infrastructure/Services/FirebasePhoneVerificationService.cs
+new file mode 100644
+index 0000000..e0f3edc
+--- /dev/null
++++ b/Tawasol.Infrastructure/Services/FirebasePhoneVerificationService.cs
+@@ -0,0 +1,62 @@
++using FirebaseAdmin;
++using FirebaseAdmin.Auth;
++using Microsoft.Extensions.Configuration;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Interfaces.Services;
++
++namespace Tawasol.Infrastructure.Services;
++
++public class FirebasePhoneVerificationService(IConfiguration configuration) : IPhoneVerificationService
++{
++    public bool IsRequired => FirebaseSetup.IsRequired(configuration);
++
++    public async Task<Result<string>> VerifyAsync(string? firebaseIdToken, string phoneNumber)
++    {
++        if (!IsRequired) return Result<string>.Success(phoneNumber);
++
++        if (string.IsNullOrWhiteSpace(firebaseIdToken))
++            return Result<string>.Failure("Phone verification token is required", "Phone verification required");
++
++        if (FirebaseApp.DefaultInstance == null)
++            return Result<string>.Failure("Phone verification is not available", "Phone verification unavailable");
++
++        FirebaseToken decoded;
++        try
++        {
++            // يتحقق من التوقيع والانتهاء والجمهور (project id) والمُصدر
++            decoded = await FirebaseAuth.DefaultInstance.VerifyIdTokenAsync(firebaseIdToken);
++        }
++        catch (Exception ex) when (ex is FirebaseAuthException or ArgumentException)
++        {
++            return Result<string>.Failure("Invalid or expired verification token", "Phone verification failed");
++        }
++
++        // الرمز يجب أن يكون حديثاً (افتراضياً 10 دقائق) حتى لا يُعاد استخدام رمز قديم
++        var maxAgeMinutes = configuration.GetValue("Firebase:MaxTokenAgeMinutes", 10);
++        var ageSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - decoded.IssuedAtTimeSeconds;
++        if (ageSeconds > maxAgeMinutes * 60L)
++            return Result<string>.Failure("Verification token is too old", "Phone verification failed");
++
++        if (!decoded.Claims.TryGetValue("phone_number", out var claim) || claim is not string tokenPhone
++            || string.IsNullOrWhiteSpace(tokenPhone))
++            return Result<string>.Failure("Verification token has no phone number", "Phone verification failed");
++
++        if (!SamePhone(tokenPhone, phoneNumber))
++            return Result<string>.Failure("Verified phone number does not match", "Phone verification failed");
++
++        return Result<string>.Success(tokenPhone);
++    }
++
++    // +201033187700 و 01033187700 رقم واحد: نقارن الأرقام فقط بعد حذف الأصفار الأولى، ونقبل التطابق بالنهاية (9 أرقام فأكثر)
++    private static bool SamePhone(string a, string b)
++    {
++        var x = Digits(a);
++        var y = Digits(b);
++        if (x.Length == 0 || y.Length == 0) return false;
++        if (x == y) return true;
++        var (shorter, longer) = x.Length <= y.Length ? (x, y) : (y, x);
++        return shorter.Length >= 9 && longer.EndsWith(shorter, StringComparison.Ordinal);
++    }
++
++    private static string Digits(string s) => new string(s.Where(char.IsDigit).ToArray()).TrimStart('0');
++}
+diff --git a/Tawasol.Infrastructure/Services/FirebaseSetup.cs b/Tawasol.Infrastructure/Services/FirebaseSetup.cs
+new file mode 100644
+index 0000000..0c5d342
+--- /dev/null
++++ b/Tawasol.Infrastructure/Services/FirebaseSetup.cs
+@@ -0,0 +1,74 @@
++using System.Text.Json;
++using FirebaseAdmin;
++using Google.Apis.Auth.OAuth2;
++using Microsoft.Extensions.Configuration;
++
++namespace Tawasol.Infrastructure.Services;
++
++// نقطة واحدة لتهيئة Firebase Admin (يستخدمها التحقق من رقم الهاتف وإشعارات FCM).
++// القيم كلها من الإعدادات أو متغيرات البيئة، ولا يُحفظ أي سر في المستودع:
++//   Firebase:ProjectId                    (متغير البيئة Firebase__ProjectId)
++//   Firebase:ServiceAccountPath           (متغير البيئة Firebase__ServiceAccountPath) مسار ملف JSON خارج المستودع
++//   Firebase:ServiceAccountJson           (متغير البيئة Firebase__ServiceAccountJson) محتوى JSON نفسه بدل المسار
++//   Firebase:RequireRegisterVerification  (الافتراضي true)
++public static class FirebaseSetup
++{
++    public static bool IsRequired(IConfiguration configuration) =>
++        configuration.GetValue("Firebase:RequireRegisterVerification", true);
++
++    public static void Initialize(IConfiguration configuration)
++    {
++        var required = IsRequired(configuration);
++        var projectId = configuration["Firebase:ProjectId"];
++        var path = configuration["Firebase:ServiceAccountPath"];
++        var json = configuration["Firebase:ServiceAccountJson"];
++
++        var hasProject = !string.IsNullOrWhiteSpace(projectId);
++        var hasJson = !string.IsNullOrWhiteSpace(json);
++        var hasPath = !string.IsNullOrWhiteSpace(path);
++
++        var problems = new List<string>();
++        if (required)
++        {
++            if (!hasProject)
++                problems.Add("Firebase:ProjectId غير مضبوط (متغير البيئة Firebase__ProjectId)");
++            if (!hasJson && !hasPath)
++                problems.Add("بيانات حساب الخدمة غير مضبوطة: اضبط Firebase:ServiceAccountPath (مسار ملف JSON) أو Firebase:ServiceAccountJson (محتوى الملف)");
++        }
++        if (!hasJson && hasPath && !File.Exists(path))
++            problems.Add($"ملف حساب الخدمة غير موجود في المسار: {path}");
++
++        if (problems.Count > 0)
++        {
++            // لو التحقق غير مطلوب والمسار خاطئ فقط، نتجاوز بدون إيقاف التطبيق (FCM يبقى معطلاً)
++            if (required)
++                throw new InvalidOperationException("إعدادات Firebase ناقصة: " + string.Join("؛ ", problems));
++            return;
++        }
++
++        if (!hasJson && !hasPath) return; // غير مطلوب وغير مضبوط: لا شيء للتهيئة
++        if (FirebaseApp.DefaultInstance != null) return;
++
++        var credentialJson = hasJson ? json! : File.ReadAllText(path!);
++
++        // نتأكد أن حساب الخدمة تابع لنفس المشروع المضبوط، فخطأ في الاقتران يظهر عند التشغيل لا عند أول مستخدم
++        try
++        {
++            using var doc = JsonDocument.Parse(credentialJson);
++            if (hasProject && doc.RootElement.TryGetProperty("project_id", out var pid)
++                && !string.Equals(pid.GetString(), projectId, StringComparison.Ordinal))
++            {
++                throw new InvalidOperationException(
++                    "Firebase:ProjectId لا يطابق project_id داخل ملف حساب الخدمة. تأكد أنهما من نفس المشروع.");
++            }
++        }
++        catch (JsonException)
++        {
++            throw new InvalidOperationException("بيانات حساب الخدمة في Firebase ليست JSON صالحاً.");
++        }
++
++        var options = new AppOptions { Credential = GoogleCredential.FromJson(credentialJson) };
++        if (hasProject) options.ProjectId = projectId;
++        FirebaseApp.Create(options);
++    }
++}
+diff --git a/Tawasol.Infrastructure/Services/LocalFileService.cs b/Tawasol.Infrastructure/Services/LocalFileService.cs
+index 6fa21fe..343b2e5 100644
+--- a/Tawasol.Infrastructure/Services/LocalFileService.cs
++++ b/Tawasol.Infrastructure/Services/LocalFileService.cs
+@@ -1,5 +1,6 @@
+ using Microsoft.AspNetCore.Hosting;
+ using Microsoft.AspNetCore.Http;
++using Microsoft.Extensions.Configuration;
+ using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Domain.Exceptions;
+ 
+@@ -8,14 +9,19 @@ namespace Tawasol.Infrastructure.Services;
+ public class LocalFileService : IFileService
+ {
+     private readonly IWebHostEnvironment _environment;
++    private readonly IConfiguration _configuration;
+     private readonly string[] _allowedExtensions = { ".jpg", ".jpeg", ".png", ".pdf" };
+     private const long MaxFileSize = 5 * 1024 * 1024; // 5MB
+ 
+-    public LocalFileService(IWebHostEnvironment environment)
++    public LocalFileService(IWebHostEnvironment environment, IConfiguration configuration)
+     {
+         _environment = environment;
++        _configuration = configuration;
+     }
+ 
++    // الملفات تُخزَّن خارج wwwroot (انظر UploadStorage)، وتُقدَّم من نقطة محمية. الرابط المحفوظ في الداتابيز يبقى /uploads/...
++    private string UploadsRoot => UploadStorage.GetRoot(_configuration, _environment.ContentRootPath);
++
+     // يتحقق من أن بداية الملف (Magic Bytes) تطابق الامتداد: ملف تنفيذي مُعاد تسميته .jpg يُرفض
+     private static bool HasValidSignature(Stream stream, string extension)
+     {
+@@ -46,9 +52,9 @@ public class LocalFileService : IFileService
+         if (fileStream.CanSeek && !HasValidSignature(fileStream, extension))
+             throw new DomainException("File content does not match its extension.");
+ 
+-        var rootPath = _environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+-        var uploadsFolder = Path.Combine(rootPath, "uploads", folderName);
+-        
++        var uploadsFolder = UploadStorage.Resolve(UploadsRoot, folderName)
++            ?? throw new DomainException("Invalid upload folder.");
++
+         if (!Directory.Exists(uploadsFolder))
+             Directory.CreateDirectory(uploadsFolder);
+ 
+@@ -86,11 +92,9 @@ public class LocalFileService : IFileService
+                     throw new DomainException("File content does not match its extension.");
+             }
+ 
+-            // ⚡ حزام الأمان: لو الـ WebRootPath بـ null، استخدم مجلد تشغيل التطبيق الحالي كبديل آمن
+-            var rootPath = _environment.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
+-        
+-            // تحديد مسار الـ uploads
+-            var uploadsFolder = Path.Combine(rootPath, "uploads", subFolder);
++            // تحديد مسار الـ uploads (خارج wwwroot)
++            var uploadsFolder = UploadStorage.Resolve(UploadsRoot, subFolder)
++                ?? throw new DomainException("Invalid upload folder.");
+     
+             // إنشاء الفولدر لو مش موجود (هنا هيخلق الـ wwwroot والـ uploads مع بعض لو مش موجودين)
+             if (!Directory.Exists(uploadsFolder))
+@@ -118,9 +122,13 @@ public class LocalFileService : IFileService
+ 
+     public void DeleteFile(string filePath)
+     {
+-        var rootPath = _environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+-        var fullPath = Path.Combine(rootPath, filePath.TrimStart('/'));
+-        if (File.Exists(fullPath))
++        // المسار المحفوظ بصيغة /uploads/<folder>/<name>: نحذف البادئة ونحل المسار داخل الجذر فقط
++        var relative = filePath.TrimStart('/');
++        if (relative.StartsWith("uploads/", StringComparison.OrdinalIgnoreCase))
++            relative = relative.Substring("uploads/".Length);
++
++        var fullPath = UploadStorage.Resolve(UploadsRoot, relative);
++        if (fullPath != null && File.Exists(fullPath))
+             File.Delete(fullPath);
+     }
+ }
+diff --git a/Tawasol.Infrastructure/Services/UploadStorage.cs b/Tawasol.Infrastructure/Services/UploadStorage.cs
+new file mode 100644
+index 0000000..3f81b3a
+--- /dev/null
++++ b/Tawasol.Infrastructure/Services/UploadStorage.cs
+@@ -0,0 +1,49 @@
++using Microsoft.Extensions.Configuration;
++
++namespace Tawasol.Infrastructure.Services;
++
++// مكان تخزين الملفات المرفوعة: خارج wwwroot، فلا يقدمها الخادم كملفات ثابتة عامة.
++// الافتراضي <ContentRoot>/App_Data/uploads، ويُغيَّر بـ Storage:UploadsPath (مسار مطلق أو نسبي لمجلد المشروع).
++public static class UploadStorage
++{
++    public static string GetRoot(IConfiguration configuration, string contentRootPath)
++    {
++        var configured = configuration["Storage:UploadsPath"];
++        var root = string.IsNullOrWhiteSpace(configured)
++            ? Path.Combine(contentRootPath, "App_Data", "uploads")
++            : Path.IsPathRooted(configured) ? configured : Path.Combine(contentRootPath, configured);
++        return Path.GetFullPath(root);
++    }
++
++    // يحوّل مساراً نسبياً (مثل cases/abc.jpg) إلى مسار كامل داخل الجذر، أو null لو حاول الخروج منه
++    public static string? Resolve(string root, string relativePath)
++    {
++        if (string.IsNullOrWhiteSpace(relativePath) || relativePath.Contains('\\') || relativePath.Contains('\0'))
++            return null;
++
++        var full = Path.GetFullPath(Path.Combine(root, relativePath));
++        var prefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
++        return full.StartsWith(prefix, StringComparison.Ordinal) ? full : null;
++    }
++
++    // ينقل الملفات القديمة من wwwroot/uploads إلى المكان الجديد (مرة واحدة، آمن للتكرار). يرجع عدد الملفات المنقولة.
++    public static int MigrateLegacyFiles(string webRootPath, string root)
++    {
++        var legacy = Path.Combine(webRootPath, "uploads");
++        if (!Directory.Exists(legacy)) return 0;
++
++        Directory.CreateDirectory(root);
++        var moved = 0;
++        foreach (var file in Directory.EnumerateFiles(legacy, "*", SearchOption.AllDirectories))
++        {
++            var relative = Path.GetRelativePath(legacy, file);
++            var target = Path.Combine(root, relative);
++            if (File.Exists(target)) continue;
++
++            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
++            File.Move(file, target);
++            moved++;
++        }
++        return moved;
++    }
++}

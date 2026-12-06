@@ -8,4 +8,4 @@ public record RegisterCommand(
     string FullName,
     string PhoneNumber,
     string Password,
-    string Role) : IRequest<Result<AuthResponseDto>>;
+    string? FirebaseIdToken = null) : IRequest<Result<AuthResponseDto>>;

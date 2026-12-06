@@ -5,13 +5,19 @@ using Tawasol.Application.Interfaces.Services;
 
 namespace Tawasol.Application.Features.Auth.Commands.Register;
 
-public class RegisterCommandHandler(IIdentityService identityService)
+public class RegisterCommandHandler(IIdentityService identityService, IPhoneVerificationService phoneVerification)
     : IRequestHandler<RegisterCommand, Result<AuthResponseDto>>
 {
     public async Task<Result<AuthResponseDto>> Handle(RegisterCommand request, CancellationToken ct)
     {
-        // request.Role ما زال موجوداً في الأمر للتوافق مع التطبيق، لكنه لا يُستخدم:
-        // الدور يُحدَّد في الخدمة (GeneralUser) حتى لا يصبح أحد حكيماً من العميل
+        // التحقق من ملكية رقم الهاتف عبر Firebase قبل إنشاء أي حساب
+        var verification = await phoneVerification.VerifyAsync(request.FirebaseIdToken, request.PhoneNumber);
+        if (!verification.IsSuccess)
+        {
+            return Result<AuthResponseDto>.Failure(verification.Errors ?? new List<string>(), verification.Message);
+        }
+
+        // لا يوجد دور في الأمر: أي حقل role يرسله العميل يُتجاهل، والدور GeneralUser يُحدَّد في الخدمة
         return await identityService.RegisterAsync(request.FullName, request.PhoneNumber, request.Password);
     }
 }

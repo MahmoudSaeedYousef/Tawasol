@@ -10,17 +10,8 @@ public class FcmService : IFcmService
 {
     public FcmService(IConfiguration configuration)
     {
-        if (FirebaseApp.DefaultInstance == null)
-        {
-            var jsonPath = configuration["Firebase:ServiceAccountPath"];
-            if (!string.IsNullOrEmpty(jsonPath) && File.Exists(jsonPath))
-            {
-                FirebaseApp.Create(new AppOptions()
-                {
-                    Credential = GoogleCredential.FromFile(jsonPath)
-                });
-            }
-        }
+        // التهيئة المشتركة (نفس تطبيق Firebase يستخدمه التحقق من رقم الهاتف)
+        FirebaseSetup.Initialize(configuration);
     }
 
     public async Task SendNotificationAsync(string deviceToken, string title, string body, Dictionary<string, string>? data = null)

@@ -4,12 +4,13 @@ using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces;
-using Tawasol.Domain.Interfaces.Repositories;
+using Tawasol.Domain.Interfaces.Repositories; // تأكد من الـ Namespaces الحالية عندك
 
 namespace Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 
 public class VerifyDonationCommandHandler(
-    ITransactionRepository transactionRepository,
+    IDonationRepository donationRepository,       // ⚡ استبدلنا ريبوزيتوري الترانزأكشن بالـ Donation
+    ITransactionRepository transactionRepository, // ⚡ لتوثيق الأثر المحاسبي الجديد
     ICaseRepository caseRepository,
     IWalletRepository walletRepository,
     IUserRepository userRepository,
@@ -20,65 +21,79 @@ public class VerifyDonationCommandHandler(
 {
     public async Task<Result<bool>> Handle(VerifyDonationCommand request, CancellationToken ct)
     {
+        // 🔐 فتح خط أمان داتابيز (Database Transaction) لضمان اتساق البيانات المالية
         await unitOfWork.BeginTransactionAsync(ct);
 
         try
         {
-            var transaction = await transactionRepository.GetByIdAsync(request.TransactionId, ct);
-            if (transaction == null)
-                return Result<bool>.Failure("Transaction not found.");
+            // 1. جلب طلب التبرع المالي الأساسي المعلق
+            var donation = await donationRepository.GetByIdAsync(request.DonationId, ct); // ⚡ تعديل اسم الحقل في الـ Command لـ DonationId
 
-            transaction.Verify();
+            if (donation.Type != DonationType.Financial)
+                return Result<bool>.Failure("Only financial donations can be verified through this fund flow.");
 
-            // 1. Update Case if applicable
-            if (transaction.CaseId.HasValue)
+            // 2. اعتماد التبرع وتغيير حالته لـ مستلم/مؤكد
+            donation.Verify(); // ⚡ دي بتخلي الـ Status = DonationStatus.Verified أو Delivered حسب البيزنس بتاعك
+
+            // 3. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)
+            if (donation.CaseId.HasValue)
             {
-                var @case = await caseRepository.GetByIdAsync(transaction.CaseId.Value, ct);
-                if (@case != null)
-                {
-                    @case.AddContribution(transaction.Amount);
-                }
+                var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
+                @case?.AddContribution(donation.Amount ?? 0);
             }
 
-            // 2. Update Wallet
-            var category = transaction.CaseId.HasValue ? WalletCategory.CasesFund : WalletCategory.GeneralFund;
+            // 4. إيداع الأموال في المحفظة/الصندوق المناسب
+            var category = donation.CaseId.HasValue ? WalletCategory.CasesFund : WalletCategory.GeneralFund;
             var wallet = await walletRepository.GetByCategoryAsync(category, ct);
             
             if (wallet == null)
             {
-                wallet = new Domain.Entities.Wallet(category);
+                wallet = new Wallet(category);
                 await walletRepository.AddAsync(wallet, ct);
             }
             
-            wallet.Deposit(transaction.Amount);
+            wallet.Deposit(donation.Amount ?? 0);
 
-            // 3. Add Points to Donor (1 point per 10 EGP)
-            var donor = await userRepository.GetByIdAsync(transaction.DonorId, ct);
+            // 5. ⚡ الأثر المحاسبي الجديد: كاريشن سطر في دفتر الأستاذ الصامت (Ledger Entry)
+            var ledgerEntry = new Transaction(
+                walletId: wallet.Id,
+                amount: donation.Amount ?? 0,
+                type: TransactionType.Credit, // حركة إيداع
+                description: $"تأكيد تبرع مالي رقم {donation.Id} - كود المتبرع {donation.DonorId}"
+            );
+            await transactionRepository.AddAsync(ledgerEntry, ct);
+            
+            // 6. نظام المكافآت (Gamification) والتنبيهات للمتبرع
+            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
             if (donor != null)
             {
-                int points = (int)(transaction.Amount / 10);
+                // 1 نقطة لكل 10 جنيه تبرع
+                int points = (int)((donation.Amount ?? 0) / 10);
                 donor.AddPoints(points);
 
-                // 4. Trigger Notification
-                var title = "Donation Verified!";
-                var message = $"Your donation of {transaction.Amount} EGP has been verified. Impact points added!";
+                // تسجيل الإشعار في الأرشيف المحلي للتطبيق
+                var title = "تم تأكيد تبرعك بنجاح! 🎉";
+                var message = $"شكراً لك! تم استلام تبرعك بقيمة {donation.Amount} جنيه، وإضافة {points} نقطة أثر إلى حسابك.";
                 
                 var notification = new Notification(donor.Id, title, message);
                 await notificationRepository.AddAsync(notification, ct);
 
+                // إرسال الـ Push Notification للموبايل فوراً عبر Firebase
                 if (!string.IsNullOrEmpty(donor.DeviceToken))
                 {
                     await fcmService.SendNotificationAsync(donor.DeviceToken, title, message);
                 }
             }
 
+            // 🏁 اعتماد وحفظ كل العمليات دي في الداتابيز كـ كتلة واحدة
             await unitOfWork.CommitTransactionAsync(ct);
-            return Result<bool>.Success(true, "Donation verified and funds allocated.");
+            return Result<bool>.Success(true, "Donation verified, ledger entry recorded, and funds allocated successfully.");
         }
         catch (Exception ex)
         {
+            // 🚨 حزام الأمان: لو سطر واحد فشل (مثلاً الـ Firebase هنج)، ارجع في كل العمليات المالية وماتبوظش الحسابات
             await unitOfWork.RollbackTransactionAsync(ct);
-            return Result<bool>.Failure(ex.Message);
+            return Result<bool>.Failure($"Verification failed: {ex.Message}");
         }
     }
 }

@@ -1,3 +1,5 @@
+using Tawasol.Application.DTOs.Donations;
+
 namespace Tawasol.Application.DTOs.Cases;
 
 public class CaseResponseDto
@@ -20,9 +22,26 @@ public class CaseResponseDto
     public Guid? RejectedBy { get; set; }
     public DateTime? RejectedAt { get; set; }
     public Guid? ClosedBy { get; set; }
+    
+    public string CreatorName { get; set; } = string.Empty;
     public DateTime? ClosedAt { get; set; }
     public Guid? DeletedBy { get; set; }
     public DateTime? DeletedAt { get; set; }
-    public List<string> AttachmentUrls { get; set; } = new();
-    public List<CaseItemDto> Items { get; set; } = new();
+    public List<string> AttachmentUrls { get; set; } = [];
+    public List<CaseItemDto> Items { get; set; } = [];
+    public List<DonationDto> Donations { get; set; } = [];
+
+    public List<ResearcherReportDto> VerificationReports { get; set; } = [];
+
+}
+
+public class ResearcherReportDto
+{
+    public Guid Id { get; private set; }
+    public Guid CaseId { get; private set; }
+    public Guid ResearcherId { get; private set; }
+    public string FieldNotes { get; private set; }
+    public bool IsUrgent { get; private set; }
+    public DateTime CreatedAt { get; private set; }
+    public List<string> AttachmentUrls { get; set; } = []; 
 }

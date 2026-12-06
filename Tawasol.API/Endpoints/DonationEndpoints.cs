@@ -10,6 +10,7 @@ using Tawasol.Application.Features.Donations.Commands.DonateToFund;
 using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
+using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
 using Tawasol.Domain.Enums;
 
 namespace Tawasol.API.Endpoints;
@@ -51,8 +52,8 @@ public static class DonationEndpoints
         
         group.MapPost("/cancel-pledge", async ([FromBody] CancelPledgeInKindDonationCommand command, ClaimsPrincipal user, ISender mediator) =>
             {
-                if (!user.IsInRole("Hakim") && !user.IsInRole("Researcher") && !user.IsInRole("Admin"))
-                    return Results.Forbid();
+                // if (!user.IsInRole("Hakim") && !user.IsInRole("Researcher") && !user.IsInRole("Admin"))
+                //     return Results.Forbid();
 
                 var result = await mediator.Send(command);
                 return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
@@ -64,13 +65,14 @@ public static class DonationEndpoints
         {
             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var amount = decimal.Parse(form["amount"]!);
+            var isCaseId = Guid.TryParse(form["caseId"], out var caseId);
             var category = Enum.Parse<WalletCategory>(form["category"]!);
             
             var file = form.Files.GetFile("proofImage");
             if (file == null) return Results.BadRequest("Proof image is required.");
 
             var fileModel = new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
-            var command = new DonateToFundCommand(donorId, amount, category, fileModel);
+            var command = new DonateToFundCommand(donorId,caseId, amount, category, fileModel);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -120,5 +122,19 @@ public static class DonationEndpoints
             return Results.Ok(result);
         })
         .WithName("GetMyDonationHistory");
+        
+        group.MapGet("/my-pledges", async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        {
+            var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            
+            if (string.IsNullOrEmpty(userIdClaim))
+                return Results.Unauthorized();
+
+            var userId = Guid.Parse(userIdClaim);
+            
+            var result = await mediator.Send(new GetMyPledgesQuery(userId), ct);
+            
+            return Results.Ok(result);
+        });
     }
 }

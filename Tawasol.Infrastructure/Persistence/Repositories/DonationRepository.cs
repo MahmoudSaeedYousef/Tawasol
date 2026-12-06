@@ -1,6 +1,19 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Tawasol.Domain.Entities;
+using Tawasol.Domain.Interfaces.Repositories;
+
 namespace Tawasol.Infrastructure.Persistence.Repositories;
 
-public class DonationRepository
+public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(context), IDonationRepository
 {
-    
+    public async Task AddAsync(Donation donation, CancellationToken ct = default)
+    {
+        await context.Donations.AddAsync(donation, ct);
+    }
+
+    public async Task<List<Donation>> GetByDonorIdAsync(Guid donationId, CancellationToken ct)
+    {
+        return await context.Donations.Where(d => d.DonorId == donationId).ToListAsync(cancellationToken: ct);
+    }
 }

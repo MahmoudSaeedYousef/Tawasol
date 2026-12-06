@@ -6,43 +6,32 @@ namespace Tawasol.Domain.Entities;
 public class Transaction
 {
     public Guid Id { get; private set; }
-    public Guid DonorId { get; private set; }
-    public Guid? CaseId { get; private set; } // Nullable for general donations
+    public Guid WalletId { get; private set; } // المحفظة اللي اتأثرت بالزيادة أو النقصان
     public decimal Amount { get; private set; }
-    public TransactionStatus Status { get; private set; }
-    public string ProofPictureUrl { get; private set; }
-    public DateTime TransactionDate { get; private set; }
-    public string ReferenceNumber { get; set; }
+    public TransactionType Type { get; private set; } // Credit (إيداع) أو Debit (سحب)
+    public string Description { get; private set; } // وصف الحركة (مثلاً: إيداع تبرع مالي، أو صرف لمستفيد)
+    public DateTime CreatedAt { get; private set; }
 
+    // العلاقات (الـ Navigation Property للـ Wallet لو محتاجها)
+    public Wallet Wallet { get; private set; }
+
+    // الـ Private Constructor الخاص بالـ EF Core
     private Transaction() { }
 
-    public Transaction(Guid donorId, decimal amount, string proofPictureUrl, Guid? caseId = null)
+    // الـ Public Constructor لبناء الحركة المحاسبية الصارمة
+    public Transaction(Guid walletId, decimal amount, TransactionType type, string description)
     {
         if (amount <= 0)
             throw new DomainException("Transaction amount must be positive.");
-        if (string.IsNullOrWhiteSpace(proofPictureUrl))
-            throw new DomainException("Proof picture URL is required.");
+        
+        if (string.IsNullOrWhiteSpace(description))
+            throw new DomainException("Transaction description is required.");
 
         Id = Guid.NewGuid();
-        DonorId = donorId;
-        CaseId = caseId;
+        WalletId = walletId;
         Amount = amount;
-        ProofPictureUrl = proofPictureUrl;
-        Status = TransactionStatus.Pending;
-        TransactionDate = DateTime.UtcNow;
-    }
-
-    public void Verify()
-    {
-        if (Status != TransactionStatus.Pending)
-            throw new DomainException("Only pending transactions can be verified.");
-        Status = TransactionStatus.Verified;
-    }
-
-    public void Reject()
-    {
-        if (Status != TransactionStatus.Pending)
-            throw new DomainException("Only pending transactions can be rejected.");
-        Status = TransactionStatus.Rejected;
+        Type = type;
+        Description = description;
+        CreatedAt = DateTime.UtcNow; // تسجيل لحظة دخول أو خروج الفلوس بالملي
     }
 }

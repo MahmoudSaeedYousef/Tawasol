@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Tawasol.Domain.Entities;
+using Tawasol.Infrastructure.Identity;
 
 namespace Tawasol.Infrastructure.Persistence;
 
@@ -19,10 +20,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // 1. 🚀 تشغيل مابينج الـ Identity الأساسي أولاً (خطوة إجبارية)
+        // 1. تشغيل مابينج الـ Identity الأساسي أولاً (خطوة إجبارية)
         base.OnModelCreating(modelBuilder);
-    
-        // 2. 🚀 إلزام الـ EF بالأسماء الموحدة النظيفة لمنع التضارب
+
+        // ⚡ تعديل السطر ده: نربط الـ Case بـ User وليس ApplicationUser
+        modelBuilder.Entity<Case>()
+            .HasOne<User>() // 👈 التعديل السحري هنا
+            .WithMany()
+            .HasForeignKey(c => c.CreatedBy)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // 2. إلزام الـ EF بالأسماء الموحدة (كودك ممتاز ونظيف هنا)
         modelBuilder.Entity<User>(b => b.ToTable("AspNetUsers"));
         modelBuilder.Entity<IdentityRole<Guid>>(b => b.ToTable("AspNetRoles"));
         modelBuilder.Entity<IdentityUserRole<Guid>>(b => b.ToTable("AspNetUserRoles"));
@@ -31,7 +39,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         modelBuilder.Entity<IdentityRoleClaim<Guid>>(b => b.ToTable("AspNetRoleClaims"));
         modelBuilder.Entity<IdentityUserToken<Guid>>(b => b.ToTable("AspNetUserTokens"));
 
-        // 3. تطبيق مابينج الجداول الخاصة بالبيزنس بتاعتك
+        // 3. تطبيق مابينج الجداول الخاصة بالبيزنس
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
     }
 }

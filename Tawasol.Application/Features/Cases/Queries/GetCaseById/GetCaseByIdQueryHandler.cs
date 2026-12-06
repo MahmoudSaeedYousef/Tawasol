@@ -18,6 +18,7 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IMapper map
             throw new NotFoundException("Case", request.Id);
             
         var response = mapper.Map<CaseResponseDto>(@case);
+        
         return Result<CaseResponseDto>.Success(response);
     }
 }

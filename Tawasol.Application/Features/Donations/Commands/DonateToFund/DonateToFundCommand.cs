@@ -7,6 +7,7 @@ namespace Tawasol.Application.Features.Donations.Commands.DonateToFund;
 
 public record DonateToFundCommand(
     Guid DonorId,
+    Guid? CaseId,
     decimal Amount,
     WalletCategory Category,
     FileModel ProofImage) : IRequest<Result<Guid>>;

@@ -28,6 +28,8 @@ Log.Logger = new LoggerConfiguration()
 
 builder.Host.UseSerilog();
 
+builder.Services.AddAntiforgery();
+
 // 2. Service Registration
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -96,7 +98,6 @@ builder.Services.AddRateLimiter(options =>
 // Health Checks
 builder.Services.AddHealthChecks()
     .AddSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")!);
-
 // CORS
 builder.Services.AddCors(options =>
 {
@@ -147,6 +148,8 @@ app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.UseAntiforgery(); 
 
 // Setup Coravel Job
 app.Services.UseScheduler(scheduler =>

@@ -6,6 +6,7 @@ using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Cases;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Features.Cases.Commands.ApproveCase;
+using Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
 using Tawasol.Application.Features.Cases.Commands.CloseCase;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Features.Cases.Commands.RejectCase;
@@ -106,16 +107,35 @@ public static class CaseEndpoints
             })
             .WithName("GetResearcherTasks");
 
+        // group.MapPost("/{id:guid}/report", [Authorize(Roles = "Researcher")]
+        //         async (Guid id, [FromBody] SubmitFieldReportRequestDto request, ClaimsPrincipal user,
+        //             ISender mediator) =>
+        //         {
+        //             var researcherId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        //             var command = new SubmitFieldReportCommand(id, researcherId, request.FieldNotes, request.IsUrgent);
+        //             var result = await mediator.Send(command);
+        //             return Results.Ok(result);
+        //         })
+        //     .WithName("SubmitFieldReport");
+        
         group.MapPost("/{id:guid}/report", [Authorize(Roles = "Researcher")]
-                async (Guid id, [FromBody] SubmitFieldReportRequestDto request, ClaimsPrincipal user,
+                async (
+                    Guid id, 
+                    [FromForm] string fieldNotes,       
+                    [FromForm] bool isUrgent,          // ⚡ لقط الـ Urgent من الموبايل
+                    IFormFileCollection? photos,       // ⚡ لقط لستة الصور
+                    ClaimsPrincipal user,
                     ISender mediator) =>
                 {
                     var researcherId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-                    var command = new SubmitFieldReportCommand(id, researcherId, request.FieldNotes, request.IsUrgent);
+            
+                    // 🚀 باصينا الـ photos للـ Command
+                    var command = new SubmitFieldReportCommand(id,researcherId, fieldNotes, isUrgent, photos);
                     var result = await mediator.Send(command);
+            
                     return Results.Ok(result);
                 })
-            .WithName("SubmitFieldReport");
+            .WithName("SubmitFieldReport").DisableAntiforgery();
 
         // Hakim Endpoints
         group.MapPatch("/{id:guid}/approve", [Authorize(Roles = "Hakim")]
@@ -144,6 +164,20 @@ public static class CaseEndpoints
                     return Results.Ok(result);
                 })
             .WithName("CloseCase");
+        
+        group.MapPatch("/{id:guid}/status", [Authorize(Roles = "Researcher")]
+                async (Guid id,[FromQuery]string status,[FromQuery]string researcherReport, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var changedBy = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    if (!Enum.TryParse<CaseStatus>(status, true, out var parsedStatus))
+                    {
+                        return Results.BadRequest(new { Message = $"حالة الطلب المرسلة غير صحيحة: {status}" });
+                    }
+                    var result = await mediator.Send(new ChangeCaseStatusCommand(id,parsedStatus, changedBy, researcherReport));
+                    if(!string.IsNullOrEmpty(researcherReport))await mediator.Send(new SubmitFieldReportCommand(id,changedBy, researcherReport, false, null));
+                    return Results.Ok(result);
+                })
+            .WithName("ChangeCaseStatus");
         
         group.MapPatch("/{id:guid}/requestFieldResearch", [Authorize(Roles = "Hakim")]
                 async (Guid id, ClaimsPrincipal user, ISender mediator) =>

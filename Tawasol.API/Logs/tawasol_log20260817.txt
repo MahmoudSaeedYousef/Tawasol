@@ -1,0 +1,131 @@
+2026-08-17 18:11:53.005 +03:00 [WRN] Sensitive data logging is enabled. Log entries and exception messages may include sensitive application data; this mode should only be enabled during development.
+2026-08-17 18:11:53.586 +03:00 [INF] Executed DbCommand (35ms) [Parameters=[], CommandType='"Text"', CommandTimeout='30']
+SELECT 1
+2026-08-17 18:11:53.599 +03:00 [INF] Acquiring an exclusive lock for migration application. See https://aka.ms/efcore-docs-migrations-lock for more information if this takes too long.
+2026-08-17 18:11:53.633 +03:00 [INF] Executed DbCommand (31ms) [Parameters=[], CommandType='"Text"', CommandTimeout='30']
+DECLARE @result int;
+EXEC @result = sp_getapplock @Resource = '__EFMigrationsLock', @LockOwner = 'Session', @LockMode = 'Exclusive';
+SELECT @result
+2026-08-17 18:11:53.709 +03:00 [INF] Executed DbCommand (12ms) [Parameters=[], CommandType='"Text"', CommandTimeout='30']
+IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
+BEGIN
+    CREATE TABLE [__EFMigrationsHistory] (
+        [MigrationId] nvarchar(150) NOT NULL,
+        [ProductVersion] nvarchar(32) NOT NULL,
+        CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
+    );
+END;
+2026-08-17 18:11:53.728 +03:00 [INF] Executed DbCommand (2ms) [Parameters=[], CommandType='"Text"', CommandTimeout='30']
+SELECT 1
+2026-08-17 18:11:53.730 +03:00 [INF] Executed DbCommand (2ms) [Parameters=[], CommandType='"Text"', CommandTimeout='30']
+SELECT OBJECT_ID(N'[__EFMigrationsHistory]');
+2026-08-17 18:11:53.747 +03:00 [INF] Executed DbCommand (14ms) [Parameters=[], CommandType='"Text"', CommandTimeout='30']
+SELECT [MigrationId], [ProductVersion]
+FROM [__EFMigrationsHistory]
+ORDER BY [MigrationId];
+2026-08-17 18:11:53.757 +03:00 [INF] No migrations were applied. The database is already up to date.
+2026-08-17 18:11:53.770 +03:00 [INF] Executed DbCommand (9ms) [Parameters=[], CommandType='"Text"', CommandTimeout='30']
+DECLARE @result int;
+EXEC @result = sp_releaseapplock @Resource = '__EFMigrationsLock', @LockOwner = 'Session';
+SELECT @result
+2026-08-17 18:11:53.792 +03:00 [INF] User profile is available. Using '/Users/mahmoudsaeed/.aspnet/DataProtection-Keys' as key repository; keys will not be encrypted at rest.
+2026-08-17 18:11:54.098 +03:00 [INF] Executed DbCommand (26ms) [Parameters=[@normalizedName='GENERALUSER' (Size = 256)], CommandType='"Text"', CommandTimeout='30']
+SELECT TOP(1) [a].[Id], [a].[ConcurrencyStamp], [a].[Name], [a].[NormalizedName]
+FROM [AspNetRoles] AS [a]
+WHERE [a].[NormalizedName] = @normalizedName
+2026-08-17 18:11:54.142 +03:00 [INF] Executed DbCommand (3ms) [Parameters=[@normalizedName='RESEARCHER' (Size = 256)], CommandType='"Text"', CommandTimeout='30']
+SELECT TOP(1) [a].[Id], [a].[ConcurrencyStamp], [a].[Name], [a].[NormalizedName]
+FROM [AspNetRoles] AS [a]
+WHERE [a].[NormalizedName] = @normalizedName
+2026-08-17 18:11:54.145 +03:00 [INF] Executed DbCommand (2ms) [Parameters=[@normalizedName='HAKIM' (Size = 256)], CommandType='"Text"', CommandTimeout='30']
+SELECT TOP(1) [a].[Id], [a].[ConcurrencyStamp], [a].[Name], [a].[NormalizedName]
+FROM [AspNetRoles] AS [a]
+WHERE [a].[NormalizedName] = @normalizedName
+2026-08-17 18:11:54.162 +03:00 [INF] Executed DbCommand (10ms) [Parameters=[@normalizedUserName='000000' (Size = 256)], CommandType='"Text"', CommandTimeout='30']
+SELECT TOP(1) [a].[Id], [a].[AccessFailedCount], [a].[ConcurrencyStamp], [a].[CreatedAt], [a].[DeviceToken], [a].[Email], [a].[EmailConfirmed], [a].[FullName], [a].[IsActive], [a].[LockoutEnabled], [a].[LockoutEnd], [a].[NormalizedEmail], [a].[NormalizedUserName], [a].[PasswordHash], [a].[PhoneNumber], [a].[PhoneNumberConfirmed], [a].[Points], [a].[Role], [a].[SecurityStamp], [a].[TwoFactorEnabled], [a].[UserName], [a].[VerifiedDeliveriesCount]
+FROM [AspNetUsers] AS [a]
+WHERE [a].[NormalizedUserName] = @normalizedUserName
+2026-08-17 18:11:54.217 +03:00 [INF] >>> Tawasol API Starting...
+2026-08-17 18:11:54.338 +03:00 [INF] Now listening on: http://0.0.0.0:5044
+2026-08-17 18:11:54.339 +03:00 [INF] Application started. Press Ctrl+C to shut down.
+2026-08-17 18:11:54.339 +03:00 [INF] Hosting environment: Development
+2026-08-17 18:11:54.340 +03:00 [INF] Content root path: /Users/mahmoudsaeed/Documents/projects/TWASUL/tawasol.sys/Tawasol.API
+2026-08-17 18:13:45.074 +03:00 [INF] Request starting HTTP/1.1 GET http://localhost:5044/swagger/v1/swagger.json - null null
+2026-08-17 18:13:45.089 +03:00 [INF] Request starting HTTP/1.1 GET http://localhost:5044/apple-touch-icon-precomposed.png - null null
+2026-08-17 18:13:45.143 +03:00 [INF] No action descriptors found. This may indicate an incorrectly configured application or missing application parts. To learn more, visit https://aka.ms/aspnet/mvc/app-parts
+2026-08-17 18:13:45.144 +03:00 [WRN] Failed to determine the https port for redirect.
+2026-08-17 18:13:45.172 +03:00 [INF] Request finished HTTP/1.1 GET http://localhost:5044/apple-touch-icon-precomposed.png - 404 0 null 82.2965ms
+2026-08-17 18:13:45.173 +03:00 [INF] Request reached the end of the middleware pipeline without being handled by application code. Request path: GET http://localhost:5044/apple-touch-icon-precomposed.png, Response status code: 404
+2026-08-17 18:13:45.174 +03:00 [INF] Request starting HTTP/1.1 GET http://localhost:5044/apple-touch-icon.png - null null
+2026-08-17 18:13:45.176 +03:00 [INF] Request finished HTTP/1.1 GET http://localhost:5044/apple-touch-icon.png - 404 0 null 1.9801ms
+2026-08-17 18:13:45.176 +03:00 [INF] Request reached the end of the middleware pipeline without being handled by application code. Request path: GET http://localhost:5044/apple-touch-icon.png, Response status code: 404
+2026-08-17 18:13:45.177 +03:00 [INF] Request starting HTTP/1.1 GET http://localhost:5044/favicon-32x32.png - null null
+2026-08-17 18:13:45.181 +03:00 [INF] Sending file. Request path: '/favicon-32x32.png'. Physical path: 'N/A'
+2026-08-17 18:13:45.181 +03:00 [INF] Request finished HTTP/1.1 GET http://localhost:5044/favicon-32x32.png - 200 628 image/png 4.2425ms
+2026-08-17 18:13:45.213 +03:00 [INF] Request finished HTTP/1.1 GET http://localhost:5044/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 140.6089ms
+2026-08-17 18:13:59.425 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/index.html - null null
+2026-08-17 18:13:59.517 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/index.html - 200 null text/html;charset=utf-8 94.7459ms
+2026-08-17 18:13:59.643 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/swagger/v1/swagger.json - null null
+2026-08-17 18:13:59.666 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 22.2718ms
+2026-08-17 18:13:59.669 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/apple-touch-icon-precomposed.png - null null
+2026-08-17 18:13:59.670 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/apple-touch-icon.png - null null
+2026-08-17 18:13:59.670 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/favicon.ico - null null
+2026-08-17 18:13:59.673 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/favicon-16x16.png - null null
+2026-08-17 18:13:59.674 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/favicon-32x32.png - null null
+2026-08-17 18:13:59.680 +03:00 [INF] Sending file. Request path: '/favicon-16x16.png'. Physical path: 'N/A'
+2026-08-17 18:13:59.681 +03:00 [INF] Sending file. Request path: '/favicon-32x32.png'. Physical path: 'N/A'
+2026-08-17 18:13:59.681 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/favicon-16x16.png - 200 665 image/png 8.7352ms
+2026-08-17 18:13:59.681 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/favicon-32x32.png - 200 628 image/png 8.2169ms
+2026-08-17 18:13:59.688 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/favicon.ico - 404 0 null 18.2373ms
+2026-08-17 18:13:59.699 +03:00 [INF] Request reached the end of the middleware pipeline without being handled by application code. Request path: GET http://192.168.100.4:5044/favicon.ico, Response status code: 404
+2026-08-17 18:13:59.689 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/apple-touch-icon-precomposed.png - 404 0 null 19.3177ms
+2026-08-17 18:13:59.689 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/apple-touch-icon.png - 404 0 null 18.3066ms
+2026-08-17 18:13:59.700 +03:00 [INF] Request reached the end of the middleware pipeline without being handled by application code. Request path: GET http://192.168.100.4:5044/apple-touch-icon-precomposed.png, Response status code: 404
+2026-08-17 18:13:59.700 +03:00 [INF] Request reached the end of the middleware pipeline without being handled by application code. Request path: GET http://192.168.100.4:5044/apple-touch-icon.png, Response status code: 404
+2026-08-17 18:14:02.105 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/index.html - null null
+2026-08-17 18:14:02.108 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/index.html - 200 null text/html;charset=utf-8 2.309ms
+2026-08-17 18:14:02.164 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/swagger/v1/swagger.json - null null
+2026-08-17 18:14:02.170 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 5.5765ms
+2026-08-17 18:14:03.415 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/index.html - null null
+2026-08-17 18:14:03.416 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/index.html - 200 null text/html;charset=utf-8 0.8303ms
+2026-08-17 18:14:03.460 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/swagger/v1/swagger.json - null null
+2026-08-17 18:14:03.462 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 2.945ms
+2026-08-17 18:14:04.961 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/index.html - null null
+2026-08-17 18:14:04.964 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/index.html - 200 null text/html;charset=utf-8 2.9452ms
+2026-08-17 18:14:05.144 +03:00 [INF] Request starting HTTP/1.1 GET http://192.168.100.4:5044/swagger/v1/swagger.json - null null
+2026-08-17 18:14:05.152 +03:00 [INF] Request finished HTTP/1.1 GET http://192.168.100.4:5044/swagger/v1/swagger.json - 200 null application/json;charset=utf-8 7.9187ms
+2026-08-17 19:00:00.485 +03:00 [INF] >>> Running PledgeExpirationJob (Quantity-Aware)...
+2026-08-17 19:00:01.024 +03:00 [INF] Executed DbCommand (206ms) [Parameters=[], CommandType='"Text"', CommandTimeout='30']
+SELECT [i].[Id], [i].[CaseItemId], [i].[CreatedAt], [i].[DeliveryPhotoUrl], [i].[DonorId], [i].[EvidencePhotoUrl], [i].[ItemCondition], [i].[Quantity], [i].[Status]
+FROM [InKindDonations] AS [i]
+WHERE [i].[Status] = 0
+2026-08-17 19:00:01.102 +03:00 [INF] Executed DbCommand (17ms) [Parameters=[@p='cc235ac1-c2ac-4981-aff1-358c785b8482' (Nullable = true)], CommandType='"Text"', CommandTimeout='30']
+SELECT TOP(1) [c].[Id], [c].[CaseId], [c].[Description], [c].[FulfilledAmount], [c].[Name], [c].[PledgedAmount], [c].[Status], [c].[TargetAmount], [c].[Type]
+FROM [CaseItems] AS [c]
+WHERE [c].[Id] = @p
+2026-08-17 19:00:01.128 +03:00 [ERR] Failed to process expired donation 544ddc75-9555-44e4-a3b3-4d9d3c0e10d0
+Tawasol.Domain.Exceptions.DomainException: Cannot revert more than what is currently pledged.
+   at Tawasol.Domain.Entities.CaseItem.RevertPledge(Int32 quantity) in /Users/mahmoudsaeed/Documents/projects/TWASUL/tawasol.sys/Tawasol.Domain/Entities/CaseItem.cs:line 70
+   at Tawasol.Application.BackgroundJobs.PledgeExpirationJob.ProcessExpiredDonationAsync(InKindDonation donation) in /Users/mahmoudsaeed/Documents/projects/TWASUL/tawasol.sys/Tawasol.Application/BackgroundJobs/PledgeExpirationJob.cs:line 62
+2026-08-17 19:00:01.145 +03:00 [INF] Executed DbCommand (1ms) [Parameters=[@p='0bf5a548-ac66-4b68-af70-0e015559bacc' (Nullable = true)], CommandType='"Text"', CommandTimeout='30']
+SELECT TOP(1) [c].[Id], [c].[CaseId], [c].[Description], [c].[FulfilledAmount], [c].[Name], [c].[PledgedAmount], [c].[Status], [c].[TargetAmount], [c].[Type]
+FROM [CaseItems] AS [c]
+WHERE [c].[Id] = @p
+2026-08-17 19:00:01.187 +03:00 [INF] Executed DbCommand (6ms) [Parameters=[@p='8cc4922f-781d-4b82-91ee-3e7c4aef178f' (Nullable = true)], CommandType='"Text"', CommandTimeout='30']
+SELECT TOP(1) [a].[Id], [a].[AccessFailedCount], [a].[ConcurrencyStamp], [a].[CreatedAt], [a].[DeviceToken], [a].[Email], [a].[EmailConfirmed], [a].[FullName], [a].[IsActive], [a].[LockoutEnabled], [a].[LockoutEnd], [a].[NormalizedEmail], [a].[NormalizedUserName], [a].[PasswordHash], [a].[PhoneNumber], [a].[PhoneNumberConfirmed], [a].[Points], [a].[Role], [a].[SecurityStamp], [a].[TwoFactorEnabled], [a].[UserName], [a].[VerifiedDeliveriesCount]
+FROM [AspNetUsers] AS [a]
+WHERE [a].[Id] = @p
+2026-08-17 19:00:01.299 +03:00 [WRN] Savepoints are disabled because Multiple Active Result Sets (MARS) is enabled. If 'SaveChanges' fails, then the transaction cannot be automatically rolled back to a known clean state. Instead, the transaction should be rolled back by the application before retrying 'SaveChanges'. See https://go.microsoft.com/fwlink/?linkid=2149338 for more information and examples. To identify the code which triggers this warning, call 'ConfigureWarnings(w => w.Throw(SqlServerEventId.SavepointsDisabledBecauseOfMARS))'.
+2026-08-17 19:00:01.372 +03:00 [INF] Executed DbCommand (64ms) [Parameters=[@p8='0bf5a548-ac66-4b68-af70-0e015559bacc', @p0='88a7e51a-27f2-4edc-9158-6e02ca269ae8', @p1='Item Description' (Nullable = false) (Size = 4000), @p2='0', @p3='روشتة علاج' (Nullable = false) (Size = 200), @p4='0', @p5='0', @p6='1' (Precision = 18) (Scale = 2), @p7='PhysicalItem' (Nullable = false) (Size = 4000), @p17='e7f74549-affb-4cf9-be8c-a3ec57384cf3', @p9='0bf5a548-ac66-4b68-af70-0e015559bacc', @p10='2026-08-09T22:45:35.8736730', @p11=NULL (Size = 4000), @p12='8cc4922f-781d-4b82-91ee-3e7c4aef178f', @p13=NULL (Size = 4000), @p14='0', @p15='1', @p16='3', @p18='e7c70e59-9dd6-457e-9899-05033c5c7e6c', @p19='2026-08-17T16:00:01.1885440Z', @p20='False', @p21='التعهد الخاص بك لـ (روشتة علاج) بعدد (1) تم إلغاؤه تلقائياً لعدم التسليم خلال 48 ساعة. نرجو أن تكون بخير.' (Nullable = false) (Size = 4000), @p22='تحديث حالة التعهد' (Nullable = false) (Size = 200), @p23='8cc4922f-781d-4b82-91ee-3e7c4aef178f'], CommandType='"Text"', CommandTimeout='30']
+SET NOCOUNT ON;
+UPDATE [CaseItems] SET [CaseId] = @p0, [Description] = @p1, [FulfilledAmount] = @p2, [Name] = @p3, [PledgedAmount] = @p4, [Status] = @p5, [TargetAmount] = @p6, [Type] = @p7
+OUTPUT 1
+WHERE [Id] = @p8;
+UPDATE [InKindDonations] SET [CaseItemId] = @p9, [CreatedAt] = @p10, [DeliveryPhotoUrl] = @p11, [DonorId] = @p12, [EvidencePhotoUrl] = @p13, [ItemCondition] = @p14, [Quantity] = @p15, [Status] = @p16
+OUTPUT 1
+WHERE [Id] = @p17;
+INSERT INTO [Notifications] ([Id], [CreatedAt], [IsRead], [Message], [Title], [UserId])
+VALUES (@p18, @p19, @p20, @p21, @p22, @p23);
+2026-08-17 19:00:01.384 +03:00 [INF] Successfully expired and reverted 1 units for donation e7f74549-affb-4cf9-be8c-a3ec57384cf3
+2026-08-17 19:51:20.969 +03:00 [INF] Application is shutting down...
+2026-08-17 19:51:21.266 +03:00 [INF] Coravel's Scheduling service is now stopped.

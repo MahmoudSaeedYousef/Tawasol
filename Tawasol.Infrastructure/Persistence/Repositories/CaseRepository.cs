@@ -23,8 +23,16 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
     {
         return await context.Cases
             .Include(c => c.Items)        // 🚀 الحل هنا: إجبار EF Core على تحميل البنود
-            .Include(c => c.Attachments)  // 🚀 وتحميل المرفقات بالمرة عشان متضربش بعدين
-            .FirstOrDefaultAsync(c => c.Id == id, ct);    }
+            .Include(c => c.Attachments)
+            .Include(c => c.VerificationReports)
+            .FirstOrDefaultAsync(c => c.Id == id, ct);
+    }
+    public async Task<Case?> GetByIdWithReportsAsync(Guid id, CancellationToken ct)
+    {
+        return await context.Cases
+            .Include(c => c.VerificationReports)
+            .FirstOrDefaultAsync(c => c.Id == id, ct);
+    }
 
     public async Task<(int receivedItemCount, int closedCasesCount, decimal totalDonationAmount)> GetVillageStatsAsync( CancellationToken cancellationToken)
     {
@@ -35,15 +43,16 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         var receivedItemCount= await Context.CaseItems.AsNoTracking().Where(c => c.Status == CaseItemStatus.Delivered)
             .CountAsync(cancellationToken);
 
-        var totalAmount =  await Context.Cases.AsNoTracking()
-            .Where(c => c.Status == CaseStatus.Closed && c.CaseType == CaseItemType.Monetary)
-            .SumAsync(b => b.CollectedAmount, cancellationToken: cancellationToken);
+        var totalAmount =  await Context.Donations.AsNoTracking()
+            .Where(c => c.Status == DonationStatus.Verified && c.Type == DonationType.Financial)
+            .SumAsync(b => b.Amount, cancellationToken: cancellationToken);
 
         
-        return (receivedItemCount,closedCasesCount,totalAmount);
+        return (receivedItemCount,closedCasesCount,totalAmount??0);
     }
 
-    public async Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(List<CaseStatus> statuses,
+    public async Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(
+        List<CaseStatus> statuses,
         string? searchTerm,
         string? categoryFilter,
         bool? isUrgent,
@@ -51,15 +60,24 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         int pageSize,
         CancellationToken ct = default)
     {
-        var query = Context.Cases.Include(c => c.Attachments).AsNoTracking().Include(c=>c.Items).AsNoTracking().AsQueryable();
+        // ⚡ ترتيب نظيف وحقن كل الـ Includes دفعة واحدة مع الـ AsNoTracking في الآخر
+        var query = Context.Cases
+            // .Include(c => c.Donations.Where(d => d.Status == DonationStatus.Delivered))
+            .Include(c => c.Donations)
+            .Include(c => c.Attachments)
+            .Include(c => c.Items)
+            .Include(c => c.VerificationReports).ThenInclude(c=>c.Attachments)
+            .AsNoTracking() // كافية جداً مرة واحدة في آخر سلسلة الـ Navigation
+            .AsQueryable();
 
         if (statuses.Count != 0)
         {
             query = query.Where(c => statuses.Contains(c.Status));
         }
+    
         if (isUrgent.HasValue && isUrgent.Value)
         {
-            query = query.Where(c =>c.Priority > 0 && c.Priority < 5);
+            query = query.Where(c => c.Priority > 0 && c.Priority < 5);
         }
 
         if (!string.IsNullOrWhiteSpace(searchTerm))
@@ -67,25 +85,25 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             query = query.Where(c => c.Title.Contains(searchTerm) || c.Description.Contains(searchTerm));
         }
 
-        if (!string.IsNullOrWhiteSpace(categoryFilter)&& categoryFilter != "0")
+        if (!string.IsNullOrWhiteSpace(categoryFilter) && categoryFilter != "0")
         {
             query = query.Where(c => (int)c.CaseType == int.Parse(categoryFilter));
         }
 
         var totalCount = await query.CountAsync(ct);
-        
+    
         var cases = isUrgent.HasValue && isUrgent.Value ? 
             await query
-            .OrderBy(c => c.Priority)
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(ct) 
+                .OrderBy(c => c.Priority)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct) 
             : 
             await query
-            .OrderByDescending(c =>   c.CreatedAt)
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(ct);
+                .OrderByDescending(c => c.CreatedAt)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct);
 
         return (cases, totalCount);
     }

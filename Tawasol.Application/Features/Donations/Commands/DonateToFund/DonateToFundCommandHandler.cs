@@ -9,28 +9,40 @@ namespace Tawasol.Application.Features.Donations.Commands.DonateToFund;
 
 public class DonateToFundCommandHandler(
     IWalletRepository walletRepository,
+    IDonationRepository donationRepository,
+    ITransactionRepository transactionRepository,
     IFileService fileService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DonateToFundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
     {
+        // 1. جلب الـ Wallet
         var wallet = await walletRepository.GetByCategoryAsync(request.Category, ct);
+    
+        // 2. لو مش موجودة.. نكريتها ونعمل لها Add لأول مرة فقط
         if (wallet == null)
         {
             wallet = new Wallet(request.Category);
-            await walletRepository.AddAsync(wallet, ct);
+            await walletRepository.AddAsync(wallet, ct); // 👈 الـ Add هنا مكانها الصح والصريح
         }
 
+        // 3. حفظ ملف الإثبات
         var proofUrl = await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
+    
+        // 4. بناء الـ Donation Entity
+        var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,caseId:request.CaseId, walletId: wallet.Id);
+    
+        // 5. 🚨 الحتة اللي كانت ناقصة: لازم تعمل Add للـ Donation الجديدة جوة الـ DB
+        // تأكد إن عندك IDonationRepository محقون، أو ضيف الـ Donation علطول لو الـ Repository بيدعمها
+        await donationRepository.AddAsync(donation, ct); 
         
-        var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl, walletId: wallet.Id);
-        
-        // At verification time, the wallet balance will be updated.
-        // But the requirement says "Update balance" here or in Verify?
-        // Usually, verification updates balance. Let's keep consistency with the Verify logic.
-        await walletRepository.AddAsync(wallet, ct); // 👈 هنا الـ EF Core بدأ يعمل Tracking للـ Wallet
+        // var transaction = new Transaction(request.DonorId, request.Amount, proofUrl, "REFERENCENUMBER",caseId:request.CaseId);
+        // await transactionRepository.AddAsync(transaction, ct); 
+        //
+        // 6. حفظ التغييرات (هيسيف الـ Donation والـ Wallet الجديدة لو اتكريتت)
         await unitOfWork.SaveChangesAsync(ct);
+    
         return Result<Guid>.Success(donation.Id, "Fund donation submitted for verification.");
     }
 }

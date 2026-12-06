@@ -41,11 +41,11 @@ public class CancelPledgeInKindDonationCommandHandler(
             return Result<Guid>.Failure(ex.Message);
         }
         var donations = await inKindDonationRepository.GetByCaseItemIdAsync(request.CaseItemId, ct);
-        var donation = donations.FirstOrDefault(d => d.Status == DonationStatus.Pending || d.Status == DonationStatus.Verified);
-        
+        var donation = donations.FirstOrDefault(d =>d.Id== request.PledgeId);
 
+        donation?.Status = DonationStatus.Cancelled;
 
-        inKindDonationRepository.Update(donation, ct);
+        if(donation!=null) await inKindDonationRepository.Update(donation, ct);
         // حفظ التغييرات في سياق واحد مجمع (AppDbContext الموحد)
         await unitOfWork.SaveChangesAsync(ct);
 

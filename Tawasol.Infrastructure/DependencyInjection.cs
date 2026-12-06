@@ -24,9 +24,19 @@ public static class DependencyInjection
         //         b => b.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
 
         services.AddDbContext<AppDbContext>(options =>
-            options.UseNpgsql( 
-                configuration.GetConnectionString("DefaultConnection"),
-                b => b.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
+        {
+            options.UseSqlServer(connectionString,
+                b => b.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName));
+
+            // ⚡ السطرين السحريين عشان نخلي الـ EF Core يعترف بكل الـ Queries والـ Parameters في الـ Console
+            options.LogTo(Console.WriteLine, Microsoft.Extensions.Logging.LogLevel.Information)
+                .EnableSensitiveDataLogging();
+        });
+        
+        // services.AddDbContext<AppDbContext>(options =>
+        //     options.UseNpgsql( 
+        //         configuration.GetConnectionString("DefaultConnection"),
+        //         b => b.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
         
         // Use AddIdentity to register all required services, including SignInManager
         services.AddIdentity<User, IdentityRole<Guid>>(options =>
@@ -54,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<IFcmService, FcmService>();
         services.AddScoped<ICaseUpdateService, CaseUpdateService>();
+        services.AddScoped<IDonationRepository, DonationRepository>();
 
         services.AddSignalR();
 

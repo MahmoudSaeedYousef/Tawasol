@@ -6,6 +6,7 @@ namespace Tawasol.Domain.Interfaces.Repositories;
 public interface ICaseRepository
 {
     Task<Case?> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<Case?> GetByIdWithReportsAsync(Guid id, CancellationToken ct = default);
     Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(List<CaseStatus> statuses,
         string? searchTerm,
         string? categoryFilter,

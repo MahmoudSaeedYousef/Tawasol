@@ -43,26 +43,37 @@ public class LocalFileService : IFileService
     }
     public async Task<string> SaveFileAsync(IFormFile? file, string subFolder)
     {
-        if (file == null || file.Length == 0) return string.Empty;
-
-        // تحديد مسار الـ wwwroot
-        var uploadsFolder = Path.Combine(_environment.WebRootPath, "uploads", subFolder);
-        
-        // إنشاء الفولدر لو مش موجود
-        if (!Directory.Exists(uploadsFolder))
-            Directory.CreateDirectory(uploadsFolder);
-
-        // توليد اسم فريد للملف عشان نمنع التكرار (Unique Name)
-        var fileName = $"{Guid.NewGuid()}_{Path.GetFileName(file.FileName)}";
-        var filePath = Path.Combine(uploadsFolder, fileName);
-
-        using (var stream = new FileStream(filePath, FileMode.Create))
+        try
         {
-            await file.CopyToAsync(stream);
-        }
+            if (file == null || file.Length == 0) return string.Empty;
 
-        // إرجاع المسار النسبي عشان يتحفظ في الداتابيز
-        return $"/uploads/{subFolder}/{fileName}";
+            // ⚡ حزام الأمان: لو الـ WebRootPath بـ null، استخدم مجلد تشغيل التطبيق الحالي كبديل آمن
+            var rootPath = _environment.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        
+            // تحديد مسار الـ uploads
+            var uploadsFolder = Path.Combine(rootPath, "uploads", subFolder);
+    
+            // إنشاء الفولدر لو مش موجود (هنا هيخلق الـ wwwroot والـ uploads مع بعض لو مش موجودين)
+            if (!Directory.Exists(uploadsFolder))
+                Directory.CreateDirectory(uploadsFolder);
+
+            // توليد اسم فريد للملف عشان نمنع التكرار (Unique Name)
+            var fileName = $"{Guid.NewGuid()}_{Path.GetFileName(file.FileName)}";
+            var filePath = Path.Combine(uploadsFolder, fileName);
+
+            using (var stream = new FileStream(filePath, FileMode.Create))
+            {
+                await file.CopyToAsync(stream);
+            }
+
+            // إرجاع المسار النسبي عشان يتحفظ في الداتابيز
+            return $"/uploads/{subFolder}/{fileName}";
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine(e);
+            throw;
+        }
     }
 
     public void DeleteFile(string filePath)

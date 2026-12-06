@@ -8,7 +8,7 @@ public class Donation
     public Guid Id { get; private set; }
     public Guid DonorId { get; private set; }
     public DonationType Type { get; private set; }
-    public DonationStatus Status { get; private set; }
+    public DonationStatus Status { get; set; }
     public decimal? Amount { get; private set; }
     
     // Relations
@@ -20,6 +20,7 @@ public class Donation
     public DateTime CreatedAt { get; private set; }
 
     private Donation() { }
+    public Donation(Guid donorId, decimal amount, string proofPictureUrl, Guid? caseId = null, Guid? walletId = null) { }
 
     // Financial Donation Factory
     public static Donation CreateFinancial(Guid donorId, decimal amount, string proofPictureUrl, Guid? caseId = null, Guid? walletId = null)

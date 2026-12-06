@@ -6,7 +6,7 @@ using Tawasol.Domain.Interfaces.Repositories;
 namespace Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 
 public class GetDonorHistoryQueryHandler(
-    ITransactionRepository transactionRepository,
+    IDonationRepository donationRepository,
     IInKindDonationRepository inKindDonationRepository,
     ICaseRepository caseRepository,
     ICaseItemRepository caseItemRepository,
@@ -19,7 +19,8 @@ public class GetDonorHistoryQueryHandler(
         if (donor == null)
             return Result<IEnumerable<DonationHistoryDto>>.Failure("Donor not found.");
 
-        var transactions = await transactionRepository.GetByDonorIdAsync(request.DonorId, ct);
+        // var transactions = await transactionRepository.GetByDonorIdAsync(request.DonorId, ct);
+        var transactions = await donationRepository.GetByDonorIdAsync(request.DonorId, ct);
         var inKindDonations = await inKindDonationRepository.GetByDonorIdAsync(request.DonorId, ct);
 
         var historyList = new List<DonationHistoryDto>();
@@ -39,7 +40,7 @@ public class GetDonorHistoryQueryHandler(
                 "Financial",
                 t.Amount,
                 t.Status.ToString(),
-                t.TransactionDate,
+                t.CreatedAt,
                 caseTitle,
                 null,
                 t.ProofPictureUrl // Include ProofPictureUrl as a fallback, though technically for donors it's their proof, not delivery

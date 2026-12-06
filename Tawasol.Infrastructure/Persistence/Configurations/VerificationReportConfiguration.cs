@@ -14,8 +14,10 @@ public class VerificationReportConfiguration : IEntityTypeConfiguration<Verifica
             .IsRequired();
 
         builder.HasOne<Case>()
-            .WithOne(c => c.ResearchReport)
-            .HasForeignKey<VerificationReport>(x => x.CaseId)
+            .WithMany(c => c.VerificationReports) // 👈 لستة التقارير الجديدة
+            .HasForeignKey(x => x.CaseId)         // 👈 شيلنا الـ Generic <VerificationReport> عشان يشيل الـ Unique constraint
             .OnDelete(DeleteBehavior.Cascade);
+        
+        builder.Property(x => x.Id).ValueGeneratedNever();
     }
 }

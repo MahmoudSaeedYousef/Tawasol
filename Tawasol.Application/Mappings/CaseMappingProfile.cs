@@ -1,5 +1,6 @@
 using AutoMapper;
 using Tawasol.Application.DTOs.Cases;
+using Tawasol.Application.DTOs.Donations;
 using Tawasol.Domain.Entities;
 
 namespace Tawasol.Application.Mappings;
@@ -8,10 +9,14 @@ public class CaseMappingProfile : Profile
 {
     public CaseMappingProfile()
     {
+        CreateMap<Donation, DonationDto>();
+        CreateMap<VerificationReport, ResearcherReportDto>();
+        
         CreateMap<CaseItem, CaseItemDto>()
             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
             .ForMember(dest => dest.Type, opt => opt.MapFrom(src => src.Type.ToString()));
 
+        // ⚡ مابينج واحد متكامل ومقفل بالمسطرة
         CreateMap<Case, CaseResponseDto>()
             .ForMember(dest => dest.AttachmentUrls, opt => 
                 opt.MapFrom(src => src.Attachments.Select(a => a.FilePath).ToList()))
@@ -24,6 +29,21 @@ public class CaseMappingProfile : Profile
             .ForMember(dest => dest.RejectedAt, opt => opt.MapFrom(src => src.RejectedAt))
             .ForMember(dest => dest.ClosedBy, opt => opt.MapFrom(src => src.ClosedBy))
             .ForMember(dest => dest.ClosedAt, opt => opt.MapFrom(src => src.ClosedAt))
-            .ForMember(dest => dest.Items, opt => opt.MapFrom(src => src.Items));
+            .ForMember(dest => dest.Items, opt => opt.MapFrom(src => src.Items))
+            .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations))
+            .ForMember(dest => dest.VerificationReports, opt => opt.MapFrom(src => src.VerificationReports.OrderByDescending(r => r.CreatedAt)));
+        
+        CreateMap<VerificationReport, ResearcherReportDto>()
+            .ForMember(dest => dest.AttachmentUrls, opt => 
+                opt.MapFrom(src => src.Attachments.Select(a => a.FilePath).ToList()));
+        
+        // CreateMap<InKindDonation, MyPledgeDto>()
+        //     .ForMember(dest => dest.CaseId, opt => opt.MapFrom(src => src.CaseItem.CaseId))
+        //     .ForMember(dest => dest.CaseTitle, opt => opt.MapFrom(src => src.CaseItem.Case.Title))
+        //     .ForMember(dest => dest.ItemName, opt => opt.MapFrom(src => src.CaseItem.Name))
+        //     .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()));
+        //
+        
+        
     }
 }

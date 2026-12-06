@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.ValueObjects;
@@ -10,7 +11,7 @@ public class Case
     public string Title { get; private set; }
     public string Description { get; private set; }
     public decimal TargetAmount { get; private set; }
-    public decimal CollectedAmount { get; private set; }
+    public decimal CollectedAmount { get; set; }
     public int? Priority { get; set; }
     public CaseStatus Status { get; private set; }
     public CaseItemType CaseType { get; private set; } // 👈 تغيير النوع لـ Enum
@@ -32,17 +33,18 @@ public class Case
     public DateTime? ClosedAt { get; private set; }
 
 
-    private readonly List<CaseAttachment> _attachments = new();
+    private readonly List<CaseAttachment> _attachments = [];
     public IReadOnlyCollection<CaseAttachment> Attachments => _attachments.AsReadOnly();
 
-    private readonly List<CaseItem> _items = new();
+    private readonly List<CaseItem> _items = [];
     public IReadOnlyCollection<CaseItem> Items => _items.AsReadOnly();
-
-    public VerificationReport? ResearchReport { get; private set; }
-
+    
+    public List<Donation> Donations { get; set; } = [];
+    private readonly List<VerificationReport> _verificationReports = [];
+    public IReadOnlyCollection<VerificationReport> VerificationReports => _verificationReports.AsReadOnly();
     private Case()
     {
-    } // EF Core needs this
+    } 
 
     public Case(string title, string description,int? priority, decimal targetAmount, CaseItemType caseType, Guid createdBy, Location? location = null,
         Dictionary<string, string>? extraDetails = null)
@@ -68,13 +70,7 @@ public class Case
 
     public void AddItem(string name, string description, CaseItemType type, int targetAmount, decimal estimatedCost = 0)
     {
-        // 🚀 التعديل الإستراتيجي: بناء الـ CaseItem بالبارامترات المحدثة الإلزامية للـ Domain
-        // وتمرير الـ targetAmount كـ int صريح للكمية المطلوبة
         var newItem = new CaseItem(Id, name, description, type, targetAmount);
-    
-        // لو الـ CaseItem Entity عندك بتخزن الـ EstimatedCost، تقدر تسيفها هنا كدة:
-        // newItem.UpdateEstimatedCost(estimatedCost); 
-
         _items.Add(newItem);
     }
 
@@ -99,14 +95,40 @@ public class Case
         }
     }
 
-    public void SubmitResearch(Guid researcherId, string fieldNotes, bool isUrgent)
+    // public void SubmitResearch(Guid researcherId, string fieldNotes, bool isUrgent, IFormFileCollection? photos)
+    // {
+    //     if (Status != CaseStatus.Pending && Status != CaseStatus.NeedsResearch && Status != CaseStatus.Researched)
+    //         throw new DomainException("Case is not in a state that allows research submission.");
+    //
+    //     var report = new VerificationReport(Id, researcherId, fieldNotes, isUrgent);
+    //
+    //     TransitionTo(CaseStatus.Researched, report: report);
+    //
+    //     _verificationReports.Add(report); 
+    // }
+    // public void SubmitResearch(VerificationReport report)
+    // {
+    //     if (Status != CaseStatus.Pending && Status != CaseStatus.NeedsResearch && Status != CaseStatus.Researched)
+    //         throw new DomainException("Case is not in a state that allows research submission.");
+    //
+    //     if (report == null)
+    //         throw new DomainException("A Case cannot move to Researched status without a VerificationReport.");
+    //
+    //     _verificationReports.Add(report); 
+    //
+    //     Status = CaseStatus.Researched;
+    // }
+    public void SubmitResearch(VerificationReport report)
     {
-        // Business Rule: Only Pending or NeedsResearch cases can be researched
-        if (Status != CaseStatus.Pending && Status != CaseStatus.NeedsResearch)
+        if (Status != CaseStatus.Pending && Status != CaseStatus.NeedsResearch && Status != CaseStatus.Researched)
             throw new DomainException("Case is not in a state that allows research submission.");
+    
+        if (report == null)
+            throw new DomainException("A Case cannot move to Researched status without a VerificationReport.");
 
-        var report = new VerificationReport(Id, researcherId, fieldNotes, isUrgent);
-        TransitionTo(CaseStatus.Researched, report: report);
+        _verificationReports.Add(report); 
+
+        Status = CaseStatus.Researched;
     }
 
     public void TransitionTo(CaseStatus nextStatus, string? rejectionReason = null, VerificationReport? report = null,
@@ -121,9 +143,13 @@ public class Case
                 break;
             
             case CaseStatus.Researched:
-                if (Status != CaseStatus.Researched)
-                    throw new DomainException("Only NeedsResearch cases can be researched");
-                ResearchReport = report ?? throw new DomainException("A Case cannot move to Researched status without a VerificationReport.");
+                if (Status != CaseStatus.NeedsResearch && Status != CaseStatus.Researched && Status != CaseStatus.Pending)
+                    throw new DomainException("Only Pending or NeedsResearch cases can be researched");
+                
+                if (report != null)
+                {
+                    _verificationReports.Add(report);
+                }
                 Status = CaseStatus.Researched;
                 break;
 
@@ -137,25 +163,28 @@ public class Case
                 break;
 
             case CaseStatus.Rejected:
-                // if (string.IsNullOrWhiteSpace(rejectionReason))
-                //     throw new DomainException("A rejection reason must be provided.");
                 Status = CaseStatus.Rejected;
                 RejectionReason = rejectionReason;
-                RejectedBy = actorId; // Set RejectedBy
-                RejectedAt = DateTime.UtcNow; // Set RejectedAt
+                RejectedBy = actorId; 
+                RejectedAt = DateTime.UtcNow; 
                 break;
 
             case CaseStatus.Fulfilled:
                 if (CollectedAmount < TargetAmount)
                     throw new DomainException("Case cannot be fulfilled if collected amount is less than target.");
                 Status = CaseStatus.Fulfilled;
-                CloseCase(actorId); // Automatically close when fulfilled
+                CloseCase(actorId);
+                break;
+            
+            case CaseStatus.UnableToResearch:
+                    Status = CaseStatus.UnableToResearch;
                 break;
 
             case CaseStatus.Closed:
                 CloseCase(actorId);
                 break;
 
+            case CaseStatus.Pending:
             default:
                 throw new DomainException($"Invalid status transition to {nextStatus}");
         }

@@ -10,6 +10,7 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
 {
     public class GetUserProfileQueryHandler(
         IUserRepository userRepository,
+        IDonationRepository donationRepository,
         ITransactionRepository transactionRepository)
         : IRequestHandler<GetUserProfileQuery, Result<UserProfileDto>>
     {
@@ -18,7 +19,7 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
             var user = await userRepository.GetByIdAsync(request.UserId, ct);
             if (user == null) return Result<UserProfileDto>.Failure("User not found.");
 
-            var transactions = await transactionRepository.GetByDonorIdAsync(user.Id, ct);
+            var transactions = await donationRepository.GetByDonorIdAsync(user.Id, ct);
             var donationsCount = transactions.Count();
 
             var badges = new List<string>();
@@ -33,6 +34,7 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
                 user.PhoneNumber,
                 user.Points,
                 user.GetTitle(),
+                user.Role.ToString(),
                 donationsCount,
                 badges);
 

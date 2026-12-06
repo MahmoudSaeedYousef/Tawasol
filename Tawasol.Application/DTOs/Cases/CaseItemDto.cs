@@ -1,3 +1,5 @@
+using Tawasol.Domain.Enums;
+
 namespace Tawasol.Application.DTOs.Cases;
 
 public record CaseItemDto(
@@ -13,3 +15,18 @@ public record CaseItemDto(
     
     string Status
 );
+
+public class DonationDto
+{
+    public Guid Id { get; set; }
+    public Guid DonorId { get; set; }
+    public string DonorName { get; set; } = string.Empty;
+    public DonationType Type { get; set; }
+    public DonationStatus Status { get; set; }
+    public decimal? Amount { get; set; }
+    public Guid? CaseId { get; set; }
+    public Guid? CaseItemId { get; set; }
+    public Guid? WalletId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string? ProofPictureUrl { get; set; }
+}

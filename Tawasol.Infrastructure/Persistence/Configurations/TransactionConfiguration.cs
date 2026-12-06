@@ -13,22 +13,22 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
         builder.Property(t => t.Amount)
             .HasColumnType("decimal(18,2)");
 
-        builder.Property(t => t.ReferenceNumber)
-            .IsRequired()
-            .HasMaxLength(100);
-
-        builder.Property(t => t.Status)
-            .HasConversion<string>()
-            .HasMaxLength(20);
-
-        builder.HasOne<Case>()
-            .WithMany()
-            .HasForeignKey(t => t.CaseId)
-            .OnDelete(DeleteBehavior.Restrict);
-
-        builder.HasOne<User>()
-            .WithMany()
-            .HasForeignKey(t => t.DonorId)
-            .OnDelete(DeleteBehavior.Restrict);
+        // builder.Property(t => t.ReferenceNumber)
+        //     .IsRequired()
+        //     .HasMaxLength(100);
+        //
+        // builder.Property(t => t.Status)
+        //     .HasConversion<string>()
+        //     .HasMaxLength(20);
+        //
+        // builder.HasOne<Case>()
+        //     .WithMany()
+        //     .HasForeignKey(t => t.CaseId)
+        //     .OnDelete(DeleteBehavior.Restrict);
+        //
+        // builder.HasOne<User>()
+        //     .WithMany()
+        //     .HasForeignKey(t => t.DonorId)
+        //     .OnDelete(DeleteBehavior.Restrict);
     }
 }

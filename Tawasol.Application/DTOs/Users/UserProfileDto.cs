@@ -9,6 +9,7 @@ namespace Tawasol.Application.DTOs.Users
         string PhoneNumber,
         int Points,
         string Title,
+        string Role,
         int TotalDonationsCount,
         List<string> Badges
     );

@@ -10,7 +10,7 @@ public class InKindDonation
     public Guid CaseItemId { get; private set; }
     public ItemCondition ItemCondition { get; private set; }
     public int Quantity { get; set; } = 0;
-    public DonationStatus Status { get; private set; }
+    public DonationStatus Status { get; set; }
     public string? EvidencePhotoUrl { get; private set; }
     public string? DeliveryPhotoUrl { get; private set; }
     public DateTime CreatedAt { get; private set; }

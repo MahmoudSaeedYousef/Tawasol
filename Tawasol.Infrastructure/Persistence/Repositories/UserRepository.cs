@@ -1,15 +1,20 @@
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Interfaces.Repositories;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Tawasol.Domain.Exceptions;
 
 namespace Tawasol.Infrastructure.Persistence.Repositories;
 
-public class UserRepository(UserManager<User> userManager) : IUserRepository
+public class UserRepository(UserManager<User> userManager, AppDbContext context) : IUserRepository
 {
     public async Task<User?> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
         return await userManager.FindByIdAsync(id.ToString());
+    }
+    public async Task<List<User>> GetAllAsync(CancellationToken ct = default)
+    {
+        return await context.Users.ToListAsync(cancellationToken: ct);
     }
 
     public async Task<User?> GetByPhoneAsync(string phone, CancellationToken ct = default)

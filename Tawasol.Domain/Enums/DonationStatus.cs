@@ -5,5 +5,6 @@ public enum DonationStatus
     Pending,
     Verified,
     Delivered,
-    Rejected
+    Rejected,
+    Cancelled
 }

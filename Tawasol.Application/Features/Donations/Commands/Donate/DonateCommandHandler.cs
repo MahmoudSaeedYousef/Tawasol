@@ -8,7 +8,7 @@ using Tawasol.Domain.Interfaces.Repositories;
 namespace Tawasol.Application.Features.Donations.Commands.Donate;
 
 public class DonateCommandHandler(
-    ITransactionRepository transactionRepository,
+    IDonationRepository donationRepository,
     IUnitOfWork unitOfWork,
     IFileService fileService)
     : IRequestHandler<DonateCommand, Result<Guid>>
@@ -17,11 +17,11 @@ public class DonateCommandHandler(
     {
         var proofUrl = await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
         
-        var transaction = new Transaction(request.DonorId, request.Amount, proofUrl, request.CaseId);
+        var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId);
         
-        await transactionRepository.AddAsync(transaction, ct);
+        await donationRepository.AddAsync(donation, ct);
         await unitOfWork.SaveChangesAsync(ct);
         
-        return Result<Guid>.Success(transaction.Id, "Donation submitted for verification.");
+        return Result<Guid>.Success(donation.Id, "Donation submitted for verification.");
     }
 }

@@ -23,7 +23,8 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
             var donationsCount = transactions.Count();
 
             var badges = new List<string>();
-            if (user.Role == UserRole.Researcher && user.VerifiedDeliveriesCount > 10)
+            var roles = await userRepository.GetRolesAsync(user.Id, ct);
+            if (roles.Contains(nameof(UserRole.Researcher)) && user.VerifiedDeliveriesCount > 10)
             {
                 badges.Add("حارس القرية");
             }
@@ -31,10 +32,10 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
             var profile = new UserProfileDto(
                 user.Id,
                 user.FullName,
-                user.PhoneNumber,
+                user.PhoneNumber ?? string.Empty,
                 user.Points,
                 user.GetTitle(),
-                user.Role.ToString(),
+                roles.FirstOrDefault() ?? nameof(UserRole.GeneralUser),
                 donationsCount,
                 badges);
 

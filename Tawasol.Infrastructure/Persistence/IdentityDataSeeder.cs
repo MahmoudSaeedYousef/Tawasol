@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Tawasol.Domain.Entities;
-using Tawasol.Domain.Enums; // تأكد من مسار الـ Namespace للـ User والـ UserRole
+using Tawasol.Domain.Enums;
 
 namespace Tawasol.Infrastructure.Persistence;
 
@@ -10,12 +12,14 @@ public static class IdentityDataSeeder
     public static async Task SeedDataAsync(IServiceProvider serviceProvider)
     {
         using var scope = serviceProvider.CreateScope();
-        
-        // 🚀 التحديث السحري: جلب الـ UserManager الخاص بالـ User Domain Entity
+
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        
+
         // استخدام IdentityRole<Guid> لأن الـ User شغال بـ Guid
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("IdentityDataSeeder");
 
         // 1. Seed Roles
         var roles = Enum.GetNames<UserRole>();
@@ -28,28 +32,31 @@ public static class IdentityDataSeeder
         }
 
         // 2. Seed Admin (Hakim)
-        const string adminPhone = "000000";
+        // رقم الحكيم من الإعدادات، وكلمة السر لا تُكتب في الكود: تُقرأ من Seed:HakimPassword
+        // (متغير بيئة أو User Secrets). إن غابت، لا نُنشئ الحكيم ونطبع تحذيراً واضحاً.
+        var adminPhone = configuration["Seed:HakimPhone"] ?? "000000";
+        var adminPassword = configuration["Seed:HakimPassword"];
+
+        if (string.IsNullOrWhiteSpace(adminPassword))
+        {
+            logger.LogWarning("لم يُنشأ حساب الحكيم: عيّن Seed:HakimPassword (متغير بيئة أو User Secrets) ثم أعد تشغيل الخادم.");
+            return;
+        }
+
         var adminUser = await userManager.FindByNameAsync(adminPhone);
 
         if (adminUser == null)
         {
-            // 🚀 احترام الـ Domain Rules: بناء الـ Admin عن طريق الـ Constructor النظيف بتاعه
-            var newAdmin = new User(
-                fullName: "System Admin",
-                phoneNumber: adminPhone,
-                role: UserRole.Hakim
-            );
+            // بناء الحكيم من الـ Constructor النظيف، ثم رفع نقاطه عبر ميثود النطاق
+            var newAdmin = new User("System Admin", adminPhone);
+            newAdmin.AddPoints(1000);
+            newAdmin.PhoneNumberConfirmed = true;
 
-            // بما إن الـ Points محروقة بـ private set وبتبدأ بـ 0، هنرفعها للـ Admin عن طريق ميثود الـ Domain
-            newAdmin.AddPoints(1000); 
-            newAdmin.PhoneNumberConfirmed = true; // خاصية موروثه من مايكروسوفت نرفعها عادي
-
-            // كريت الـ User جوه جداول الـ Identity مع الباسورد
-            var result = await userManager.CreateAsync(newAdmin, "000000");
+            var result = await userManager.CreateAsync(newAdmin, adminPassword);
 
             if (result.Succeeded)
             {
-                // ربط الحكيم بالـ Role بتاعته رسمياً
+                // ربط الحكيم بالـ Role بتاعه رسمياً
                 await userManager.AddToRoleAsync(newAdmin, nameof(UserRole.Hakim));
             }
             else

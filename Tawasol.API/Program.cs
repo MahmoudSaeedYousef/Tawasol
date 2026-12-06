@@ -4,11 +4,13 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 using Coravel;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
 using Tawasol.API.Endpoints;
+using Tawasol.API.Health;
 using Tawasol.API.Middleware;
 using Tawasol.Application;
 using Tawasol.Application.BackgroundJobs;
@@ -97,7 +99,8 @@ builder.Services.AddRateLimiter(options =>
 
 // Health Checks
 builder.Services.AddHealthChecks()
-    .AddSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")!);
+    .AddCheck<DatabaseHealthCheck>("database");
+
 // CORS
 builder.Services.AddCors(options =>
 {
@@ -124,8 +127,13 @@ builder.Services.AddTransient<PledgeExpirationJob>();
 var app = builder.Build();
 
 // 3. Middleware Configuration
+// خلف وكيل عكسي أو حاوية: قراءة X-Forwarded-For/Proto حتى يُعرف العنوان والبروتوكول الأصلي
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+});
+
 app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.UseMiddleware<MaintenanceModeMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
@@ -141,7 +149,13 @@ if (app.Environment.IsDevelopment())
     await IdentityDataSeeder.SeedDataAsync(app.Services);
 }
 
-app.UseHttpsRedirection();
+// داخل الحاوية يعمل التطبيق على HTTP، فإعادة التوجيه لـ HTTPS تتم على الحافة.
+// تُفعّل هنا فقط عند Http:UseHttpsRedirection=true (خادم بلا وكيل).
+if (builder.Configuration.GetValue<bool>("Http:UseHttpsRedirection"))
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseStaticFiles();
 app.UseCors("AllowAll");
 app.UseRateLimiter();
@@ -149,7 +163,10 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.UseAntiforgery(); 
+app.UseAntiforgery();
+
+// بعد المصادقة: حتى يقرأ الوسطاء أدوار المستخدم من التوكن
+app.UseMiddleware<MaintenanceModeMiddleware>();
 
 // Setup Coravel Job
 app.Services.UseScheduler(scheduler =>

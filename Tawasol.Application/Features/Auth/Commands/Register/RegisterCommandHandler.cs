@@ -10,6 +10,8 @@ public class RegisterCommandHandler(IIdentityService identityService)
 {
     public async Task<Result<AuthResponseDto>> Handle(RegisterCommand request, CancellationToken ct)
     {
-        return await identityService.RegisterAsync(request.FullName, request.PhoneNumber, request.Password, request.Role);
+        // request.Role ما زال موجوداً في الأمر للتوافق مع التطبيق، لكنه لا يُستخدم:
+        // الدور يُحدَّد في الخدمة (GeneralUser) حتى لا يصبح أحد حكيماً من العميل
+        return await identityService.RegisterAsync(request.FullName, request.PhoneNumber, request.Password);
     }
 }

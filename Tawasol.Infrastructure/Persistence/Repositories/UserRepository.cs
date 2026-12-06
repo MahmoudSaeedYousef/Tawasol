@@ -33,6 +33,14 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
         }
     }
 
+    public async Task<IList<string>> GetRolesAsync(Guid userId, CancellationToken ct = default)
+    {
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        if (user == null) return Array.Empty<string>();
+
+        return await userManager.GetRolesAsync(user);
+    }
+
     public async Task UpdateAsync(User user)
     {
         // 🚀 تشغيل الـ Async الحقيقي وحماية الـ Threads من الـ Block

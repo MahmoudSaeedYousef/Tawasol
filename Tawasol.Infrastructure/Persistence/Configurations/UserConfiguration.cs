@@ -17,9 +17,5 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.PhoneNumber)
             .IsRequired()
             .HasMaxLength(20);
-
-        builder.Property(u => u.Role)
-            .HasConversion<string>()
-            .HasMaxLength(20);
     }
 }

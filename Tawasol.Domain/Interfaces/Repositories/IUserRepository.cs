@@ -8,5 +8,6 @@ public interface IUserRepository
     Task<List<User>> GetAllAsync(CancellationToken ct = default);
     Task<User?> GetByPhoneAsync(string phone, CancellationToken ct = default);
     Task AddAsync(User user, CancellationToken ct = default);
+    Task<IList<string>> GetRolesAsync(Guid userId, CancellationToken ct = default);
     Task UpdateAsync(User user); // 🚀 تحويلها لـ Task Async آمن
 }

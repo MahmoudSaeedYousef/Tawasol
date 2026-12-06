@@ -19,10 +19,10 @@ public class IdentityService(
     IConfiguration configuration)
     : IIdentityService
 {
-    public async Task<Result<AuthResponseDto>> RegisterAsync(string fullName, string phoneNumber, string password, string role)
+    public async Task<Result<AuthResponseDto>> RegisterAsync(string fullName, string phoneNumber, string password)
     {
-        // Correctly create a domain User instance
-        var user = new User(fullName, phoneNumber, Enum.Parse<UserRole>(role, true));
+        // مستخدم واحد: بيانات الدخول والأدوار من Identity، وبيانات المشروع في نفس الصف
+        var user = new User(fullName, phoneNumber);
 
         var result = await userManager.CreateAsync(user, password);
 
@@ -31,9 +31,12 @@ public class IdentityService(
             return Result<AuthResponseDto>.Failure(result.Errors.Select(e => e.Description).ToList(), "Registration failed");
         }
 
-        await userManager.AddToRoleAsync(user, role);
+        // الدور لا يُقرأ من جسم الطلب: كل تسجيل جديد يبدأ GeneralUser،
+        // والترقية إلى Researcher أو Hakim تتم من نقاط النهاية الإدارية فقط
+        var defaultRole = nameof(UserRole.GeneralUser);
+        await userManager.AddToRoleAsync(user, defaultRole);
 
-        return await GenerateAuthResponse(user, new List<string> { role });
+        return await GenerateAuthResponse(user, new List<string> { defaultRole });
     }
 
     public async Task<Result<AuthResponseDto>> LoginAsync(string phoneNumber, string password)

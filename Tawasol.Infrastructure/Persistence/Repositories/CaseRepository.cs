@@ -24,7 +24,7 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         return await context.Cases
             .Include(c => c.Items)        // 🚀 الحل هنا: إجبار EF Core على تحميل البنود
             .Include(c => c.Attachments)
-            .Include(c => c.VerificationReports)
+            .Include(c => c.VerificationReports).ThenInclude(r => r.Attachments)
             .Include(c => c.Donations)
             .FirstOrDefaultAsync(c => c.Id == id, ct);
     }

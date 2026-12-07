@@ -28,11 +28,21 @@ public class CaseResponseDto
     public Guid? DeletedBy { get; set; }
     public DateTime? DeletedAt { get; set; }
     public List<string> AttachmentUrls { get; set; } = [];
+    public List<CaseAttachmentDto> Attachments { get; set; } = [];
     public List<CaseItemDto> Items { get; set; } = [];
     public List<DonationDto> Donations { get; set; } = [];
 
     public List<ResearcherReportDto> VerificationReports { get; set; } = [];
 
+}
+
+public class CaseAttachmentDto
+{
+    public Guid Id { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = string.Empty;
+    public DateTime UploadDate { get; set; }
 }
 
 public class ResearcherReportDto

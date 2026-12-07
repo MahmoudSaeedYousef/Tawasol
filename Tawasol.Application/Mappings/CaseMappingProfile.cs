@@ -12,6 +12,10 @@ public class CaseMappingProfile : Profile
         CreateMap<Donation, DonationDto>();
         CreateMap<VerificationReport, ResearcherReportDto>();
         
+        CreateMap<CaseAttachment, CaseAttachmentDto>()
+            .ForMember(dest => dest.Url, opt => opt.MapFrom(src => src.FilePath))
+            .ForMember(dest => dest.ContentType, opt => opt.MapFrom(src => src.FileType));
+
         CreateMap<CaseItem, CaseItemDto>()
             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
             .ForMember(dest => dest.Type, opt => opt.MapFrom(src => src.Type.ToString()));
@@ -20,6 +24,7 @@ public class CaseMappingProfile : Profile
         CreateMap<Case, CaseResponseDto>()
             .ForMember(dest => dest.AttachmentUrls, opt => 
                 opt.MapFrom(src => src.Attachments.Select(a => a.FilePath).ToList()))
+            .ForMember(dest => dest.Attachments, opt => opt.MapFrom(src => src.Attachments))
             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
             .ForMember(dest => dest.ExtraDetails, opt => opt.MapFrom(src => src.ExtraDetails))
             .ForMember(dest => dest.CreatedBy, opt => opt.MapFrom(src => src.CreatedBy))

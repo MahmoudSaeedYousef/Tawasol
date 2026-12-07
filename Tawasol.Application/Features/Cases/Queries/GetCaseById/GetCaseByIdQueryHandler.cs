@@ -7,7 +7,7 @@ using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Features.Cases.Queries.GetCaseById;
 
-public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IMapper mapper)
+public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserRepository userRepository, IMapper mapper)
     : IRequestHandler<GetCaseByIdQuery, Result<CaseResponseDto>>
 {
     public async Task<Result<CaseResponseDto>> Handle(GetCaseByIdQuery request, CancellationToken ct)
@@ -18,6 +18,9 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IMapper map
             throw new NotFoundException("Case", request.Id);
             
         var response = mapper.Map<CaseResponseDto>(@case);
+
+        var creator = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
+        response.CreatorName = creator?.FullName ?? "مستخدم غير معروف";
         
         return Result<CaseResponseDto>.Success(response);
     }

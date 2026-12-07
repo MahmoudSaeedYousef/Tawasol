@@ -1,0 +1,42 @@
+# واصل (Tawasol API) — نفس نمط Orderly.
+# الملف ده بيعيش على السيرفر في /root/wasel/ جنب wasel.env، والصورة بتيجي من GitHub Actions.
+# للاستخدام اليدوي:
+#   cd /root/wasel
+#   DB_NETWORK=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' orderly-sqlserver) \
+#     docker compose up -d wasel-api
+
+services:
+  wasel-api:
+    image: wasel-api:latest
+    container_name: wasel-api
+    env_file:
+      - ./wasel.env
+    environment:
+      # البيئة والإعدادات الأساسية (قيم ثابتة، مش أسرار)
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:8080
+      - DOTNET_RUNNING_IN_CONTAINER=true
+    ports:
+      # المنفذ مقفول على السيرفر نفسه، nginx على wasel.orderly365.top بيعمل الـproxy
+      - "127.0.0.1:8086:8080"
+    volumes:
+      - ./uploads:/app/App_Data/uploads
+      - ./logs:/app/Logs
+      - ./secrets/firebase-service-account.json:/run/secrets/firebase-service-account.json:ro
+    restart: unless-stopped
+    networks:
+      - db
+    healthcheck:
+      # صورة aspnet مافيهاش curl، فبنستخدم bash بدل ما نضيف حزم للصورة
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8080' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+networks:
+  db:
+    external: true
+    # الاسم الفعلي لشبكة orderly-sqlserver. الـworkflow بيمرّره كمتغير،
+    # والقيمة اللي تحت احتياطية لو شغّلت compose بإيدك.
+    name: ${DB_NETWORK:-orderly_orderly-network}

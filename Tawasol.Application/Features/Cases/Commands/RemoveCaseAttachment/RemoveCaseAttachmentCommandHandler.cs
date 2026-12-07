@@ -9,7 +9,8 @@ namespace Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
 public class RemoveCaseAttachmentCommandHandler(
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
-    IFileService fileService)
+    IFileService fileService,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<RemoveCaseAttachmentCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(RemoveCaseAttachmentCommand request, CancellationToken ct)
@@ -23,6 +24,8 @@ public class RemoveCaseAttachmentCommandHandler(
             return Result<bool>.Failure("Attachment not found.");
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        await caseUpdateService.NotifyCaseAttachmentRemovedAsync(@case.Id, request.AttachmentId);
 
         // بعد نجاح الحفظ فقط: نحذف الملف من التخزين
         fileService.DeleteFile(filePath);

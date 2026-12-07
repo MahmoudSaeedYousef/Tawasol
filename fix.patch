@@ -1,302 +1,627 @@
-diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
-index 2936d85..0ca4f4c 100644
---- a/Tawasol.API/Program.cs
-+++ b/Tawasol.API/Program.cs
-@@ -97,6 +97,22 @@ builder.Services.AddAuthentication(options =>
-         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
-         ClockSkew = TimeSpan.Zero
-     };
+diff --git a/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
+index 09f720e..9f71d47 100644
+--- a/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
+@@ -10,7 +10,8 @@ namespace Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+ public class AddCaseAttachmentsCommandHandler(
+     ICaseRepository caseRepository,
+     IUnitOfWork unitOfWork,
+-    IFileService fileService)
++    IFileService fileService,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<AddCaseAttachmentsCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(AddCaseAttachmentsCommand request, CancellationToken ct)
+@@ -19,6 +20,8 @@ public class AddCaseAttachmentsCommandHandler(
+         if (@case == null)
+             return Result<bool>.Failure("Case not found.");
+ 
++        var addedPaths = new List<string>();
 +
-+    // SignalR: عميل الـ WebSocket مش بيقدر يبعت Authorization header، فالتوكن بييجي في access_token للـ hub فقط
-+    options.Events = new JwtBearerEvents
-+    {
-+        OnMessageReceived = context =>
-+        {
-+            var accessToken = context.Request.Query["access_token"];
-+            if (!string.IsNullOrEmpty(accessToken) &&
-+                context.HttpContext.Request.Path.StartsWithSegments("/hubs/cases"))
+         foreach (var file in request.Files)
+         {
+             
+@@ -28,11 +31,19 @@ public class AddCaseAttachmentsCommandHandler(
+             Console.WriteLine($">>> Saving attachment for Case: {@case.Id}");
+             
+             @case.AddAttachment(file.FileName, filePath, file.ContentType);
++            addedPaths.Add(filePath);
+         }
+ 
+         try 
+         {
+             await unitOfWork.SaveChangesAsync(ct);
++
++            foreach (var attachment in @case.Attachments.Where(a => addedPaths.Contains(a.FilePath)))
 +            {
-+                context.Token = accessToken;
++                await caseUpdateService.NotifyCaseAttachmentAddedAsync(
++                    @case.Id, attachment.Id, attachment.FilePath, attachment.FileName, attachment.FileType, attachment.UploadDate);
 +            }
 +
-+            return Task.CompletedTask;
+             return Result<bool>.Success(true, "Attachments added successfully.");
+         }
+         catch (Exception ex)
+diff --git a/Tawasol.Application/Features/Cases/Commands/ApproveCase/ApproveCaseCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/ApproveCase/ApproveCaseCommandHandler.cs
+index 84304fa..dcb3a5d 100644
+--- a/Tawasol.Application/Features/Cases/Commands/ApproveCase/ApproveCaseCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/ApproveCase/ApproveCaseCommandHandler.cs
+@@ -13,7 +13,8 @@ public class ApproveCaseCommandHandler(
+     IUserRepository userRepository,
+     INotificationRepository notificationRepository,
+     IFcmService fcmService,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<ApproveCaseCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(ApproveCaseCommand request, CancellationToken ct)
+@@ -24,6 +25,7 @@ public class ApproveCaseCommandHandler(
+             return Result<bool>.Failure("Case not found.");
+ 
+         // 2. تحديث الحالة في الـ Domain لـ Published وأنت باشا
++        var previousStatus = @case.Status.ToString();
+         @case.TransitionTo(CaseStatus.Published, actorId: request.ApprovedBy);
+         
+         // ⚡ 3. لقطة الذكاء: نجيب آخر تقرير بحث مضاف للحالة عشان نطلع منه ببيانات الباحث
+@@ -31,6 +33,8 @@ public class ApproveCaseCommandHandler(
+             .OrderByDescending(r => r.CreatedAt) // ترتيب تنازلي حسب وقت الإنشاء
+             .FirstOrDefault();
+ 
++        Notification? createdNotification = null;
++
+         if (latestReport != null)
+         {
+             // لقطنا الـ ResearcherId النظيف من آخر تقرير
+@@ -43,6 +47,7 @@ public class ApproveCaseCommandHandler(
+                 // حفظ الإشعار في قاعدة البيانات
+                 var notification = new Notification(researcher.Id, title, message);
+                 await notificationRepository.AddAsync(notification, ct);
++                createdNotification = notification;
+ 
+                 // إرسال الـ Push Notification عبر Firebase FCM في صمت
+                 if (!string.IsNullOrEmpty(researcher.DeviceToken))
+@@ -54,6 +59,16 @@ public class ApproveCaseCommandHandler(
+ 
+         // 4. حفظ كل التغييرات (تحديث الحالة + إضافة الإشعار) في وحدة عمل واحدة
+         await unitOfWork.SaveChangesAsync(ct);
++
++        await caseUpdateService.NotifyCaseStatusChangedAsync(
++            @case.Id, previousStatus, @case.Status.ToString(), request.ApprovedBy);
++
++        // إشعار الباحث صاحب آخر تقرير، بعد الحفظ فقط
++        if (createdNotification != null)
++        {
++            await caseUpdateService.NotifyNotificationCreatedAsync(
++                createdNotification.UserId, createdNotification.Id, createdNotification.Title, createdNotification.Message);
 +        }
-+    };
- });
+         
+         return Result<bool>.Success(true, "Case approved and published successfully.");
+     }
+diff --git a/Tawasol.Application/Features/Cases/Commands/ChangeCaseStatus/ChangeCaseStatusCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/ChangeCaseStatus/ChangeCaseStatusCommandHandler.cs
+index 2de8c3e..098784b 100644
+--- a/Tawasol.Application/Features/Cases/Commands/ChangeCaseStatus/ChangeCaseStatusCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/ChangeCaseStatus/ChangeCaseStatusCommandHandler.cs
+@@ -12,7 +12,8 @@ namespace Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
  
- builder.Services.AddAuthorization();
-@@ -223,7 +239,8 @@ app.MapDonationEndpoints();
- app.MapUserEndpoints();
- app.MapAdminEndpoints();
- app.MapFileEndpoints();
--app.MapHub<CaseHub>("/hubs/cases");
-+app.MapNotificationEndpoints();
-+app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
- app.MapGet("/ping", () => "pong");
+ public class ChangeCaseStatusCommandHandler(
+     ICaseRepository caseRepository,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<ChangeCaseStatusCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(ChangeCaseStatusCommand request, CancellationToken ct)
+@@ -21,9 +22,13 @@ public class ChangeCaseStatusCommandHandler(
+         if (@case == null)
+             return Result<bool>.Failure("Case not found.");
  
- try
-diff --git a/Tawasol.Application/Common/Realtime/CaseEventEnvelope.cs b/Tawasol.Application/Common/Realtime/CaseEventEnvelope.cs
-new file mode 100644
-index 0000000..a3d5bc9
---- /dev/null
-+++ b/Tawasol.Application/Common/Realtime/CaseEventEnvelope.cs
-@@ -0,0 +1,19 @@
-+namespace Tawasol.Application.Common.Realtime;
++        var previousStatus = @case.Status.ToString();
+         @case.TransitionTo(request.Status, actorId: request.UpdatedBy, report: new VerificationReport(@case.Id, request.UpdatedBy, request.ResearcherReport, false)); // Pass actorId
+ 
+         await unitOfWork.SaveChangesAsync(ct);
 +
-+// غلاف موحّد لكل حدث realtime. العميل بيفرّق بـ EventType، و Version بتسمح بتغيير شكل Data لاحقاً بدون كسر.
-+public record CaseEventEnvelope(
-+    string EventType,
-+    Guid? CaseId,
-+    DateTime OccurredAt,
-+    int Version,
-+    object Data);
++        await caseUpdateService.NotifyCaseStatusChangedAsync(
++            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy);
+         return Result<bool>.Success(true, "Case approved and published successfully.");
+     }
+ }
+diff --git a/Tawasol.Application/Features/Cases/Commands/CloseCase/CloseCaseCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/CloseCase/CloseCaseCommandHandler.cs
+index b847af9..aa055e9 100644
+--- a/Tawasol.Application/Features/Cases/Commands/CloseCase/CloseCaseCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/CloseCase/CloseCaseCommandHandler.cs
+@@ -1,5 +1,6 @@
+ using MediatR;
+ using Tawasol.Application.Common.Models;
++using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Domain.Enums;
+ using Tawasol.Domain.Interfaces;
+ using Tawasol.Domain.Interfaces.Repositories;
+@@ -8,7 +9,8 @@ namespace Tawasol.Application.Features.Cases.Commands.CloseCase;
+ 
+ public class CloseCaseCommandHandler(
+     ICaseRepository caseRepository,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<CloseCaseCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(CloseCaseCommand request, CancellationToken ct)
+@@ -17,9 +19,16 @@ public class CloseCaseCommandHandler(
+         if (@case == null)
+             return Result<bool>.Failure("Case not found.");
+ 
++        var previousStatus = @case.Status.ToString();
+         @case.CloseCase(request.ClosedBy); // Call the domain method to close the case
+         
+         await unitOfWork.SaveChangesAsync(ct);
 +
-+// أسماء المجموعات في مكان واحد: case:{id} / role:{name} / user:{id} / stats
-+public static class RealtimeGroups
-+{
-+    public const string Stats = "stats";
++        await caseUpdateService.NotifyCaseStatusChangedAsync(
++            @case.Id, previousStatus, @case.Status.ToString(), request.ClosedBy);
 +
-+    public static string Case(Guid caseId) => $"case:{caseId}";
-+    public static string Role(string role) => $"role:{role}";
-+    public static string User(Guid userId) => $"user:{userId}";
-+}
-diff --git a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
-index d14cd58..90e4681 100644
---- a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
-@@ -127,7 +127,6 @@ public class ConfirmDeliveryCommandHandler(
-             {
-                 @case.TransitionTo(CaseStatus.Closed, actorId: null);
-                 caseRepository.Update(@case);
--                await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
++        // عدد الحالات المغلقة اتغير، فالإحصائيات بتتحدث كمان
++        await caseUpdateService.NotifyVillageStatsUpdatedAsync();
+         return Result<bool>.Success(true, "Case closed successfully.");
+     }
+ }
+diff --git a/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandHandler.cs
+index 55212fa..d20b266 100644
+--- a/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandHandler.cs
+@@ -13,7 +13,8 @@ public class CreateCaseCommandHandler(
+     ICaseRepository caseRepository,
+     IUnitOfWork unitOfWork,
+     IMapper mapper,
+-    IFileService fileService)
++    IFileService fileService,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<CreateCaseCommand, Result<CaseResponseDto>>
+ {
+     public async Task<Result<CaseResponseDto>> Handle(CreateCaseCommand request, CancellationToken ct)
+@@ -67,6 +68,10 @@ public class CreateCaseCommandHandler(
+         
+         // حفظ كل شيء في سياق AppDbContext الموحد والنظيف 💎
+         await unitOfWork.SaveChangesAsync(ct);
++
++        // بث بعد الحفظ فقط
++        await caseUpdateService.NotifyCaseCreatedAsync(
++            @case.Id, @case.Title, @case.Status.ToString(), @case.CaseType.ToString(), @case.CreatedBy);
+         
+         var response = mapper.Map<CaseResponseDto>(@case);
+         return Result<CaseResponseDto>.Success(response);
+diff --git a/Tawasol.Application/Features/Cases/Commands/RejectCase/RejectCaseCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/RejectCase/RejectCaseCommandHandler.cs
+index 071ed23..54fc24b 100644
+--- a/Tawasol.Application/Features/Cases/Commands/RejectCase/RejectCaseCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/RejectCase/RejectCaseCommandHandler.cs
+@@ -1,5 +1,6 @@
+ using MediatR;
+ using Tawasol.Application.Common.Models;
++using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Domain.Enums;
+ using Tawasol.Domain.Interfaces;
+ using Tawasol.Domain.Interfaces.Repositories;
+@@ -8,7 +9,8 @@ namespace Tawasol.Application.Features.Cases.Commands.RejectCase;
+ 
+ public class RejectCaseCommandHandler(
+     ICaseRepository caseRepository,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<RejectCaseCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(RejectCaseCommand request, CancellationToken ct)
+@@ -17,9 +19,13 @@ public class RejectCaseCommandHandler(
+         if (@case == null)
+             return Result<bool>.Failure("Case not found.");
+ 
++        var previousStatus = @case.Status.ToString();
+         @case.TransitionTo(CaseStatus.Rejected, rejectionReason: request.Reason, actorId: request.RejectedBy); // Pass actorId
+         
+         await unitOfWork.SaveChangesAsync(ct);
++
++        await caseUpdateService.NotifyCaseStatusChangedAsync(
++            @case.Id, previousStatus, @case.Status.ToString(), request.RejectedBy, request.Reason);
+         return Result<bool>.Success(true, "Case rejected successfully.");
+     }
+ }
+diff --git a/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
+index 857ece2..96f5ed1 100644
+--- a/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
+@@ -9,7 +9,8 @@ namespace Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
+ public class RemoveCaseAttachmentCommandHandler(
+     ICaseRepository caseRepository,
+     IUnitOfWork unitOfWork,
+-    IFileService fileService)
++    IFileService fileService,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<RemoveCaseAttachmentCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(RemoveCaseAttachmentCommand request, CancellationToken ct)
+@@ -24,6 +25,8 @@ public class RemoveCaseAttachmentCommandHandler(
+ 
+         await unitOfWork.SaveChangesAsync(ct);
+ 
++        await caseUpdateService.NotifyCaseAttachmentRemovedAsync(@case.Id, request.AttachmentId);
++
+         // بعد نجاح الحفظ فقط: نحذف الملف من التخزين
+         fileService.DeleteFile(filePath);
+ 
+diff --git a/Tawasol.Application/Features/Cases/Commands/RequestResearchCase/RequestResearchCaseCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/RequestResearchCase/RequestResearchCaseCommandHandler.cs
+index 05d1ca0..2a22ff5 100644
+--- a/Tawasol.Application/Features/Cases/Commands/RequestResearchCase/RequestResearchCaseCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/RequestResearchCase/RequestResearchCaseCommandHandler.cs
+@@ -11,7 +11,8 @@ namespace Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
+ 
+ public class RequestResearchCaseCommandHandler(
+     ICaseRepository caseRepository,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<RequestResearchCaseCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(RequestResearchCaseCommand request, CancellationToken ct)
+@@ -20,9 +21,14 @@ public class RequestResearchCaseCommandHandler(
+         if (@case == null)
+             return Result<bool>.Failure("Case not found.");
+ 
++        var previousStatus = @case.Status.ToString();
+         @case.TransitionTo(CaseStatus.NeedsResearch, actorId: request.UpdatedBy); // Pass actorId
+         
+         await unitOfWork.SaveChangesAsync(ct);
++
++        await caseUpdateService.NotifyCaseStatusChangedAsync(
++            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy);
++        await caseUpdateService.NotifyCaseResearchRequestedAsync(@case.Id, request.UpdatedBy);
+         return Result<bool>.Success(true, "Case assigned to research successfully.");
+     }
+ }
+diff --git a/Tawasol.Application/Features/Cases/Commands/SubmitFieldReport/SubmitFieldReportCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/SubmitFieldReport/SubmitFieldReportCommandHandler.cs
+index 00d41c1..a2863fe 100644
+--- a/Tawasol.Application/Features/Cases/Commands/SubmitFieldReport/SubmitFieldReportCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/SubmitFieldReport/SubmitFieldReportCommandHandler.cs
+@@ -14,7 +14,8 @@ namespace Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
+ public class SubmitFieldReportCommandHandler(
+     ICaseRepository caseRepository,
+     IUnitOfWork unitOfWork,
+-    IFileService fileService)
++    IFileService fileService,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<SubmitFieldReportCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(SubmitFieldReportCommand request, CancellationToken ct)
+@@ -41,6 +42,7 @@ public class SubmitFieldReportCommandHandler(
              }
  
-             // 🚀 التعديل 5: مكافأة المتبرع بنقاط طردية محسوبة بناءً على الكمية التي وصلت فعلياً للمستفيد
-@@ -154,7 +153,12 @@ public class ConfirmDeliveryCommandHandler(
+             // ⚡ الاستدعاء الموحد والنظيف: إضافة التقرير وتحديث الحالة جوه خطوة واحدة
++            var previousStatus = @case.Status.ToString();
+             @case.SubmitResearch(report);
+             // @case.SubmitResearch(report);
+             //
+@@ -53,6 +55,12 @@ public class SubmitFieldReportCommandHandler(
+             //     dbContext.Entry(attachment).State = EntityState.Added;
+             // }
+             await unitOfWork.SaveChangesAsync(ct);
++
++            await caseUpdateService.NotifyCaseReportSubmittedAsync(
++                @case.Id, report.Id, report.IsUrgent, report.Attachments.Count, report.CreatedAt);
++            await caseUpdateService.NotifyCaseStatusChangedAsync(
++                @case.Id, previousStatus, @case.Status.ToString(), request.ResearcherId);
++
+             return Result<bool>.Success(true, "Field report submitted successfully.");
+         }
+         catch (DomainException ex)
+diff --git a/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
+index 4e11857..f5a920b 100644
+--- a/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
+@@ -1,5 +1,6 @@
+ using MediatR;
+ using Tawasol.Application.Common.Models;
++using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Domain.Exceptions;
+ using Tawasol.Domain.Interfaces;
+ using Tawasol.Domain.Interfaces.Repositories;
+@@ -8,7 +9,8 @@ namespace Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
+ 
+ public class UpdateCaseDetailsCommandHandler(
+     ICaseRepository caseRepository,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<UpdateCaseDetailsCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(UpdateCaseDetailsCommand request, CancellationToken ct)
+@@ -30,6 +32,8 @@ public class UpdateCaseDetailsCommandHandler(
+ 
+         await unitOfWork.SaveChangesAsync(ct);
+ 
++        await caseUpdateService.NotifyCaseUpdatedAsync(@case.Id, @case.Title, @case.Description);
++
+         return Result<bool>.Success(true, "Case updated successfully.");
+     }
+ }
+diff --git a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
+index 90e4681..b838e38 100644
+--- a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
+@@ -153,7 +153,11 @@ public class ConfirmDeliveryCommandHandler(
  
              await unitOfWork.CommitTransactionAsync(ct);
  
--            // تحديث الـ Dashboard الفورية للقرية عبر SignalR
-+            // البث بعد نجاح الـ commit فقط: إغلاق الحالة (لو حصل) ثم إحصائيات القرية
-+            if (allItemsDelivered)
-+            {
-+                await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
-+            }
+-            // البث بعد نجاح الـ commit فقط: إغلاق الحالة (لو حصل) ثم إحصائيات القرية
++            // البث بعد نجاح الـ commit فقط
++            await caseUpdateService.NotifyDeliveryConfirmedAsync(
++                @case.Id, item.Id, request.DeliveredQuantity, donation.DonorId);
 +
-             await caseUpdateService.NotifyVillageStatsUpdatedAsync();
++            // إغلاق الحالة (لو حصل) ثم إحصائيات القرية
+             if (allItemsDelivered)
+             {
+                 await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
+diff --git a/Tawasol.Application/Features/Donations/Commands/ConfirmDonateToFund/ConfirmDonateToFundCommand.cs b/Tawasol.Application/Features/Donations/Commands/ConfirmDonateToFund/ConfirmDonateToFundCommand.cs
+deleted file mode 100644
+index c2834ec..0000000
+--- a/Tawasol.Application/Features/Donations/Commands/ConfirmDonateToFund/ConfirmDonateToFundCommand.cs
++++ /dev/null
+@@ -1,9 +0,0 @@
+-using MediatR;
+-using Tawasol.Application.Common.Models;
+-
+-namespace Tawasol.Application.Features.Donations.Commands.ConfirmDonateToFund;
+-
+-public abstract record ConfirmDonateToFundCommand(
+-    Guid DonorId,
+-    Guid? CaseId,
+-    decimal Amount) : IRequest<Result<Guid>>;
+\ No newline at end of file
+diff --git a/Tawasol.Application/Features/Donations/Commands/ConfirmDonateToFund/ConfirmDonateToFundCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/ConfirmDonateToFund/ConfirmDonateToFundCommandHandler.cs
+deleted file mode 100644
+index 5bfea30..0000000
+--- a/Tawasol.Application/Features/Donations/Commands/ConfirmDonateToFund/ConfirmDonateToFundCommandHandler.cs
++++ /dev/null
+@@ -1,33 +0,0 @@
+-using MediatR;
+-using Tawasol.Application.Common.Models;
+-using Tawasol.Application.Features.Donations.Commands.Donate;
+-using Tawasol.Domain.Enums;
+-using Tawasol.Domain.Interfaces;
+-using Tawasol.Domain.Interfaces.Repositories;
+-
+-namespace Tawasol.Application.Features.Donations.Commands.ConfirmDonateToFund;
+-
+-public class ConfirmDonateCommandHandler(
+-    IUnitOfWork unitOfWork,
+-    ICaseRepository caseRepository)
+-    : IRequestHandler<ConfirmDonateToFundCommand, Result<Guid>>
+-{
+-    public async Task<Result<Guid>> Handle(ConfirmDonateToFundCommand request, CancellationToken cancellationToken)
+-    {
+-        var hasCaseId= Guid.TryParse(request.CaseId.ToString(), out var caseId);
+-        if (!hasCaseId) return Result<Guid>.Success(Guid.NewGuid(), "تمت العملية بنجاح");
+-        
+-        var caseData = await caseRepository.GetByIdAsync(caseId, cancellationToken);
+-
+-        var donationRecord = caseData?.Donations.FirstOrDefault(c => c.DonorId == request.DonorId);
+-        donationRecord?.Status = DonationStatus.Delivered;
+-        caseData?.CollectedAmount += request.Amount;
+-        if(caseData!=null) caseRepository.Update(caseData);
+-        
+-            
+-        await unitOfWork.SaveChangesAsync(cancellationToken);
+-        
+-        return Result<Guid>.Success(donationRecord.Id, "Donation submitted for verification.");
+-
+-    }
+-}
+\ No newline at end of file
+diff --git a/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
+index 6ab3e05..decbb63 100644
+--- a/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
+@@ -12,7 +12,8 @@ public class DonateToFundCommandHandler(
+     IDonationRepository donationRepository,
+     ITransactionRepository transactionRepository,
+     IFileService fileService,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<DonateToFundCommand, Result<Guid>>
+ {
+     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
+@@ -42,6 +43,8 @@ public class DonateToFundCommandHandler(
+         //
+         // 6. حفظ التغييرات (هيسيف الـ Donation والـ Wallet الجديدة لو اتكريتت)
+         await unitOfWork.SaveChangesAsync(ct);
++
++        await caseUpdateService.NotifyFundDonationCreatedAsync(donation.Id, donation.Amount ?? 0, donation.DonorId);
+     
+         return Result<Guid>.Success(donation.Id, "Fund donation submitted for verification.");
+     }
+diff --git a/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs
+index 98e7e11..686ba36 100644
+--- a/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs
+@@ -1,5 +1,6 @@
+ using MediatR;
+ using Tawasol.Application.Common.Models;
++using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Domain.Exceptions;
+ using Tawasol.Domain.Interfaces;
+ using Tawasol.Domain.Interfaces.Repositories;
+@@ -8,7 +9,8 @@ namespace Tawasol.Application.Features.Donations.Commands.RejectDonation;
  
-             return Result<bool>.Success(true, "Delivery confirmed successfully.");
-diff --git a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/CancelPledgeInKindDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/CancelPledgeInKindDonationCommandHandler.cs
-index a7dda70..122ea86 100644
---- a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/CancelPledgeInKindDonationCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/CancelPledgeInKindDonationCommandHandler.cs
-@@ -49,8 +49,11 @@ public class CancelPledgeInKindDonationCommandHandler(
-         // حفظ التغييرات في سياق واحد مجمع (AppDbContext الموحد)
+ public class RejectDonationCommandHandler(
+     IDonationRepository donationRepository,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<RejectDonationCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(RejectDonationCommand request, CancellationToken ct)
+@@ -28,6 +30,8 @@ public class RejectDonationCommandHandler(
+ 
          await unitOfWork.SaveChangesAsync(ct);
  
--        // إرسال إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
--        await caseUpdateService.NotifyNewPledgeAsync(request.CaseId, request.CaseItemId);
-+        // إشعار إلغاء (مش تعهد جديد) بعد نجاح الحفظ
-+        if (donation != null)
-+        {
-+            await caseUpdateService.NotifyPledgeCancelledAsync(request.CaseId, request.CaseItemId, donation.DonorId);
-+        }
- 
-         return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد بالكمية المطلوبة بنجاح.");
++        await caseUpdateService.NotifyDonationRejectedAsync(donation.CaseId, donation.Id, null, donation.DonorId);
++
+         return Result<bool>.Success(true, "Donation rejected.");
      }
-diff --git a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-index c26c63e..a7f9e12 100644
---- a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-@@ -59,7 +59,7 @@ public class PledgeInKindDonationCommandHandler(
-         await unitOfWork.SaveChangesAsync(ct);
+ }
+diff --git a/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
+index d9b1788..cb50810 100644
+--- a/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
+@@ -16,7 +16,8 @@ public class VerifyDonationCommandHandler(
+     IUserRepository userRepository,
+     INotificationRepository notificationRepository,
+     IFcmService fcmService,
+-    IUnitOfWork unitOfWork)
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<VerifyDonationCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(VerifyDonationCommand request, CancellationToken ct)
+@@ -36,10 +37,12 @@ public class VerifyDonationCommandHandler(
+             donation.Verify(); // ⚡ دي بتخلي الـ Status = DonationStatus.Verified أو Delivered حسب البيزنس بتاعك
  
-         // إرسال إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
--        await caseUpdateService.NotifyNewPledgeAsync(request.CaseId, request.CaseItemId);
-+        await caseUpdateService.NotifyPledgeCreatedAsync(request.CaseId, request.CaseItemId, request.DonorId);
+             // 3. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)
++            decimal collectedAmount = 0;
+             if (donation.CaseId.HasValue)
+             {
+                 var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
+                 @case?.AddContribution(donation.Amount ?? 0);
++                collectedAmount = @case?.CollectedAmount ?? 0;
+             }
  
-         return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد بالكمية المطلوبة بنجاح.");
-     }
+             // 4. إيداع الأموال في المحفظة/الصندوق المناسب
+@@ -87,6 +90,12 @@ public class VerifyDonationCommandHandler(
+ 
+             // 🏁 اعتماد وحفظ كل العمليات دي في الداتابيز كـ كتلة واحدة
+             await unitOfWork.CommitTransactionAsync(ct);
++
++            // البث بعد نجاح الـ commit فقط
++            await caseUpdateService.NotifyDonationVerifiedAsync(
++                donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId);
++            await caseUpdateService.NotifyVillageStatsUpdatedAsync();
++
+             return Result<bool>.Success(true, "Donation verified, ledger entry recorded, and funds allocated successfully.");
+         }
+         catch (Exception ex)
 diff --git a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
-index 4d3ecdc..6098d8b 100644
+index 6098d8b..4aa76e9 100644
 --- a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
 +++ b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
-@@ -1,12 +1,16 @@
- using System;
- using System.Threading.Tasks;
-+using Tawasol.Application.Common.Realtime;
- 
- namespace Tawasol.Application.Interfaces.Services
- {
-     public interface ICaseUpdateService
-     {
-+        // القناة الوحيدة للبث: غلاف + مجموعات مستهدفة
-+        Task PublishAsync(CaseEventEnvelope envelope, params string[] groups);
-         Task NotifyCaseClosedAsync(Guid caseId);
--        Task NotifyNewPledgeAsync(Guid caseId, Guid itemId);
-+        Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId);
-+        Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId);
+@@ -12,5 +12,17 @@ namespace Tawasol.Application.Interfaces.Services
+         Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId);
+         Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId);
          Task NotifyVillageStatsUpdatedAsync();
-     }
- }
-diff --git a/Tawasol.Infrastructure/Hubs/CaseHub.cs b/Tawasol.Infrastructure/Hubs/CaseHub.cs
-index f95b987..761951e 100644
---- a/Tawasol.Infrastructure/Hubs/CaseHub.cs
-+++ b/Tawasol.Infrastructure/Hubs/CaseHub.cs
-@@ -1,9 +1,67 @@
--using Microsoft.AspNetCore.SignalR;
-+using System;
-+using System.Collections.Generic;
-+using System.Linq;
-+using System.Security.Claims;
- using System.Threading.Tasks;
-+using Microsoft.AspNetCore.Authorization;
-+using Microsoft.AspNetCore.SignalR;
-+using Tawasol.Application.Common.Realtime;
-+using Tawasol.Domain.Entities;
-+using Tawasol.Domain.Enums;
-+using Tawasol.Domain.Interfaces.Repositories;
- 
- namespace Tawasol.Infrastructure.Hubs
- {
--    public class CaseHub : Hub<ICaseClient>
-+    // الاتصال محمي: التوكن بييجي من access_token (Program.cs)، والانضمام للـ role/user تلقائي من التوكن
-+    [Authorize]
-+    public class CaseHub(ICaseRepository caseRepository) : Hub<ICaseClient>
-     {
-+        public override async Task OnConnectedAsync()
-+        {
-+            if (Guid.TryParse(Context.UserIdentifier, out var userId))
-+                await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.User(userId));
-+
-+            foreach (var role in Roles())
-+                await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Role(role));
-+
-+            await base.OnConnectedAsync();
-+        }
-+
-+        // الانضمام لمجموعة حالة واحدة: يتحقق من وجود الحالة ومن صلاحية المنادي
-+        public async Task JoinCase(Guid caseId)
-+        {
-+            var @case = await caseRepository.GetByIdAsync(caseId, Context.ConnectionAborted);
-+            if (@case == null)
-+                throw new HubException("Case not found.");
-+
-+            if (!CanView(@case))
-+                throw new HubException("Forbidden.");
-+
-+            await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Case(caseId));
-+        }
-+
-+        public Task LeaveCase(Guid caseId) =>
-+            Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Case(caseId));
-+
-+        public Task JoinStats() =>
-+            Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
-+
-+        public Task LeaveStats() =>
-+            Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
-+
-+        private IEnumerable<string> Roles() =>
-+            Context.User?.FindAll(ClaimTypes.Role).Select(c => c.Value) ?? Enumerable.Empty<string>();
-+
-+        // المنشورة/المكتملة/المغلقة يشوفها أي مستخدم مسجّل؛ وغير كده الحكيم/الباحث أو صاحب الحالة
-+        private bool CanView(Case @case)
-+        {
-+            if (@case.Status is CaseStatus.Published or CaseStatus.Fulfilled or CaseStatus.Closed)
-+                return true;
-+
-+            if (Context.User?.IsInRole("Hakim") == true || Context.User?.IsInRole("Researcher") == true)
-+                return true;
-+
-+            return Guid.TryParse(Context.UserIdentifier, out var userId) && @case.CreatedBy == userId;
-+        }
-     }
- }
-diff --git a/Tawasol.Infrastructure/Hubs/ICaseClient.cs b/Tawasol.Infrastructure/Hubs/ICaseClient.cs
-index 50a42d7..70a5869 100644
---- a/Tawasol.Infrastructure/Hubs/ICaseClient.cs
-+++ b/Tawasol.Infrastructure/Hubs/ICaseClient.cs
-@@ -1,9 +1,11 @@
- using System.Threading.Tasks;
-+using Tawasol.Application.Common.Realtime;
- 
- namespace Tawasol.Infrastructure.Hubs
- {
-     public interface ICaseClient
-     {
--        Task ReceiveCaseUpdate(string action, object data);
-+        // حدث واحد مُنمَّط: العميل بيفرّق بـ EventType جوه الغلاف
-+        Task ReceiveCaseEvent(CaseEventEnvelope envelope);
++        Task NotifyCaseCreatedAsync(Guid caseId, string title, string status, string caseType, Guid createdBy);
++        Task NotifyCaseUpdatedAsync(Guid caseId, string title, string? description);
++        Task NotifyCaseAttachmentAddedAsync(Guid caseId, Guid attachmentId, string url, string fileName, string contentType, DateTime uploadDate);
++        Task NotifyCaseAttachmentRemovedAsync(Guid caseId, Guid attachmentId);
++        Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null);
++        Task NotifyCaseReportSubmittedAsync(Guid caseId, Guid reportId, bool isUrgent, int photoCount, DateTime createdAt);
++        Task NotifyCaseResearchRequestedAsync(Guid caseId, Guid requestedBy);
++        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId);
++        Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId);
++        Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId);
++        Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId);
++        Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message);
      }
  }
 diff --git a/Tawasol.Infrastructure/Services/CaseUpdateService.cs b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
-index 861104a..9ca5a80 100644
+index 9ca5a80..2eac2cd 100644
 --- a/Tawasol.Infrastructure/Services/CaseUpdateService.cs
 +++ b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
-@@ -2,6 +2,7 @@ using System;
- using System.Threading.Tasks;
- using MediatR;
- using Microsoft.AspNetCore.SignalR;
-+using Tawasol.Application.Common.Realtime;
- using Tawasol.Application.Features.Cases.Queries.GetVillageStats;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Infrastructure.Hubs;
-@@ -10,6 +11,8 @@ namespace Tawasol.Infrastructure.Services
- {
-     public class CaseUpdateService : ICaseUpdateService
-     {
-+        private const int EnvelopeVersion = 1;
-+
-         private readonly IHubContext<CaseHub, ICaseClient> _hubContext;
-         private readonly IMediator _mediator;
+@@ -49,6 +49,92 @@ namespace Tawasol.Infrastructure.Services
+                     new { CaseId = caseId, ItemId = itemId, Status = "Cancelled" }),
+                 RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
  
-@@ -19,20 +22,41 @@ namespace Tawasol.Infrastructure.Services
-             _mediator = mediator;
-         }
- 
--        public async Task NotifyCaseClosedAsync(Guid caseId)
-+        // كل بث بيمر من هنا: بدون Clients.All لما تكون في مجموعات مستهدفة
-+        public async Task PublishAsync(CaseEventEnvelope envelope, params string[] groups)
-         {
--            await _hubContext.Clients.All.ReceiveCaseUpdate("CaseClosed", new { CaseId = caseId, Status = "Closed" });
-+            if (groups is { Length: > 0 })
-+                await _hubContext.Clients.Groups(groups).ReceiveCaseEvent(envelope);
-+            else
-+                await _hubContext.Clients.All.ReceiveCaseEvent(envelope);
-         }
- 
--        public async Task NotifyNewPledgeAsync(Guid caseId, Guid itemId)
--        {
--            await _hubContext.Clients.All.ReceiveCaseUpdate("NewPledge", new { CaseId = caseId, ItemId = itemId, Status = "Pledged" });
--        }
-+        public Task NotifyCaseClosedAsync(Guid caseId) =>
++        public Task NotifyCaseCreatedAsync(Guid caseId, string title, string status, string caseType, Guid createdBy) =>
 +            PublishAsync(
-+                new CaseEventEnvelope("CaseClosed", caseId, DateTime.UtcNow, EnvelopeVersion,
-+                    new { CaseId = caseId, Status = "Closed" }),
++                new CaseEventEnvelope("CaseCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, Title = title, Status = status, CaseType = caseType, CreatedBy = createdBy }),
++                RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
++
++        public Task NotifyCaseUpdatedAsync(Guid caseId, string title, string? description) =>
++            PublishAsync(
++                new CaseEventEnvelope("CaseUpdated", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, Title = title, Description = description }),
++                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"));
++
++        public Task NotifyCaseAttachmentAddedAsync(Guid caseId, Guid attachmentId, string url, string fileName, string contentType, DateTime uploadDate) =>
++            PublishAsync(
++                new CaseEventEnvelope("CaseAttachmentAdded", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new
++                    {
++                        CaseId = caseId,
++                        Attachment = new { Id = attachmentId, Url = url, FileName = fileName, ContentType = contentType, UploadDate = uploadDate }
++                    }),
++                RealtimeGroups.Case(caseId));
++
++        public Task NotifyCaseAttachmentRemovedAsync(Guid caseId, Guid attachmentId) =>
++            PublishAsync(
++                new CaseEventEnvelope("CaseAttachmentRemoved", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, AttachmentId = attachmentId }),
++                RealtimeGroups.Case(caseId));
++
++        public Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null) =>
++            PublishAsync(
++                new CaseEventEnvelope("CaseStatusChanged", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, From = from, To = to, ActorId = actorId, Reason = reason }),
 +                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
 +
-+        public Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId) =>
++        public Task NotifyCaseReportSubmittedAsync(Guid caseId, Guid reportId, bool isUrgent, int photoCount, DateTime createdAt) =>
 +            PublishAsync(
-+                new CaseEventEnvelope("PledgeCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
-+                    new { CaseId = caseId, ItemId = itemId, Status = "Pledged" }),
++                new CaseEventEnvelope("CaseReportSubmitted", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, ReportId = reportId, IsUrgent = isUrgent, PhotoCount = photoCount, CreatedAt = createdAt }),
++                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"));
++
++        public Task NotifyCaseResearchRequestedAsync(Guid caseId, Guid requestedBy) =>
++            PublishAsync(
++                new CaseEventEnvelope("CaseResearchRequested", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, RequestedBy = requestedBy }),
++                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Researcher"));
++
++        public Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId)
++        {
++            var groups = new List<string> { RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId) };
++            if (caseId.HasValue) groups.Add(RealtimeGroups.Case(caseId.Value));
++
++            return PublishAsync(
++                new CaseEventEnvelope("DonationVerified", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { DonationId = donationId, CaseId = caseId, Amount = amount, CollectedAmount = collectedAmount, DonorId = donorId }),
++                groups.ToArray());
++        }
++
++        public Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId)
++        {
++            var groups = new List<string> { RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId) };
++            if (caseId.HasValue) groups.Add(RealtimeGroups.Case(caseId.Value));
++
++            return PublishAsync(
++                new CaseEventEnvelope("DonationRejected", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { DonationId = donationId, CaseId = caseId, Reason = reason, DonorId = donorId }),
++                groups.ToArray());
++        }
++
++        public Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId) =>
++            PublishAsync(
++                new CaseEventEnvelope("FundDonationCreated", null, DateTime.UtcNow, EnvelopeVersion,
++                    new { DonationId = donationId, Amount = amount, DonorId = donorId }),
++                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
++
++        public Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message) =>
++            PublishAsync(
++                new CaseEventEnvelope("NotificationCreated", null, DateTime.UtcNow, EnvelopeVersion,
++                    new { NotificationId = notificationId, UserId = userId, Title = title, Message = message }),
++                RealtimeGroups.User(userId));
++
++        public Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId) =>
++            PublishAsync(
++                new CaseEventEnvelope("DeliveryConfirmed", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, ItemId = itemId, Quantity = quantity, DonorId = donorId }),
 +                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
 +
-+        public Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId) =>
-+            PublishAsync(
-+                new CaseEventEnvelope("PledgeCancelled", caseId, DateTime.UtcNow, EnvelopeVersion,
-+                    new { CaseId = caseId, ItemId = itemId, Status = "Cancelled" }),
-+                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
- 
          public async Task NotifyVillageStatsUpdatedAsync()
          {
              var stats = await _mediator.Send(new GetVillageStatsQuery());
--            await _hubContext.Clients.All.ReceiveCaseUpdate("VillageStatsUpdated", stats);
-+            var payload = stats.Data ?? new VillageStatsResponseDto();
-+
-+            await PublishAsync(
-+                new CaseEventEnvelope("VillageStatsUpdated", null, DateTime.UtcNow, EnvelopeVersion, payload),
-+                RealtimeGroups.Stats);
-         }
-     }
- }

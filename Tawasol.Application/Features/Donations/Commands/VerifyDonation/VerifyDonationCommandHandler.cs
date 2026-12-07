@@ -16,7 +16,8 @@ public class VerifyDonationCommandHandler(
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
     IFcmService fcmService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<VerifyDonationCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(VerifyDonationCommand request, CancellationToken ct)
@@ -36,10 +37,12 @@ public class VerifyDonationCommandHandler(
             donation.Verify(); // ⚡ دي بتخلي الـ Status = DonationStatus.Verified أو Delivered حسب البيزنس بتاعك
 
             // 3. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)
+            decimal collectedAmount = 0;
             if (donation.CaseId.HasValue)
             {
                 var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
                 @case?.AddContribution(donation.Amount ?? 0);
+                collectedAmount = @case?.CollectedAmount ?? 0;
             }
 
             // 4. إيداع الأموال في المحفظة/الصندوق المناسب
@@ -87,6 +90,12 @@ public class VerifyDonationCommandHandler(
 
             // 🏁 اعتماد وحفظ كل العمليات دي في الداتابيز كـ كتلة واحدة
             await unitOfWork.CommitTransactionAsync(ct);
+
+            // البث بعد نجاح الـ commit فقط
+            await caseUpdateService.NotifyDonationVerifiedAsync(
+                donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId);
+            await caseUpdateService.NotifyVillageStatsUpdatedAsync();
+
             return Result<bool>.Success(true, "Donation verified, ledger entry recorded, and funds allocated successfully.");
         }
         catch (Exception ex)

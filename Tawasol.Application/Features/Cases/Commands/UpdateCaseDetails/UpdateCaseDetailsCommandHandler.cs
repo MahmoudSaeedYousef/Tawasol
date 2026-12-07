@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -8,7 +9,8 @@ namespace Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
 
 public class UpdateCaseDetailsCommandHandler(
     ICaseRepository caseRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<UpdateCaseDetailsCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(UpdateCaseDetailsCommand request, CancellationToken ct)
@@ -29,6 +31,8 @@ public class UpdateCaseDetailsCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        await caseUpdateService.NotifyCaseUpdatedAsync(@case.Id, @case.Title, @case.Description);
 
         return Result<bool>.Success(true, "Case updated successfully.");
     }

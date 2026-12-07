@@ -13,7 +13,8 @@ public class CreateCaseCommandHandler(
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
     IMapper mapper,
-    IFileService fileService)
+    IFileService fileService,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<CreateCaseCommand, Result<CaseResponseDto>>
 {
     public async Task<Result<CaseResponseDto>> Handle(CreateCaseCommand request, CancellationToken ct)
@@ -67,6 +68,10 @@ public class CreateCaseCommandHandler(
         
         // حفظ كل شيء في سياق AppDbContext الموحد والنظيف 💎
         await unitOfWork.SaveChangesAsync(ct);
+
+        // بث بعد الحفظ فقط
+        await caseUpdateService.NotifyCaseCreatedAsync(
+            @case.Id, @case.Title, @case.Status.ToString(), @case.CaseType.ToString(), @case.CreatedBy);
         
         var response = mapper.Map<CaseResponseDto>(@case);
         return Result<CaseResponseDto>.Success(response);

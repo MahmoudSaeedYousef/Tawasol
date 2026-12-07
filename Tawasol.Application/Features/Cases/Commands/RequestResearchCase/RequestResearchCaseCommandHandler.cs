@@ -11,7 +11,8 @@ namespace Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
 
 public class RequestResearchCaseCommandHandler(
     ICaseRepository caseRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<RequestResearchCaseCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(RequestResearchCaseCommand request, CancellationToken ct)
@@ -20,9 +21,14 @@ public class RequestResearchCaseCommandHandler(
         if (@case == null)
             return Result<bool>.Failure("Case not found.");
 
+        var previousStatus = @case.Status.ToString();
         @case.TransitionTo(CaseStatus.NeedsResearch, actorId: request.UpdatedBy); // Pass actorId
         
         await unitOfWork.SaveChangesAsync(ct);
+
+        await caseUpdateService.NotifyCaseStatusChangedAsync(
+            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy);
+        await caseUpdateService.NotifyCaseResearchRequestedAsync(@case.Id, request.UpdatedBy);
         return Result<bool>.Success(true, "Case assigned to research successfully.");
     }
 }

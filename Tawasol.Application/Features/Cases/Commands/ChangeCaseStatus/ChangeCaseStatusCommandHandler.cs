@@ -12,7 +12,8 @@ namespace Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
 
 public class ChangeCaseStatusCommandHandler(
     ICaseRepository caseRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<ChangeCaseStatusCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(ChangeCaseStatusCommand request, CancellationToken ct)
@@ -21,9 +22,13 @@ public class ChangeCaseStatusCommandHandler(
         if (@case == null)
             return Result<bool>.Failure("Case not found.");
 
+        var previousStatus = @case.Status.ToString();
         @case.TransitionTo(request.Status, actorId: request.UpdatedBy, report: new VerificationReport(@case.Id, request.UpdatedBy, request.ResearcherReport, false)); // Pass actorId
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        await caseUpdateService.NotifyCaseStatusChangedAsync(
+            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy);
         return Result<bool>.Success(true, "Case approved and published successfully.");
     }
 }

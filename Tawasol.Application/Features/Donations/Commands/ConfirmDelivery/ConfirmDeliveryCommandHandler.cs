@@ -153,7 +153,11 @@ public class ConfirmDeliveryCommandHandler(
 
             await unitOfWork.CommitTransactionAsync(ct);
 
-            // البث بعد نجاح الـ commit فقط: إغلاق الحالة (لو حصل) ثم إحصائيات القرية
+            // البث بعد نجاح الـ commit فقط
+            await caseUpdateService.NotifyDeliveryConfirmedAsync(
+                @case.Id, item.Id, request.DeliveredQuantity, donation.DonorId);
+
+            // إغلاق الحالة (لو حصل) ثم إحصائيات القرية
             if (allItemsDelivered)
             {
                 await caseUpdateService.NotifyCaseClosedAsync(@case.Id);

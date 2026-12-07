@@ -13,7 +13,8 @@ public class ApproveCaseCommandHandler(
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
     IFcmService fcmService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<ApproveCaseCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(ApproveCaseCommand request, CancellationToken ct)
@@ -24,12 +25,15 @@ public class ApproveCaseCommandHandler(
             return Result<bool>.Failure("Case not found.");
 
         // 2. تحديث الحالة في الـ Domain لـ Published وأنت باشا
+        var previousStatus = @case.Status.ToString();
         @case.TransitionTo(CaseStatus.Published, actorId: request.ApprovedBy);
         
         // ⚡ 3. لقطة الذكاء: نجيب آخر تقرير بحث مضاف للحالة عشان نطلع منه ببيانات الباحث
         var latestReport = @case.VerificationReports
             .OrderByDescending(r => r.CreatedAt) // ترتيب تنازلي حسب وقت الإنشاء
             .FirstOrDefault();
+
+        Notification? createdNotification = null;
 
         if (latestReport != null)
         {
@@ -43,6 +47,7 @@ public class ApproveCaseCommandHandler(
                 // حفظ الإشعار في قاعدة البيانات
                 var notification = new Notification(researcher.Id, title, message);
                 await notificationRepository.AddAsync(notification, ct);
+                createdNotification = notification;
 
                 // إرسال الـ Push Notification عبر Firebase FCM في صمت
                 if (!string.IsNullOrEmpty(researcher.DeviceToken))
@@ -54,6 +59,16 @@ public class ApproveCaseCommandHandler(
 
         // 4. حفظ كل التغييرات (تحديث الحالة + إضافة الإشعار) في وحدة عمل واحدة
         await unitOfWork.SaveChangesAsync(ct);
+
+        await caseUpdateService.NotifyCaseStatusChangedAsync(
+            @case.Id, previousStatus, @case.Status.ToString(), request.ApprovedBy);
+
+        // إشعار الباحث صاحب آخر تقرير، بعد الحفظ فقط
+        if (createdNotification != null)
+        {
+            await caseUpdateService.NotifyNotificationCreatedAsync(
+                createdNotification.UserId, createdNotification.Id, createdNotification.Title, createdNotification.Message);
+        }
         
         return Result<bool>.Success(true, "Case approved and published successfully.");
     }

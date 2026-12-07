@@ -12,7 +12,8 @@ public class DonateToFundCommandHandler(
     IDonationRepository donationRepository,
     ITransactionRepository transactionRepository,
     IFileService fileService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<DonateToFundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
@@ -42,6 +43,8 @@ public class DonateToFundCommandHandler(
         //
         // 6. حفظ التغييرات (هيسيف الـ Donation والـ Wallet الجديدة لو اتكريتت)
         await unitOfWork.SaveChangesAsync(ct);
+
+        await caseUpdateService.NotifyFundDonationCreatedAsync(donation.Id, donation.Amount ?? 0, donation.DonorId);
     
         return Result<Guid>.Success(donation.Id, "Fund donation submitted for verification.");
     }

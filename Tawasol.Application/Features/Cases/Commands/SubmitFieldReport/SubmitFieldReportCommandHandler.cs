@@ -14,7 +14,8 @@ namespace Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
 public class SubmitFieldReportCommandHandler(
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
-    IFileService fileService)
+    IFileService fileService,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<SubmitFieldReportCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(SubmitFieldReportCommand request, CancellationToken ct)
@@ -41,6 +42,7 @@ public class SubmitFieldReportCommandHandler(
             }
 
             // ⚡ الاستدعاء الموحد والنظيف: إضافة التقرير وتحديث الحالة جوه خطوة واحدة
+            var previousStatus = @case.Status.ToString();
             @case.SubmitResearch(report);
             // @case.SubmitResearch(report);
             //
@@ -53,6 +55,12 @@ public class SubmitFieldReportCommandHandler(
             //     dbContext.Entry(attachment).State = EntityState.Added;
             // }
             await unitOfWork.SaveChangesAsync(ct);
+
+            await caseUpdateService.NotifyCaseReportSubmittedAsync(
+                @case.Id, report.Id, report.IsUrgent, report.Attachments.Count, report.CreatedAt);
+            await caseUpdateService.NotifyCaseStatusChangedAsync(
+                @case.Id, previousStatus, @case.Status.ToString(), request.ResearcherId);
+
             return Result<bool>.Success(true, "Field report submitted successfully.");
         }
         catch (DomainException ex)

@@ -19,6 +19,10 @@ public class AddCaseAttachmentsCommandHandler(
         if (@case == null)
             return Result<bool>.Failure("Case not found.");
 
+        // الملكية: الحكيم يضيف صور للحالات اللي أنشأها هو بس
+        if (@case.CreatedBy != request.ActorId)
+            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
+
         foreach (var file in request.Files)
         {
             

@@ -79,6 +79,17 @@ public class Case
         _attachments.Add(new CaseAttachment(Id, fileName, filePath, fileType));
     }
 
+    // يحذف مرفقاً واحداً ويعيد مساره المحفوظ (لتُحذف الصورة من التخزين)، أو null لو المرفق مش تابع للحالة دي
+    public string? RemoveAttachment(Guid attachmentId)
+    {
+        var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
+        if (attachment == null)
+            return null;
+
+        _attachments.Remove(attachment);
+        return attachment.FilePath;
+    }
+
     public void AddContribution(decimal amount)
     {
         if (amount <= 0) throw new DomainException("Contribution amount must be positive.");

@@ -10,6 +10,7 @@ using Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
 using Tawasol.Application.Features.Cases.Commands.CloseCase;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Features.Cases.Commands.RejectCase;
+using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
 using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
 using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
 using Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
@@ -109,16 +110,26 @@ public static class CaseEndpoints
             })
             .WithName("GetCaseById");
 
-        group.MapPost("/{id:guid}/attachments", [Authorize]
-                async (Guid id, IFormFileCollection files, ISender mediator) =>
+        group.MapPost("/{id:guid}/attachments", [Authorize(Roles = "Hakim")]
+                async (Guid id, IFormFileCollection files, ClaimsPrincipal user, ISender mediator) =>
                 {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
                     var fileModels = files.Select(f => new FileModel(f.OpenReadStream(), f.FileName, f.ContentType))
                         .ToList();
-                    var result = await mediator.Send(new AddCaseAttachmentsCommand(id, fileModels));
+                    var result = await mediator.Send(new AddCaseAttachmentsCommand(id, fileModels, actorId));
                     return Results.Ok(result);
                 })
             .DisableAntiforgery()
             .WithName("AddCaseAttachments");
+
+        group.MapDelete("/{id:guid}/attachments/{attachmentId:guid}", [Authorize(Roles = "Hakim")]
+                async (Guid id, Guid attachmentId, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(new RemoveCaseAttachmentCommand(id, attachmentId, actorId));
+                    return Results.Ok(result);
+                })
+            .WithName("RemoveCaseAttachment");
 
         // Researcher Endpoints
         group.MapGet("/tasks", [Authorize(Roles = "Researcher")] async (ISender mediator) =>

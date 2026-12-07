@@ -8,6 +8,7 @@ using Tawasol.Application.Features.Donations.Commands.ConfirmDelivery;
 using Tawasol.Application.Features.Donations.Commands.Donate;
 using Tawasol.Application.Features.Donations.Commands.DonateToFund;
 using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
+using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
@@ -114,6 +115,13 @@ public static class DonationEndpoints
             return Results.Ok(result);
         })
         .WithName("VerifyDonation");
+
+        group.MapPatch("/{id:guid}/reject", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator) =>
+        {
+            var result = await mediator.Send(new RejectDonationCommand(id));
+            return Results.Ok(result);
+        })
+        .WithName("RejectDonation");
 
         group.MapGet("/my-history", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
         {

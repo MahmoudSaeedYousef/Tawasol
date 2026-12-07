@@ -67,4 +67,10 @@ public class Donation
         if (Status != DonationStatus.Verified) throw new DomainException("Only verified donations can be marked as delivered.");
         Status = DonationStatus.Delivered;
     }
+
+    public void Reject()
+    {
+        if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be rejected.");
+        Status = DonationStatus.Rejected;
+    }
 }

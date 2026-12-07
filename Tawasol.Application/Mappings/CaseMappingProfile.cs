@@ -30,7 +30,7 @@ public class CaseMappingProfile : Profile
             .ForMember(dest => dest.ClosedBy, opt => opt.MapFrom(src => src.ClosedBy))
             .ForMember(dest => dest.ClosedAt, opt => opt.MapFrom(src => src.ClosedAt))
             .ForMember(dest => dest.Items, opt => opt.MapFrom(src => src.Items))
-            .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations))
+            .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations.OrderByDescending(d => d.CreatedAt)))
             .ForMember(dest => dest.VerificationReports, opt => opt.MapFrom(src => src.VerificationReports.OrderByDescending(r => r.CreatedAt)));
         
         CreateMap<VerificationReport, ResearcherReportDto>()

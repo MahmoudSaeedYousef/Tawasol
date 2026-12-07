@@ -4,7 +4,7 @@ name: Deploy Wasel API
 on:
   push:
     branches:
-      - scratch/local-wip
+      - pre-test
   workflow_dispatch:
 
 env:

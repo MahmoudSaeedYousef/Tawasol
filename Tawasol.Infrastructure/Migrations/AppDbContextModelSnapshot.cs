@@ -369,6 +369,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<int>("ItemCondition")
                         .HasColumnType("int");
 
+                    b.Property<bool>("LocationVerificationSkipped")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
 

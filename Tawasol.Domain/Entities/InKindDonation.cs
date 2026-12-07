@@ -13,6 +13,7 @@ public class InKindDonation
     public DonationStatus Status { get; set; }
     public string? EvidencePhotoUrl { get; private set; }
     public string? DeliveryPhotoUrl { get; private set; }
+    public bool LocationVerificationSkipped { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
     private InKindDonation() { }
@@ -35,12 +36,13 @@ public class InKindDonation
         Status = DonationStatus.Verified;
     }
 
-    public void MarkAsDelivered(string deliveryPhotoUrl)
+    public void MarkAsDelivered(string deliveryPhotoUrl, bool locationVerificationSkipped = false)
     {
         if (Status != DonationStatus.Verified && Status != DonationStatus.Pending) throw new DomainException("Donation must be verified or pending to be marked as delivered.");
         if (string.IsNullOrWhiteSpace(deliveryPhotoUrl)) throw new DomainException("A delivery photo is required to mark as delivered.");
         
         DeliveryPhotoUrl = deliveryPhotoUrl;
+        LocationVerificationSkipped = locationVerificationSkipped;
         Status = DonationStatus.Delivered;
     }
 

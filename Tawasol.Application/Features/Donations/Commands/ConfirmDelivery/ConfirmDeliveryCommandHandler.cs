@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
@@ -27,7 +28,8 @@ public class ConfirmDeliveryCommandHandler(
     INotificationRepository notificationRepository,
     IFcmService fcmService,
     ICaseUpdateService caseUpdateService,
-    IOptions<LocationVerificationOptions> locationVerificationOptions)
+    IOptions<LocationVerificationOptions> locationVerificationOptions,
+    ILogger<ConfirmDeliveryCommandHandler> logger)
     : IRequestHandler<ConfirmDeliveryCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(ConfirmDeliveryCommand request, CancellationToken ct)
@@ -60,6 +62,15 @@ public class ConfirmDeliveryCommandHandler(
             // Location Verification (GPS Match)
             var locationVerification = locationVerificationOptions.Value;
             var isGpsUnavailable = request.Latitude == 0 && request.Longitude == 0;
+            var locationVerificationSkipped = locationVerification.Enabled && @case.Location != null && isGpsUnavailable;
+
+            if (locationVerificationSkipped)
+            {
+                // يتسجل في كل مرة: تخطي التحقق بسبب إحداثيات صفر لازم يبقى ظاهر للمراجعة
+                logger.LogWarning(
+                    "Delivery location verification skipped (GPS unavailable). CaseItemId: {CaseItemId}, UserId: {UserId}, Latitude: {Latitude}, Longitude: {Longitude}, SkippedAtUtc: {SkippedAtUtc}",
+                    request.CaseItemId, request.ConfirmedByUserId, request.Latitude, request.Longitude, DateTimeOffset.UtcNow);
+            }
 
             if (locationVerification.Enabled && @case.Location != null && !isGpsUnavailable)
             {
@@ -91,7 +102,7 @@ public class ConfirmDeliveryCommandHandler(
             caseItemRepository.Update(item);
 
             // تحديث حركة التبرع (لو شغالين بنظام الكميات جوه الـ Donation برضه)
-            donation.MarkAsDelivered(proofUrl); 
+            donation.MarkAsDelivered(proofUrl, locationVerificationSkipped); 
             inKindDonationRepository.Update(donation);
 
             // تحديث سجل الباحث الميداني والعدادات الخاصة به

@@ -1,51 +1,45 @@
-diff --git a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-index 16ed31c..9fe6cd3 100644
---- a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-+++ b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-@@ -28,6 +28,7 @@ public class CaseResponseDto
-     public Guid? DeletedBy { get; set; }
-     public DateTime? DeletedAt { get; set; }
-     public List<string> AttachmentUrls { get; set; } = [];
-+    public List<CaseAttachmentDto> Attachments { get; set; } = [];
-     public List<CaseItemDto> Items { get; set; } = [];
-     public List<DonationDto> Donations { get; set; } = [];
+diff --git a/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
+index de51664..09f720e 100644
+--- a/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
+@@ -19,10 +19,6 @@ public class AddCaseAttachmentsCommandHandler(
+         if (@case == null)
+             return Result<bool>.Failure("Case not found.");
  
-@@ -35,6 +36,15 @@ public class CaseResponseDto
+-        // الملكية: الحكيم يضيف صور للحالات اللي أنشأها هو بس
+-        if (@case.CreatedBy != request.ActorId)
+-            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
+-
+         foreach (var file in request.Files)
+         {
+             
+diff --git a/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
+index 9721d69..857ece2 100644
+--- a/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
+@@ -18,10 +18,6 @@ public class RemoveCaseAttachmentCommandHandler(
+         if (@case == null)
+             return Result<bool>.Failure("Case not found.");
  
- }
+-        // الملكية: الحكيم يحذف صور الحالات اللي أنشأها هو بس
+-        if (@case.CreatedBy != request.ActorId)
+-            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
+-
+         var filePath = @case.RemoveAttachment(request.AttachmentId);
+         if (filePath == null)
+             return Result<bool>.Failure("Attachment not found.");
+diff --git a/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
+index d216aab..4e11857 100644
+--- a/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
+@@ -16,10 +16,6 @@ public class UpdateCaseDetailsCommandHandler(
+         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
+         if (@case == null) return Result<bool>.Failure("Case not found.");
  
-+public class CaseAttachmentDto
-+{
-+    public Guid Id { get; set; }
-+    public string Url { get; set; } = string.Empty;
-+    public string FileName { get; set; } = string.Empty;
-+    public string ContentType { get; set; } = string.Empty;
-+    public DateTime UploadDate { get; set; }
-+}
-+
- public class ResearcherReportDto
- {
-     public Guid Id { get; private set; }
-diff --git a/Tawasol.Application/Mappings/CaseMappingProfile.cs b/Tawasol.Application/Mappings/CaseMappingProfile.cs
-index e766a73..3a9a6fe 100644
---- a/Tawasol.Application/Mappings/CaseMappingProfile.cs
-+++ b/Tawasol.Application/Mappings/CaseMappingProfile.cs
-@@ -12,6 +12,10 @@ public class CaseMappingProfile : Profile
-         CreateMap<Donation, DonationDto>();
-         CreateMap<VerificationReport, ResearcherReportDto>();
-         
-+        CreateMap<CaseAttachment, CaseAttachmentDto>()
-+            .ForMember(dest => dest.Url, opt => opt.MapFrom(src => src.FilePath))
-+            .ForMember(dest => dest.ContentType, opt => opt.MapFrom(src => src.FileType));
-+
-         CreateMap<CaseItem, CaseItemDto>()
-             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
-             .ForMember(dest => dest.Type, opt => opt.MapFrom(src => src.Type.ToString()));
-@@ -20,6 +24,7 @@ public class CaseMappingProfile : Profile
-         CreateMap<Case, CaseResponseDto>()
-             .ForMember(dest => dest.AttachmentUrls, opt => 
-                 opt.MapFrom(src => src.Attachments.Select(a => a.FilePath).ToList()))
-+            .ForMember(dest => dest.Attachments, opt => opt.MapFrom(src => src.Attachments))
-             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
-             .ForMember(dest => dest.ExtraDetails, opt => opt.MapFrom(src => src.ExtraDetails))
-             .ForMember(dest => dest.CreatedBy, opt => opt.MapFrom(src => src.CreatedBy))
+-        // الملكية: الحكيم يعدّل الحالات اللي أنشأها هو بس
+-        if (@case.CreatedBy != request.ActorId)
+-            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
+-
+         try
+         {
+             @case.UpdateTitle(request.Title);

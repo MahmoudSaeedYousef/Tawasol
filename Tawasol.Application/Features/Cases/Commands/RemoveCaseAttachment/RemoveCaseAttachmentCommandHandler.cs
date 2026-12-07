@@ -18,10 +18,6 @@ public class RemoveCaseAttachmentCommandHandler(
         if (@case == null)
             return Result<bool>.Failure("Case not found.");
 
-        // الملكية: الحكيم يحذف صور الحالات اللي أنشأها هو بس
-        if (@case.CreatedBy != request.ActorId)
-            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
-
         var filePath = @case.RemoveAttachment(request.AttachmentId);
         if (filePath == null)
             return Result<bool>.Failure("Attachment not found.");

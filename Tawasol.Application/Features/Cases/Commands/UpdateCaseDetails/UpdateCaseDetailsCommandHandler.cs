@@ -16,10 +16,6 @@ public class UpdateCaseDetailsCommandHandler(
         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
         if (@case == null) return Result<bool>.Failure("Case not found.");
 
-        // الملكية: الحكيم يعدّل الحالات اللي أنشأها هو بس
-        if (@case.CreatedBy != request.ActorId)
-            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
-
         try
         {
             @case.UpdateTitle(request.Title);

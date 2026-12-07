@@ -1,45 +1,302 @@
-diff --git a/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
-index de51664..09f720e 100644
---- a/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
-@@ -19,10 +19,6 @@ public class AddCaseAttachmentsCommandHandler(
-         if (@case == null)
-             return Result<bool>.Failure("Case not found.");
+diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
+index 2936d85..0ca4f4c 100644
+--- a/Tawasol.API/Program.cs
++++ b/Tawasol.API/Program.cs
+@@ -97,6 +97,22 @@ builder.Services.AddAuthentication(options =>
+         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
+         ClockSkew = TimeSpan.Zero
+     };
++
++    // SignalR: عميل الـ WebSocket مش بيقدر يبعت Authorization header، فالتوكن بييجي في access_token للـ hub فقط
++    options.Events = new JwtBearerEvents
++    {
++        OnMessageReceived = context =>
++        {
++            var accessToken = context.Request.Query["access_token"];
++            if (!string.IsNullOrEmpty(accessToken) &&
++                context.HttpContext.Request.Path.StartsWithSegments("/hubs/cases"))
++            {
++                context.Token = accessToken;
++            }
++
++            return Task.CompletedTask;
++        }
++    };
+ });
  
--        // الملكية: الحكيم يضيف صور للحالات اللي أنشأها هو بس
--        if (@case.CreatedBy != request.ActorId)
--            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
--
-         foreach (var file in request.Files)
+ builder.Services.AddAuthorization();
+@@ -223,7 +239,8 @@ app.MapDonationEndpoints();
+ app.MapUserEndpoints();
+ app.MapAdminEndpoints();
+ app.MapFileEndpoints();
+-app.MapHub<CaseHub>("/hubs/cases");
++app.MapNotificationEndpoints();
++app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
+ app.MapGet("/ping", () => "pong");
+ 
+ try
+diff --git a/Tawasol.Application/Common/Realtime/CaseEventEnvelope.cs b/Tawasol.Application/Common/Realtime/CaseEventEnvelope.cs
+new file mode 100644
+index 0000000..a3d5bc9
+--- /dev/null
++++ b/Tawasol.Application/Common/Realtime/CaseEventEnvelope.cs
+@@ -0,0 +1,19 @@
++namespace Tawasol.Application.Common.Realtime;
++
++// غلاف موحّد لكل حدث realtime. العميل بيفرّق بـ EventType، و Version بتسمح بتغيير شكل Data لاحقاً بدون كسر.
++public record CaseEventEnvelope(
++    string EventType,
++    Guid? CaseId,
++    DateTime OccurredAt,
++    int Version,
++    object Data);
++
++// أسماء المجموعات في مكان واحد: case:{id} / role:{name} / user:{id} / stats
++public static class RealtimeGroups
++{
++    public const string Stats = "stats";
++
++    public static string Case(Guid caseId) => $"case:{caseId}";
++    public static string Role(string role) => $"role:{role}";
++    public static string User(Guid userId) => $"user:{userId}";
++}
+diff --git a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
+index d14cd58..90e4681 100644
+--- a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
+@@ -127,7 +127,6 @@ public class ConfirmDeliveryCommandHandler(
+             {
+                 @case.TransitionTo(CaseStatus.Closed, actorId: null);
+                 caseRepository.Update(@case);
+-                await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
+             }
+ 
+             // 🚀 التعديل 5: مكافأة المتبرع بنقاط طردية محسوبة بناءً على الكمية التي وصلت فعلياً للمستفيد
+@@ -154,7 +153,12 @@ public class ConfirmDeliveryCommandHandler(
+ 
+             await unitOfWork.CommitTransactionAsync(ct);
+ 
+-            // تحديث الـ Dashboard الفورية للقرية عبر SignalR
++            // البث بعد نجاح الـ commit فقط: إغلاق الحالة (لو حصل) ثم إحصائيات القرية
++            if (allItemsDelivered)
++            {
++                await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
++            }
++
+             await caseUpdateService.NotifyVillageStatsUpdatedAsync();
+ 
+             return Result<bool>.Success(true, "Delivery confirmed successfully.");
+diff --git a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/CancelPledgeInKindDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/CancelPledgeInKindDonationCommandHandler.cs
+index a7dda70..122ea86 100644
+--- a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/CancelPledgeInKindDonationCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/CancelPledgeInKindDonationCommandHandler.cs
+@@ -49,8 +49,11 @@ public class CancelPledgeInKindDonationCommandHandler(
+         // حفظ التغييرات في سياق واحد مجمع (AppDbContext الموحد)
+         await unitOfWork.SaveChangesAsync(ct);
+ 
+-        // إرسال إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
+-        await caseUpdateService.NotifyNewPledgeAsync(request.CaseId, request.CaseItemId);
++        // إشعار إلغاء (مش تعهد جديد) بعد نجاح الحفظ
++        if (donation != null)
++        {
++            await caseUpdateService.NotifyPledgeCancelledAsync(request.CaseId, request.CaseItemId, donation.DonorId);
++        }
+ 
+         return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد بالكمية المطلوبة بنجاح.");
+     }
+diff --git a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
+index c26c63e..a7f9e12 100644
+--- a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
+@@ -59,7 +59,7 @@ public class PledgeInKindDonationCommandHandler(
+         await unitOfWork.SaveChangesAsync(ct);
+ 
+         // إرسال إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
+-        await caseUpdateService.NotifyNewPledgeAsync(request.CaseId, request.CaseItemId);
++        await caseUpdateService.NotifyPledgeCreatedAsync(request.CaseId, request.CaseItemId, request.DonorId);
+ 
+         return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد بالكمية المطلوبة بنجاح.");
+     }
+diff --git a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+index 4d3ecdc..6098d8b 100644
+--- a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
++++ b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+@@ -1,12 +1,16 @@
+ using System;
+ using System.Threading.Tasks;
++using Tawasol.Application.Common.Realtime;
+ 
+ namespace Tawasol.Application.Interfaces.Services
+ {
+     public interface ICaseUpdateService
+     {
++        // القناة الوحيدة للبث: غلاف + مجموعات مستهدفة
++        Task PublishAsync(CaseEventEnvelope envelope, params string[] groups);
+         Task NotifyCaseClosedAsync(Guid caseId);
+-        Task NotifyNewPledgeAsync(Guid caseId, Guid itemId);
++        Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId);
++        Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId);
+         Task NotifyVillageStatsUpdatedAsync();
+     }
+ }
+diff --git a/Tawasol.Infrastructure/Hubs/CaseHub.cs b/Tawasol.Infrastructure/Hubs/CaseHub.cs
+index f95b987..761951e 100644
+--- a/Tawasol.Infrastructure/Hubs/CaseHub.cs
++++ b/Tawasol.Infrastructure/Hubs/CaseHub.cs
+@@ -1,9 +1,67 @@
+-using Microsoft.AspNetCore.SignalR;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Security.Claims;
+ using System.Threading.Tasks;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.SignalR;
++using Tawasol.Application.Common.Realtime;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Interfaces.Repositories;
+ 
+ namespace Tawasol.Infrastructure.Hubs
+ {
+-    public class CaseHub : Hub<ICaseClient>
++    // الاتصال محمي: التوكن بييجي من access_token (Program.cs)، والانضمام للـ role/user تلقائي من التوكن
++    [Authorize]
++    public class CaseHub(ICaseRepository caseRepository) : Hub<ICaseClient>
+     {
++        public override async Task OnConnectedAsync()
++        {
++            if (Guid.TryParse(Context.UserIdentifier, out var userId))
++                await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.User(userId));
++
++            foreach (var role in Roles())
++                await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Role(role));
++
++            await base.OnConnectedAsync();
++        }
++
++        // الانضمام لمجموعة حالة واحدة: يتحقق من وجود الحالة ومن صلاحية المنادي
++        public async Task JoinCase(Guid caseId)
++        {
++            var @case = await caseRepository.GetByIdAsync(caseId, Context.ConnectionAborted);
++            if (@case == null)
++                throw new HubException("Case not found.");
++
++            if (!CanView(@case))
++                throw new HubException("Forbidden.");
++
++            await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Case(caseId));
++        }
++
++        public Task LeaveCase(Guid caseId) =>
++            Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Case(caseId));
++
++        public Task JoinStats() =>
++            Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
++
++        public Task LeaveStats() =>
++            Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
++
++        private IEnumerable<string> Roles() =>
++            Context.User?.FindAll(ClaimTypes.Role).Select(c => c.Value) ?? Enumerable.Empty<string>();
++
++        // المنشورة/المكتملة/المغلقة يشوفها أي مستخدم مسجّل؛ وغير كده الحكيم/الباحث أو صاحب الحالة
++        private bool CanView(Case @case)
++        {
++            if (@case.Status is CaseStatus.Published or CaseStatus.Fulfilled or CaseStatus.Closed)
++                return true;
++
++            if (Context.User?.IsInRole("Hakim") == true || Context.User?.IsInRole("Researcher") == true)
++                return true;
++
++            return Guid.TryParse(Context.UserIdentifier, out var userId) && @case.CreatedBy == userId;
++        }
+     }
+ }
+diff --git a/Tawasol.Infrastructure/Hubs/ICaseClient.cs b/Tawasol.Infrastructure/Hubs/ICaseClient.cs
+index 50a42d7..70a5869 100644
+--- a/Tawasol.Infrastructure/Hubs/ICaseClient.cs
++++ b/Tawasol.Infrastructure/Hubs/ICaseClient.cs
+@@ -1,9 +1,11 @@
+ using System.Threading.Tasks;
++using Tawasol.Application.Common.Realtime;
+ 
+ namespace Tawasol.Infrastructure.Hubs
+ {
+     public interface ICaseClient
+     {
+-        Task ReceiveCaseUpdate(string action, object data);
++        // حدث واحد مُنمَّط: العميل بيفرّق بـ EventType جوه الغلاف
++        Task ReceiveCaseEvent(CaseEventEnvelope envelope);
+     }
+ }
+diff --git a/Tawasol.Infrastructure/Services/CaseUpdateService.cs b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+index 861104a..9ca5a80 100644
+--- a/Tawasol.Infrastructure/Services/CaseUpdateService.cs
++++ b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+@@ -2,6 +2,7 @@ using System;
+ using System.Threading.Tasks;
+ using MediatR;
+ using Microsoft.AspNetCore.SignalR;
++using Tawasol.Application.Common.Realtime;
+ using Tawasol.Application.Features.Cases.Queries.GetVillageStats;
+ using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Infrastructure.Hubs;
+@@ -10,6 +11,8 @@ namespace Tawasol.Infrastructure.Services
+ {
+     public class CaseUpdateService : ICaseUpdateService
+     {
++        private const int EnvelopeVersion = 1;
++
+         private readonly IHubContext<CaseHub, ICaseClient> _hubContext;
+         private readonly IMediator _mediator;
+ 
+@@ -19,20 +22,41 @@ namespace Tawasol.Infrastructure.Services
+             _mediator = mediator;
+         }
+ 
+-        public async Task NotifyCaseClosedAsync(Guid caseId)
++        // كل بث بيمر من هنا: بدون Clients.All لما تكون في مجموعات مستهدفة
++        public async Task PublishAsync(CaseEventEnvelope envelope, params string[] groups)
          {
-             
-diff --git a/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
-index 9721d69..857ece2 100644
---- a/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Commands/RemoveCaseAttachment/RemoveCaseAttachmentCommandHandler.cs
-@@ -18,10 +18,6 @@ public class RemoveCaseAttachmentCommandHandler(
-         if (@case == null)
-             return Result<bool>.Failure("Case not found.");
+-            await _hubContext.Clients.All.ReceiveCaseUpdate("CaseClosed", new { CaseId = caseId, Status = "Closed" });
++            if (groups is { Length: > 0 })
++                await _hubContext.Clients.Groups(groups).ReceiveCaseEvent(envelope);
++            else
++                await _hubContext.Clients.All.ReceiveCaseEvent(envelope);
+         }
  
--        // الملكية: الحكيم يحذف صور الحالات اللي أنشأها هو بس
--        if (@case.CreatedBy != request.ActorId)
--            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
--
-         var filePath = @case.RemoveAttachment(request.AttachmentId);
-         if (filePath == null)
-             return Result<bool>.Failure("Attachment not found.");
-diff --git a/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
-index d216aab..4e11857 100644
---- a/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
-@@ -16,10 +16,6 @@ public class UpdateCaseDetailsCommandHandler(
-         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
-         if (@case == null) return Result<bool>.Failure("Case not found.");
+-        public async Task NotifyNewPledgeAsync(Guid caseId, Guid itemId)
+-        {
+-            await _hubContext.Clients.All.ReceiveCaseUpdate("NewPledge", new { CaseId = caseId, ItemId = itemId, Status = "Pledged" });
+-        }
++        public Task NotifyCaseClosedAsync(Guid caseId) =>
++            PublishAsync(
++                new CaseEventEnvelope("CaseClosed", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, Status = "Closed" }),
++                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
++
++        public Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId) =>
++            PublishAsync(
++                new CaseEventEnvelope("PledgeCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, ItemId = itemId, Status = "Pledged" }),
++                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
++
++        public Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId) =>
++            PublishAsync(
++                new CaseEventEnvelope("PledgeCancelled", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, ItemId = itemId, Status = "Cancelled" }),
++                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
  
--        // الملكية: الحكيم يعدّل الحالات اللي أنشأها هو بس
--        if (@case.CreatedBy != request.ActorId)
--            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
--
-         try
+         public async Task NotifyVillageStatsUpdatedAsync()
          {
-             @case.UpdateTitle(request.Title);
+             var stats = await _mediator.Send(new GetVillageStatsQuery());
+-            await _hubContext.Clients.All.ReceiveCaseUpdate("VillageStatsUpdated", stats);
++            var payload = stats.Data ?? new VillageStatsResponseDto();
++
++            await PublishAsync(
++                new CaseEventEnvelope("VillageStatsUpdated", null, DateTime.UtcNow, EnvelopeVersion, payload),
++                RealtimeGroups.Stats);
+         }
+     }
+ }

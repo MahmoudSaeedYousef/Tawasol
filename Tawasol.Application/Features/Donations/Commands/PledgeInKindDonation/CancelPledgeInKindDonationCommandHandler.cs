@@ -49,8 +49,11 @@ public class CancelPledgeInKindDonationCommandHandler(
         // حفظ التغييرات في سياق واحد مجمع (AppDbContext الموحد)
         await unitOfWork.SaveChangesAsync(ct);
 
-        // إرسال إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
-        await caseUpdateService.NotifyNewPledgeAsync(request.CaseId, request.CaseItemId);
+        // إشعار إلغاء (مش تعهد جديد) بعد نجاح الحفظ
+        if (donation != null)
+        {
+            await caseUpdateService.NotifyPledgeCancelledAsync(request.CaseId, request.CaseItemId, donation.DonorId);
+        }
 
         return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد بالكمية المطلوبة بنجاح.");
     }

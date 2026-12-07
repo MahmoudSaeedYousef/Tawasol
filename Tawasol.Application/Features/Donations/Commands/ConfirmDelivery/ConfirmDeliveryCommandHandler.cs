@@ -127,7 +127,6 @@ public class ConfirmDeliveryCommandHandler(
             {
                 @case.TransitionTo(CaseStatus.Closed, actorId: null);
                 caseRepository.Update(@case);
-                await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
             }
 
             // 🚀 التعديل 5: مكافأة المتبرع بنقاط طردية محسوبة بناءً على الكمية التي وصلت فعلياً للمستفيد
@@ -154,7 +153,12 @@ public class ConfirmDeliveryCommandHandler(
 
             await unitOfWork.CommitTransactionAsync(ct);
 
-            // تحديث الـ Dashboard الفورية للقرية عبر SignalR
+            // البث بعد نجاح الـ commit فقط: إغلاق الحالة (لو حصل) ثم إحصائيات القرية
+            if (allItemsDelivered)
+            {
+                await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
+            }
+
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();
 
             return Result<bool>.Success(true, "Delivery confirmed successfully.");

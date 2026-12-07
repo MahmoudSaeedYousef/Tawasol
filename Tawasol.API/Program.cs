@@ -97,6 +97,22 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
         ClockSkew = TimeSpan.Zero
     };
+
+    // SignalR: عميل الـ WebSocket مش بيقدر يبعت Authorization header، فالتوكن بييجي في access_token للـ hub فقط
+    options.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            var accessToken = context.Request.Query["access_token"];
+            if (!string.IsNullOrEmpty(accessToken) &&
+                context.HttpContext.Request.Path.StartsWithSegments("/hubs/cases"))
+            {
+                context.Token = accessToken;
+            }
+
+            return Task.CompletedTask;
+        }
+    };
 });
 
 builder.Services.AddAuthorization();
@@ -223,7 +239,8 @@ app.MapDonationEndpoints();
 app.MapUserEndpoints();
 app.MapAdminEndpoints();
 app.MapFileEndpoints();
-app.MapHub<CaseHub>("/hubs/cases");
+app.MapNotificationEndpoints();
+app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
 app.MapGet("/ping", () => "pong");
 
 try

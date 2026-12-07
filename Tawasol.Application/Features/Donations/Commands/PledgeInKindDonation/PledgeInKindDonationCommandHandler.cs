@@ -59,7 +59,7 @@ public class PledgeInKindDonationCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         // إرسال إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
-        await caseUpdateService.NotifyNewPledgeAsync(request.CaseId, request.CaseItemId);
+        await caseUpdateService.NotifyPledgeCreatedAsync(request.CaseId, request.CaseItemId, request.DonorId);
 
         return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد بالكمية المطلوبة بنجاح.");
     }

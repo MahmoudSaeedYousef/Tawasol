@@ -14,6 +14,7 @@ using Tawasol.API.Health;
 using Tawasol.API.Middleware;
 using Tawasol.Application;
 using Tawasol.Application.BackgroundJobs;
+using Tawasol.Application.Common.Settings;
 using Tawasol.Infrastructure;
 using Tawasol.Infrastructure.Hubs;
 using Tawasol.Infrastructure.Persistence;
@@ -64,6 +65,9 @@ FirebaseSetup.Initialize(builder.Configuration);
 // Layer-specific registrations
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Delivery location verification settings (Delivery:LocationVerification)
+builder.Services.Configure<LocationVerificationOptions>(builder.Configuration.GetSection(LocationVerificationOptions.SectionName));
 
 // Auth Registration
 // سر JWT لا يُحفظ في المستودع: يأتي من User Secrets (Development) أو متغير البيئة Jwt__Secret

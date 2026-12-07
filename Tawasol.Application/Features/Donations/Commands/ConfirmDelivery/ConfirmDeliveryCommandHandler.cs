@@ -3,7 +3,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediatR;
+using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Interfaces;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -24,7 +26,8 @@ public class ConfirmDeliveryCommandHandler(
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
     IFcmService fcmService,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IOptions<LocationVerificationOptions> locationVerificationOptions)
     : IRequestHandler<ConfirmDeliveryCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(ConfirmDeliveryCommand request, CancellationToken ct)
@@ -55,12 +58,15 @@ public class ConfirmDeliveryCommandHandler(
             }
 
             // Location Verification (GPS Match)
-            if (@case.Location != null)
+            var locationVerification = locationVerificationOptions.Value;
+            var isGpsUnavailable = request.Latitude == 0 && request.Longitude == 0;
+
+            if (locationVerification.Enabled && @case.Location != null && !isGpsUnavailable)
             {
                 var deliveryLocation = new Location(request.Latitude, request.Longitude);
                 var distance = @case.Location.CalculateDistanceInMeters(deliveryLocation);
 
-                if (distance > 500)
+                if (distance > locationVerification.MaxDistanceMeters)
                 {
                     await unitOfWork.RollbackTransactionAsync(ct);
                     return Result<bool>.Failure("يجب أن تكون في موقع الحالة لإتمام عملية التسليم.");

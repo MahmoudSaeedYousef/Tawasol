@@ -1,114 +1,118 @@
-diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
-index 921004d..87c5892 100644
---- a/Tawasol.API/Endpoints/CaseEndpoints.cs
-+++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
-@@ -33,6 +33,7 @@ public static class CaseEndpoints
-                 [FromQuery] string? categoryFilter,
-                 [FromQuery] bool? isUrgent,
-                 ISender mediator,
-+                ClaimsPrincipal user,
-                 [FromQuery] int pageNumber = 1,
-                 [FromQuery] int pageSize = 10) =>
-             {
-@@ -50,6 +51,17 @@ public static class CaseEndpoints
-                 }
-                 var query = new GetCasesQuery(caseStatuses,searchTerm, categoryFilter, isUrgent, new PaginationParams(pageNumber, pageSize));
-                 var result = await mediator.Send(query);
-+
-+                // الزائر غير المسجل: بيانات عامة فقط، ونفس شكل الرد بالظبط
-+                if (user.Identity?.IsAuthenticated != true)
-+                {
-+                    return Results.Ok(PagedResult<CasePublicDto>.Success(
-+                        result.Data?.Select(ToPublic) ?? Enumerable.Empty<CasePublicDto>(),
-+                        result.TotalCount,
-+                        result.PageNumber,
-+                        result.PageSize));
-+                }
-+
-                 return Results.Ok(result);
-             })
-             .WithName("GetCases");
-@@ -81,9 +93,17 @@ public static class CaseEndpoints
-             .DisableAntiforgery()
-             .WithName("CreateCase");
+diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
+index b0807ab..2936d85 100644
+--- a/Tawasol.API/Program.cs
++++ b/Tawasol.API/Program.cs
+@@ -14,6 +14,7 @@ using Tawasol.API.Health;
+ using Tawasol.API.Middleware;
+ using Tawasol.Application;
+ using Tawasol.Application.BackgroundJobs;
++using Tawasol.Application.Common.Settings;
+ using Tawasol.Infrastructure;
+ using Tawasol.Infrastructure.Hubs;
+ using Tawasol.Infrastructure.Persistence;
+@@ -65,6 +66,9 @@ FirebaseSetup.Initialize(builder.Configuration);
+ builder.Services.AddApplication();
+ builder.Services.AddInfrastructure(builder.Configuration);
  
--        group.MapGet("/{id:guid}", async (Guid id, ISender mediator) =>
-+        group.MapGet("/{id:guid}", async (Guid id, ISender mediator, ClaimsPrincipal user) =>
-             {
-                 var result = await mediator.Send(new GetCaseByIdQuery(id));
-+                var data = result.Data;
++// Delivery location verification settings (Delivery:LocationVerification)
++builder.Services.Configure<LocationVerificationOptions>(builder.Configuration.GetSection(LocationVerificationOptions.SectionName));
 +
-+                // الزائر غير المسجل: بيانات عامة فقط
-+                if (user.Identity?.IsAuthenticated != true && data is not null)
-+                {
-+                    return Results.Ok(Result<CasePublicDto>.Success(ToPublic(data)));
-+                }
-+
-                 return Results.Ok(result);
-             })
-             .WithName("GetCaseById");
-@@ -188,4 +208,20 @@ public static class CaseEndpoints
-                 })
-             .WithName("RequestFieldResearchCase");
-     }
-+
-+    // تحويل القضية للشكل العام: الحقول المسموح بها للزائر بس
-+    private static CasePublicDto ToPublic(CaseResponseDto c) => new(
-+        c.Id,
-+        c.Title,
-+        c.Description,
-+        c.TargetAmount,
-+        c.CollectedAmount,
-+        c.Status,
-+        c.CaseType,
-+        c.CreatedAt,
-+        c.LastModifiedAt,
-+        c.AttachmentUrls.ToList(),
-+        c.Items.Select(i => new CasePublicItemDto(
-+            i.Name, i.Description, i.Type,
-+            i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status)).ToList());
+ // Auth Registration
+ // سر JWT لا يُحفظ في المستودع: يأتي من User Secrets (Development) أو متغير البيئة Jwt__Secret
+ var jwtSecret = builder.Configuration["Jwt:Secret"];
+diff --git a/Tawasol.API/appsettings.Development.json b/Tawasol.API/appsettings.Development.json
+index e64c55b..6429d22 100644
+--- a/Tawasol.API/appsettings.Development.json
++++ b/Tawasol.API/appsettings.Development.json
+@@ -1,5 +1,11 @@
+ {
+   "Database": {
+     "MigrateOnStartup": true
++  },
++  "Delivery": {
++    "LocationVerification": {
++      "Enabled": true,
++      "MaxDistanceMeters": 500
++    }
+   }
  }
-diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
-index ff507fb..80e459c 100644
---- a/Tawasol.API/Endpoints/DonationEndpoints.cs
-+++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
-@@ -123,7 +123,7 @@ public static class DonationEndpoints
-         })
-         .WithName("GetMyDonationHistory");
-         
--        group.MapGet("/my-pledges", async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
-+        group.MapGet("/my-pledges", [Authorize] async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
-         {
-             var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-             
-diff --git a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
+diff --git a/Tawasol.API/appsettings.json b/Tawasol.API/appsettings.json
+index 18c0660..0fde918 100644
+--- a/Tawasol.API/appsettings.json
++++ b/Tawasol.API/appsettings.json
+@@ -16,5 +16,11 @@
+   "Jwt": {
+     "Issuer": "TawasolAPI",
+     "Audience": "TawasolFlutterApp"
++  },
++  "Delivery": {
++    "LocationVerification": {
++      "Enabled": true,
++      "MaxDistanceMeters": 500
++    }
+   }
+ }
+diff --git a/Tawasol.Application/Common/Settings/LocationVerificationOptions.cs b/Tawasol.Application/Common/Settings/LocationVerificationOptions.cs
 new file mode 100644
-index 0000000..6c777ca
+index 0000000..969f762
 --- /dev/null
-+++ b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
-@@ -0,0 +1,25 @@
-+namespace Tawasol.Application.DTOs.Cases;
++++ b/Tawasol.Application/Common/Settings/LocationVerificationOptions.cs
+@@ -0,0 +1,16 @@
++namespace Tawasol.Application.Common.Settings;
 +
-+// عرض عام للقضية: للزائر غير المسجل فقط.
-+// مفيش أسماء (منشئ أو متبرع)، ولا ملاحظات الباحث، ولا ExtraDetails، ولا أي معرّفات داخلية.
-+public record CasePublicItemDto(
-+    string Name,
-+    string Description,
-+    string Type,
-+    int TargetAmount,
-+    int PledgedAmount,
-+    int FulfilledAmount,
-+    string Status);
++/// <summary>
++/// إعدادات فحص موقع الباحث عند تأكيد التسليم.
++/// القسم في appsettings: Delivery:LocationVerification
++/// </summary>
++public class LocationVerificationOptions
++{
++    public const string SectionName = "Delivery:LocationVerification";
 +
-+public record CasePublicDto(
-+    Guid Id,
-+    string Title,
-+    string Description,
-+    decimal TargetAmount,
-+    decimal CollectedAmount,
-+    string Status,
-+    string CaseType,
-+    DateTime CreatedAt,
-+    DateTime? LastModifiedAt,
-+    List<string> AttachmentUrls,
-+    List<CasePublicItemDto> Items);
++    // تشغيل/تعطيل فحص المسافة بالكامل. الافتراضي: true
++    public bool Enabled { get; set; } = true;
++
++    // أقصى مسافة مسموحة بالمتر بين موقع الباحث وموقع الحالة. الافتراضي: 500
++    public double MaxDistanceMeters { get; set; } = 500;
++}
+diff --git a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
+index f3cfb0b..7d5b9b6 100644
+--- a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
+@@ -3,7 +3,9 @@ using System.Linq;
+ using System.Threading;
+ using System.Threading.Tasks;
+ using MediatR;
++using Microsoft.Extensions.Options;
+ using Tawasol.Application.Common.Models;
++using Tawasol.Application.Common.Settings;
+ using Tawasol.Application.Interfaces;
+ using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Domain.Entities;
+@@ -24,7 +26,8 @@ public class ConfirmDeliveryCommandHandler(
+     IUserRepository userRepository,
+     INotificationRepository notificationRepository,
+     IFcmService fcmService,
+-    ICaseUpdateService caseUpdateService)
++    ICaseUpdateService caseUpdateService,
++    IOptions<LocationVerificationOptions> locationVerificationOptions)
+     : IRequestHandler<ConfirmDeliveryCommand, Result<bool>>
+ {
+     public async Task<Result<bool>> Handle(ConfirmDeliveryCommand request, CancellationToken ct)
+@@ -55,12 +58,15 @@ public class ConfirmDeliveryCommandHandler(
+             }
+ 
+             // Location Verification (GPS Match)
+-            if (@case.Location != null)
++            var locationVerification = locationVerificationOptions.Value;
++            var isGpsUnavailable = request.Latitude == 0 && request.Longitude == 0;
++
++            if (locationVerification.Enabled && @case.Location != null && !isGpsUnavailable)
+             {
+                 var deliveryLocation = new Location(request.Latitude, request.Longitude);
+                 var distance = @case.Location.CalculateDistanceInMeters(deliveryLocation);
+ 
+-                if (distance > 500)
++                if (distance > locationVerification.MaxDistanceMeters)
+                 {
+                     await unitOfWork.RollbackTransactionAsync(ct);
+                     return Result<bool>.Failure("يجب أن تكون في موقع الحالة لإتمام عملية التسليم.");

@@ -3,12 +3,15 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
+using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
+using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
 using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
 using Tawasol.Application.Features.Admin.Queries.GetVillageStats;
 
 namespace Tawasol.API.Endpoints;
 
 public record ChangeRoleRequest(string Role);
+public record DeliveryLocationVerificationRequest(bool Enabled);
 
 public static class AdminEndpoints
 {
@@ -32,6 +35,23 @@ public static class AdminEndpoints
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("ChangeUserRole");
+
+        // قفل/فتح فحص موقع التسليم من صفحة إعدادات المدير: للحكيم فقط، والتغيير بيتسجل بمين عمله.
+        app.MapGet("/api/admin/settings/delivery-location-verification", [Authorize(Roles = "Hakim")] async (ISender mediator) =>
+        {
+            var result = await mediator.Send(new GetDeliveryLocationVerificationQuery());
+            return Results.Ok(result);
+        })
+        .WithName("GetDeliveryLocationVerification");
+
+        app.MapPut("/api/admin/settings/delivery-location-verification", [Authorize(Roles = "Hakim")] async (
+            [FromBody] DeliveryLocationVerificationRequest body, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new SetDeliveryLocationVerificationCommand(body.Enabled, actorId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("SetDeliveryLocationVerification");
 
         // group.MapGet("/village-stats", async (ISender mediator) =>
         // {

@@ -70,6 +70,7 @@ public static class DependencyInjection
         services.AddScoped<IFcmService, FcmService>();
         services.AddSingleton<IPhoneVerificationService, FirebasePhoneVerificationService>();
         services.AddScoped<ICaseUpdateService, CaseUpdateService>();
+        services.AddScoped<ISettingsService, SettingsService>();
         services.AddScoped<IDonationRepository, DonationRepository>();
 
         services.AddSignalR();

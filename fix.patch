@@ -1,83 +1,248 @@
+diff --git a/Tawasol.API/Endpoints/AdminEndpoints.cs b/Tawasol.API/Endpoints/AdminEndpoints.cs
+index aeaa7b0..c58fd56 100644
+--- a/Tawasol.API/Endpoints/AdminEndpoints.cs
++++ b/Tawasol.API/Endpoints/AdminEndpoints.cs
+@@ -3,12 +3,15 @@ using MediatR;
+ using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Mvc;
+ using Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
++using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
++using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
+ using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
+ using Tawasol.Application.Features.Admin.Queries.GetVillageStats;
+ 
+ namespace Tawasol.API.Endpoints;
+ 
+ public record ChangeRoleRequest(string Role);
++public record DeliveryLocationVerificationRequest(bool Enabled);
+ 
+ public static class AdminEndpoints
+ {
+@@ -33,6 +36,23 @@ public static class AdminEndpoints
+         })
+         .WithName("ChangeUserRole");
+ 
++        // قفل/فتح فحص موقع التسليم من صفحة إعدادات المدير: للحكيم فقط، والتغيير بيتسجل بمين عمله.
++        app.MapGet("/api/admin/settings/delivery-location-verification", [Authorize(Roles = "Hakim")] async (ISender mediator) =>
++        {
++            var result = await mediator.Send(new GetDeliveryLocationVerificationQuery());
++            return Results.Ok(result);
++        })
++        .WithName("GetDeliveryLocationVerification");
++
++        app.MapPut("/api/admin/settings/delivery-location-verification", [Authorize(Roles = "Hakim")] async (
++            [FromBody] DeliveryLocationVerificationRequest body, ClaimsPrincipal user, ISender mediator) =>
++        {
++            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++            var result = await mediator.Send(new SetDeliveryLocationVerificationCommand(body.Enabled, actorId));
++            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
++        })
++        .WithName("SetDeliveryLocationVerification");
++
+         // group.MapGet("/village-stats", async (ISender mediator) =>
+         // {
+         //     var result = await mediator.Send(new GetVillageStatsQuery());
+diff --git a/Tawasol.Application/Common/Settings/AppSettingKeys.cs b/Tawasol.Application/Common/Settings/AppSettingKeys.cs
+new file mode 100644
+index 0000000..afdb560
+--- /dev/null
++++ b/Tawasol.Application/Common/Settings/AppSettingKeys.cs
+@@ -0,0 +1,7 @@
++namespace Tawasol.Application.Common.Settings;
++
++public static class AppSettingKeys
++{
++    // قفل/فتح فحص موقع التسليم من صفحة إعدادات المدير
++    public const string DeliveryLocationVerificationEnabled = "Delivery:LocationVerification:Enabled";
++}
+diff --git a/Tawasol.Application/Features/Admin/Commands/SetDeliveryLocationVerification/SetDeliveryLocationVerificationCommand.cs b/Tawasol.Application/Features/Admin/Commands/SetDeliveryLocationVerification/SetDeliveryLocationVerificationCommand.cs
+new file mode 100644
+index 0000000..bf7f483
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Commands/SetDeliveryLocationVerification/SetDeliveryLocationVerificationCommand.cs
+@@ -0,0 +1,6 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++
++namespace Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
++
++public record SetDeliveryLocationVerificationCommand(bool Enabled, Guid ActorId) : IRequest<Result<bool>>;
+diff --git a/Tawasol.Application/Features/Admin/Commands/SetDeliveryLocationVerification/SetDeliveryLocationVerificationCommandHandler.cs b/Tawasol.Application/Features/Admin/Commands/SetDeliveryLocationVerification/SetDeliveryLocationVerificationCommandHandler.cs
+new file mode 100644
+index 0000000..b4f843b
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Commands/SetDeliveryLocationVerification/SetDeliveryLocationVerificationCommandHandler.cs
+@@ -0,0 +1,29 @@
++using MediatR;
++using Microsoft.Extensions.Logging;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.Interfaces.Services;
++
++namespace Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
++
++public class SetDeliveryLocationVerificationCommandHandler(
++    ISettingsService settingsService,
++    ILogger<SetDeliveryLocationVerificationCommandHandler> logger)
++    : IRequestHandler<SetDeliveryLocationVerificationCommand, Result<bool>>
++{
++    public async Task<Result<bool>> Handle(SetDeliveryLocationVerificationCommand request, CancellationToken ct)
++    {
++        await settingsService.SetAsync(
++            AppSettingKeys.DeliveryLocationVerificationEnabled,
++            request.Enabled,
++            request.ActorId,
++            ct);
++
++        // أثر التغيير: مين قفل/فتح الفحص وامتى (الصف نفسه فيه UpdatedBy و UpdatedAt كمان)
++        logger.LogWarning(
++            "Delivery location verification setting changed. Enabled: {Enabled}, ChangedByUserId: {UserId}, ChangedAtUtc: {ChangedAtUtc}",
++            request.Enabled, request.ActorId, DateTimeOffset.UtcNow);
++
++        return Result<bool>.Success(request.Enabled, "تم تحديث الإعداد");
++    }
++}
+diff --git a/Tawasol.Application/Features/Admin/Queries/GetDeliveryLocationVerification/GetDeliveryLocationVerificationQuery.cs b/Tawasol.Application/Features/Admin/Queries/GetDeliveryLocationVerification/GetDeliveryLocationVerificationQuery.cs
+new file mode 100644
+index 0000000..7c290e0
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Queries/GetDeliveryLocationVerification/GetDeliveryLocationVerificationQuery.cs
+@@ -0,0 +1,6 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++
++namespace Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
++
++public record GetDeliveryLocationVerificationQuery : IRequest<Result<bool>>;
+diff --git a/Tawasol.Application/Features/Admin/Queries/GetDeliveryLocationVerification/GetDeliveryLocationVerificationQueryHandler.cs b/Tawasol.Application/Features/Admin/Queries/GetDeliveryLocationVerification/GetDeliveryLocationVerificationQueryHandler.cs
+new file mode 100644
+index 0000000..ee40ea4
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Queries/GetDeliveryLocationVerification/GetDeliveryLocationVerificationQueryHandler.cs
+@@ -0,0 +1,24 @@
++using MediatR;
++using Microsoft.Extensions.Options;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.Interfaces.Services;
++
++namespace Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
++
++public class GetDeliveryLocationVerificationQueryHandler(
++    ISettingsService settingsService,
++    IOptions<LocationVerificationOptions> locationVerificationOptions)
++    : IRequestHandler<GetDeliveryLocationVerificationQuery, Result<bool>>
++{
++    public async Task<Result<bool>> Handle(GetDeliveryLocationVerificationQuery request, CancellationToken ct)
++    {
++        // لو الصف مش موجود في الداتابيز، نرجع القيمة الافتراضية من appsettings
++        var enabled = await settingsService.GetBoolAsync(
++            AppSettingKeys.DeliveryLocationVerificationEnabled,
++            locationVerificationOptions.Value.Enabled,
++            ct);
++
++        return Result<bool>.Success(enabled, "تم جلب الإعداد");
++    }
++}
 diff --git a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
-index 7d5b9b6..843cc40 100644
+index 843cc40..d14cd58 100644
 --- a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
 +++ b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
-@@ -3,6 +3,7 @@ using System.Linq;
- using System.Threading;
- using System.Threading.Tasks;
- using MediatR;
-+using Microsoft.Extensions.Logging;
- using Microsoft.Extensions.Options;
- using Tawasol.Application.Common.Models;
- using Tawasol.Application.Common.Settings;
-@@ -27,7 +28,8 @@ public class ConfirmDeliveryCommandHandler(
-     INotificationRepository notificationRepository,
+@@ -29,6 +29,7 @@ public class ConfirmDeliveryCommandHandler(
      IFcmService fcmService,
      ICaseUpdateService caseUpdateService,
--    IOptions<LocationVerificationOptions> locationVerificationOptions)
-+    IOptions<LocationVerificationOptions> locationVerificationOptions,
-+    ILogger<ConfirmDeliveryCommandHandler> logger)
+     IOptions<LocationVerificationOptions> locationVerificationOptions,
++    ISettingsService settingsService,
+     ILogger<ConfirmDeliveryCommandHandler> logger)
      : IRequestHandler<ConfirmDeliveryCommand, Result<bool>>
  {
-     public async Task<Result<bool>> Handle(ConfirmDeliveryCommand request, CancellationToken ct)
-@@ -60,6 +62,15 @@ public class ConfirmDeliveryCommandHandler(
+@@ -62,7 +63,12 @@ public class ConfirmDeliveryCommandHandler(
              // Location Verification (GPS Match)
              var locationVerification = locationVerificationOptions.Value;
              var isGpsUnavailable = request.Latitude == 0 && request.Longitude == 0;
-+            var locationVerificationSkipped = locationVerification.Enabled && @case.Location != null && isGpsUnavailable;
-+
-+            if (locationVerificationSkipped)
-+            {
-+                // يتسجل في كل مرة: تخطي التحقق بسبب إحداثيات صفر لازم يبقى ظاهر للمراجعة
-+                logger.LogWarning(
-+                    "Delivery location verification skipped (GPS unavailable). CaseItemId: {CaseItemId}, UserId: {UserId}, Latitude: {Latitude}, Longitude: {Longitude}, SkippedAtUtc: {SkippedAtUtc}",
-+                    request.CaseItemId, request.ConfirmedByUserId, request.Latitude, request.Longitude, DateTimeOffset.UtcNow);
-+            }
+-            var locationVerificationSkipped = locationVerification.Enabled && @case.Location != null && isGpsUnavailable;
++            // الفحص بقى متحكم فيه من إعدادات المدير في الداتابيز، وقيمة appsettings افتراضية لو الصف مش موجود
++            var isLocationVerificationEnabled = await settingsService.GetBoolAsync(
++                AppSettingKeys.DeliveryLocationVerificationEnabled,
++                locationVerification.Enabled,
++                ct);
++            var locationVerificationSkipped = isLocationVerificationEnabled && @case.Location != null && isGpsUnavailable;
  
-             if (locationVerification.Enabled && @case.Location != null && !isGpsUnavailable)
+             if (locationVerificationSkipped)
              {
-@@ -91,7 +102,7 @@ public class ConfirmDeliveryCommandHandler(
-             caseItemRepository.Update(item);
+@@ -72,7 +78,7 @@ public class ConfirmDeliveryCommandHandler(
+                     request.CaseItemId, request.ConfirmedByUserId, request.Latitude, request.Longitude, DateTimeOffset.UtcNow);
+             }
  
-             // تحديث حركة التبرع (لو شغالين بنظام الكميات جوه الـ Donation برضه)
--            donation.MarkAsDelivered(proofUrl); 
-+            donation.MarkAsDelivered(proofUrl, locationVerificationSkipped); 
-             inKindDonationRepository.Update(donation);
- 
-             // تحديث سجل الباحث الميداني والعدادات الخاصة به
-diff --git a/Tawasol.Domain/Entities/InKindDonation.cs b/Tawasol.Domain/Entities/InKindDonation.cs
-index 1da0611..bab5200 100644
---- a/Tawasol.Domain/Entities/InKindDonation.cs
-+++ b/Tawasol.Domain/Entities/InKindDonation.cs
-@@ -13,6 +13,7 @@ public class InKindDonation
-     public DonationStatus Status { get; set; }
-     public string? EvidencePhotoUrl { get; private set; }
-     public string? DeliveryPhotoUrl { get; private set; }
-+    public bool LocationVerificationSkipped { get; private set; }
-     public DateTime CreatedAt { get; private set; }
- 
-     private InKindDonation() { }
-@@ -35,12 +36,13 @@ public class InKindDonation
-         Status = DonationStatus.Verified;
-     }
- 
--    public void MarkAsDelivered(string deliveryPhotoUrl)
-+    public void MarkAsDelivered(string deliveryPhotoUrl, bool locationVerificationSkipped = false)
-     {
-         if (Status != DonationStatus.Verified && Status != DonationStatus.Pending) throw new DomainException("Donation must be verified or pending to be marked as delivered.");
-         if (string.IsNullOrWhiteSpace(deliveryPhotoUrl)) throw new DomainException("A delivery photo is required to mark as delivered.");
-         
-         DeliveryPhotoUrl = deliveryPhotoUrl;
-+        LocationVerificationSkipped = locationVerificationSkipped;
-         Status = DonationStatus.Delivered;
-     }
- 
-diff --git a/Tawasol.Infrastructure/Migrations/20261207173000_AddInKindDonationLocationVerification.Designer.cs b/Tawasol.Infrastructure/Migrations/20261207173000_AddInKindDonationLocationVerification.Designer.cs
+-            if (locationVerification.Enabled && @case.Location != null && !isGpsUnavailable)
++            if (isLocationVerificationEnabled && @case.Location != null && !isGpsUnavailable)
+             {
+                 var deliveryLocation = new Location(request.Latitude, request.Longitude);
+                 var distance = @case.Location.CalculateDistanceInMeters(deliveryLocation);
+diff --git a/Tawasol.Application/Interfaces/Services/ISettingsService.cs b/Tawasol.Application/Interfaces/Services/ISettingsService.cs
 new file mode 100644
-index 0000000..102c188
+index 0000000..d78b1f6
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Migrations/20261207173000_AddInKindDonationLocationVerification.Designer.cs
-@@ -0,0 +1,820 @@
++++ b/Tawasol.Application/Interfaces/Services/ISettingsService.cs
+@@ -0,0 +1,7 @@
++namespace Tawasol.Application.Interfaces.Services;
++
++public interface ISettingsService
++{
++    Task<bool> GetBoolAsync(string key, bool fallback, CancellationToken ct = default);
++    Task SetAsync(string key, bool value, Guid? updatedBy, CancellationToken ct = default);
++}
+diff --git a/Tawasol.Domain/Entities/AppSetting.cs b/Tawasol.Domain/Entities/AppSetting.cs
+new file mode 100644
+index 0000000..5cbeb9f
+--- /dev/null
++++ b/Tawasol.Domain/Entities/AppSetting.cs
+@@ -0,0 +1,27 @@
++namespace Tawasol.Domain.Entities;
++
++// إعداد محفوظ في الداتابيز، يتغيّر من لوحة الإدارة من غير ديبلوي
++public class AppSetting
++{
++    public string Key { get; private set; } = string.Empty;
++    public string Value { get; private set; } = string.Empty;
++    public DateTime UpdatedAt { get; private set; }
++    public Guid? UpdatedBy { get; private set; }
++
++    private AppSetting() { }
++
++    public AppSetting(string key, string value, Guid? updatedBy = null)
++    {
++        Key = key;
++        Value = value;
++        UpdatedBy = updatedBy;
++        UpdatedAt = DateTime.UtcNow;
++    }
++
++    public void Update(string value, Guid? updatedBy)
++    {
++        Value = value;
++        UpdatedBy = updatedBy;
++        UpdatedAt = DateTime.UtcNow;
++    }
++}
+diff --git a/Tawasol.Infrastructure/DependencyInjection.cs b/Tawasol.Infrastructure/DependencyInjection.cs
+index 47ba80e..a258332 100644
+--- a/Tawasol.Infrastructure/DependencyInjection.cs
++++ b/Tawasol.Infrastructure/DependencyInjection.cs
+@@ -70,6 +70,7 @@ public static class DependencyInjection
+         services.AddScoped<IFcmService, FcmService>();
+         services.AddSingleton<IPhoneVerificationService, FirebasePhoneVerificationService>();
+         services.AddScoped<ICaseUpdateService, CaseUpdateService>();
++        services.AddScoped<ISettingsService, SettingsService>();
+         services.AddScoped<IDonationRepository, DonationRepository>();
+ 
+         services.AddSignalR();
+diff --git a/Tawasol.Infrastructure/Migrations/20261207180000_AddAppSettings.Designer.cs b/Tawasol.Infrastructure/Migrations/20261207180000_AddAppSettings.Designer.cs
+new file mode 100644
+index 0000000..711b7ac
+--- /dev/null
++++ b/Tawasol.Infrastructure/Migrations/20261207180000_AddAppSettings.Designer.cs
+@@ -0,0 +1,842 @@
 +﻿// <auto-generated />
 +using System;
 +using Microsoft.EntityFrameworkCore;
@@ -92,8 +257,8 @@ index 0000000..102c188
 +namespace Tawasol.Infrastructure.Migrations
 +{
 +    [DbContext(typeof(AppDbContext))]
-+    [Migration("20261207173000_AddInKindDonationLocationVerification")]
-+    partial class AddInKindDonationLocationVerification
++    [Migration("20261207180000_AddAppSettings")]
++    partial class AddAppSettings
 +    {
 +        /// <inheritdoc />
 +        protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -234,6 +399,28 @@ index 0000000..102c188
 +                    b.HasKey("UserId", "LoginProvider", "Name");
 +
 +                    b.ToTable("AspNetUserTokens", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.AppSetting", b =>
++                {
++                    b.Property<string>("Key")
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<DateTime>("UpdatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("UpdatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Value")
++                        .IsRequired()
++                        .HasMaxLength(2000)
++                        .HasColumnType("nvarchar(2000)");
++
++                    b.HasKey("Key");
++
++                    b.ToTable("AppSettings");
 +                });
 +
 +            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
@@ -898,12 +1085,13 @@ index 0000000..102c188
 +        }
 +    }
 +}
-diff --git a/Tawasol.Infrastructure/Migrations/20261207173000_AddInKindDonationLocationVerification.cs b/Tawasol.Infrastructure/Migrations/20261207173000_AddInKindDonationLocationVerification.cs
+diff --git a/Tawasol.Infrastructure/Migrations/20261207180000_AddAppSettings.cs b/Tawasol.Infrastructure/Migrations/20261207180000_AddAppSettings.cs
 new file mode 100644
-index 0000000..49f6c35
+index 0000000..95b2827
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Migrations/20261207173000_AddInKindDonationLocationVerification.cs
-@@ -0,0 +1,29 @@
++++ b/Tawasol.Infrastructure/Migrations/20261207180000_AddAppSettings.cs
+@@ -0,0 +1,42 @@
++using System;
 +using Microsoft.EntityFrameworkCore.Migrations;
 +
 +#nullable disable
@@ -911,39 +1099,154 @@ index 0000000..49f6c35
 +namespace Tawasol.Infrastructure.Migrations
 +{
 +    /// <inheritdoc />
-+    public partial class AddInKindDonationLocationVerification : Migration
++    public partial class AddAppSettings : Migration
 +    {
 +        /// <inheritdoc />
 +        protected override void Up(MigrationBuilder migrationBuilder)
 +        {
-+            migrationBuilder.AddColumn<bool>(
-+                name: "LocationVerificationSkipped",
-+                table: "InKindDonations",
-+                type: "bit",
-+                nullable: false,
-+                defaultValue: false);
++            migrationBuilder.CreateTable(
++                name: "AppSettings",
++                columns: table => new
++                {
++                    Key = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
++                    Value = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: false),
++                    UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
++                    UpdatedBy = table.Column<Guid>(type: "uniqueidentifier", nullable: true)
++                },
++                constraints: table =>
++                {
++                    table.PrimaryKey("PK_AppSettings", x => x.Key);
++                });
++
++            // الصف المبدئي: الفحص مفعّل، فمفيش أي تغيير في السلوك بعد الترحيل
++            migrationBuilder.InsertData(
++                table: "AppSettings",
++                columns: new[] { "Key", "Value", "UpdatedAt", "UpdatedBy" },
++                values: new object[] { "Delivery:LocationVerification:Enabled", "true", new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc), null });
 +        }
 +
 +        /// <inheritdoc />
 +        protected override void Down(MigrationBuilder migrationBuilder)
 +        {
-+            migrationBuilder.DropColumn(
-+                name: "LocationVerificationSkipped",
-+                table: "InKindDonations");
++            migrationBuilder.DropTable(
++                name: "AppSettings");
 +        }
 +    }
 +}
 diff --git a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-index ecaca0c..3615bba 100644
+index 3615bba..ef855ad 100644
 --- a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
 +++ b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-@@ -369,6 +369,9 @@ namespace Tawasol.Infrastructure.Migrations
-                     b.Property<int>("ItemCondition")
-                         .HasColumnType("int");
+@@ -153,6 +153,28 @@ namespace Tawasol.Infrastructure.Migrations
+                     b.ToTable("AspNetUserTokens", (string)null);
+                 });
  
-+                    b.Property<bool>("LocationVerificationSkipped")
-+                        .HasColumnType("bit");
++            modelBuilder.Entity("Tawasol.Domain.Entities.AppSetting", b =>
++                {
++                    b.Property<string>("Key")
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
 +
-                     b.Property<int>("Quantity")
-                         .HasColumnType("int");
++                    b.Property<DateTime>("UpdatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("UpdatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Value")
++                        .IsRequired()
++                        .HasMaxLength(2000)
++                        .HasColumnType("nvarchar(2000)");
++
++                    b.HasKey("Key");
++
++                    b.ToTable("AppSettings");
++                });
++
+             modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
+                 {
+                     b.Property<Guid>("Id")
+diff --git a/Tawasol.Infrastructure/Persistence/AppDbContext.cs b/Tawasol.Infrastructure/Persistence/AppDbContext.cs
+index f5d452d..de8552e 100644
+--- a/Tawasol.Infrastructure/Persistence/AppDbContext.cs
++++ b/Tawasol.Infrastructure/Persistence/AppDbContext.cs
+@@ -18,6 +18,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
+     public DbSet<CaseItem> CaseItems => Set<CaseItem>();
+     public DbSet<InKindDonation> InKindDonations => Set<InKindDonation>();
+     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
++    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
  
+     protected override void OnModelCreating(ModelBuilder modelBuilder)
+     {
+diff --git a/Tawasol.Infrastructure/Persistence/Configurations/AppSettingConfiguration.cs b/Tawasol.Infrastructure/Persistence/Configurations/AppSettingConfiguration.cs
+new file mode 100644
+index 0000000..1b7aabb
+--- /dev/null
++++ b/Tawasol.Infrastructure/Persistence/Configurations/AppSettingConfiguration.cs
+@@ -0,0 +1,16 @@
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++using Tawasol.Domain.Entities;
++
++namespace Tawasol.Infrastructure.Persistence.Configurations;
++
++public class AppSettingConfiguration : IEntityTypeConfiguration<AppSetting>
++{
++    public void Configure(EntityTypeBuilder<AppSetting> builder)
++    {
++        builder.ToTable("AppSettings");
++        builder.HasKey(x => x.Key);
++        builder.Property(x => x.Key).HasMaxLength(200);
++        builder.Property(x => x.Value).IsRequired().HasMaxLength(2000);
++    }
++}
+diff --git a/Tawasol.Infrastructure/Services/SettingsService.cs b/Tawasol.Infrastructure/Services/SettingsService.cs
+new file mode 100644
+index 0000000..bb81d40
+--- /dev/null
++++ b/Tawasol.Infrastructure/Services/SettingsService.cs
+@@ -0,0 +1,44 @@
++using Microsoft.EntityFrameworkCore;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Tawasol.Infrastructure.Persistence;
++
++namespace Tawasol.Infrastructure.Services;
++
++public class SettingsService : ISettingsService
++{
++    private readonly AppDbContext _context;
++
++    public SettingsService(AppDbContext context)
++    {
++        _context = context;
++    }
++
++    public async Task<bool> GetBoolAsync(string key, bool fallback, CancellationToken ct = default)
++    {
++        var setting = await _context.AppSettings
++            .AsNoTracking()
++            .FirstOrDefaultAsync(s => s.Key == key, ct);
++
++        if (setting == null) return fallback;
++
++        return bool.TryParse(setting.Value, out var parsed) ? parsed : fallback;
++    }
++
++    public async Task SetAsync(string key, bool value, Guid? updatedBy, CancellationToken ct = default)
++    {
++        var text = value ? "true" : "false";
++        var setting = await _context.AppSettings.FirstOrDefaultAsync(s => s.Key == key, ct);
++
++        if (setting == null)
++        {
++            await _context.AppSettings.AddAsync(new AppSetting(key, text, updatedBy), ct);
++        }
++        else
++        {
++            setting.Update(text, updatedBy);
++        }
++
++        await _context.SaveChangesAsync(ct);
++    }
++}

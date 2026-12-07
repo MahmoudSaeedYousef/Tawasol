@@ -29,6 +29,7 @@ public class ConfirmDeliveryCommandHandler(
     IFcmService fcmService,
     ICaseUpdateService caseUpdateService,
     IOptions<LocationVerificationOptions> locationVerificationOptions,
+    ISettingsService settingsService,
     ILogger<ConfirmDeliveryCommandHandler> logger)
     : IRequestHandler<ConfirmDeliveryCommand, Result<bool>>
 {
@@ -62,7 +63,12 @@ public class ConfirmDeliveryCommandHandler(
             // Location Verification (GPS Match)
             var locationVerification = locationVerificationOptions.Value;
             var isGpsUnavailable = request.Latitude == 0 && request.Longitude == 0;
-            var locationVerificationSkipped = locationVerification.Enabled && @case.Location != null && isGpsUnavailable;
+            // الفحص بقى متحكم فيه من إعدادات المدير في الداتابيز، وقيمة appsettings افتراضية لو الصف مش موجود
+            var isLocationVerificationEnabled = await settingsService.GetBoolAsync(
+                AppSettingKeys.DeliveryLocationVerificationEnabled,
+                locationVerification.Enabled,
+                ct);
+            var locationVerificationSkipped = isLocationVerificationEnabled && @case.Location != null && isGpsUnavailable;
 
             if (locationVerificationSkipped)
             {
@@ -72,7 +78,7 @@ public class ConfirmDeliveryCommandHandler(
                     request.CaseItemId, request.ConfirmedByUserId, request.Latitude, request.Longitude, DateTimeOffset.UtcNow);
             }
 
-            if (locationVerification.Enabled && @case.Location != null && !isGpsUnavailable)
+            if (isLocationVerificationEnabled && @case.Location != null && !isGpsUnavailable)
             {
                 var deliveryLocation = new Location(request.Latitude, request.Longitude);
                 var distance = @case.Location.CalculateDistanceInMeters(deliveryLocation);

@@ -123,7 +123,7 @@ public static class DonationEndpoints
         })
         .WithName("GetMyDonationHistory");
         
-        group.MapGet("/my-pledges", async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        group.MapGet("/my-pledges", [Authorize] async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
         {
             var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             

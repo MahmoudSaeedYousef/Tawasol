@@ -33,6 +33,7 @@ public static class CaseEndpoints
                 [FromQuery] string? categoryFilter,
                 [FromQuery] bool? isUrgent,
                 ISender mediator,
+                ClaimsPrincipal user,
                 [FromQuery] int pageNumber = 1,
                 [FromQuery] int pageSize = 10) =>
             {
@@ -50,6 +51,17 @@ public static class CaseEndpoints
                 }
                 var query = new GetCasesQuery(caseStatuses,searchTerm, categoryFilter, isUrgent, new PaginationParams(pageNumber, pageSize));
                 var result = await mediator.Send(query);
+
+                // الزائر غير المسجل: بيانات عامة فقط، ونفس شكل الرد بالظبط
+                if (user.Identity?.IsAuthenticated != true)
+                {
+                    return Results.Ok(PagedResult<CasePublicDto>.Success(
+                        result.Data?.Select(ToPublic) ?? Enumerable.Empty<CasePublicDto>(),
+                        result.TotalCount,
+                        result.PageNumber,
+                        result.PageSize));
+                }
+
                 return Results.Ok(result);
             })
             .WithName("GetCases");
@@ -81,9 +93,17 @@ public static class CaseEndpoints
             .DisableAntiforgery()
             .WithName("CreateCase");
 
-        group.MapGet("/{id:guid}", async (Guid id, ISender mediator) =>
+        group.MapGet("/{id:guid}", async (Guid id, ISender mediator, ClaimsPrincipal user) =>
             {
                 var result = await mediator.Send(new GetCaseByIdQuery(id));
+                var data = result.Data;
+
+                // الزائر غير المسجل: بيانات عامة فقط
+                if (user.Identity?.IsAuthenticated != true && data is not null)
+                {
+                    return Results.Ok(Result<CasePublicDto>.Success(ToPublic(data)));
+                }
+
                 return Results.Ok(result);
             })
             .WithName("GetCaseById");
@@ -188,4 +208,20 @@ public static class CaseEndpoints
                 })
             .WithName("RequestFieldResearchCase");
     }
+
+    // تحويل القضية للشكل العام: الحقول المسموح بها للزائر بس
+    private static CasePublicDto ToPublic(CaseResponseDto c) => new(
+        c.Id,
+        c.Title,
+        c.Description,
+        c.TargetAmount,
+        c.CollectedAmount,
+        c.Status,
+        c.CaseType,
+        c.CreatedAt,
+        c.LastModifiedAt,
+        c.AttachmentUrls.ToList(),
+        c.Items.Select(i => new CasePublicItemDto(
+            i.Name, i.Description, i.Type,
+            i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status)).ToList());
 }

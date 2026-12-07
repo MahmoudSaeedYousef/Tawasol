@@ -1,13 +1,13 @@
 diff --git a/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
-index e4e0952..fdc8c9e 100644
+index fdc8c9e..6dc686d 100644
 --- a/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
 +++ b/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
-@@ -24,7 +24,7 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
-         return await context.Cases
-             .Include(c => c.Items)        // 🚀 الحل هنا: إجبار EF Core على تحميل البنود
-             .Include(c => c.Attachments)
--            .Include(c => c.VerificationReports)
-+            .Include(c => c.VerificationReports).ThenInclude(r => r.Attachments)
-             .Include(c => c.Donations)
-             .FirstOrDefaultAsync(c => c.Id == id, ct);
+@@ -11,6 +11,8 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
+     public async Task<IEnumerable<Case>> GetCasesByStatusAsync(CaseStatus status, CancellationToken ct = default)
+     {
+         return await Context.Cases
++            .Include(c => c.Items)
++            .Include(c => c.Attachments)
+             .Where(c => c.Status == status)
+             .ToListAsync(ct);
      }

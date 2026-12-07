@@ -11,6 +11,8 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
     public async Task<IEnumerable<Case>> GetCasesByStatusAsync(CaseStatus status, CancellationToken ct = default)
     {
         return await Context.Cases
+            .Include(c => c.Items)
+            .Include(c => c.Attachments)
             .Where(c => c.Status == status)
             .ToListAsync(ct);
     }

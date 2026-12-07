@@ -1,0 +1,37 @@
+name: CI (build)
+
+# نفس نمط Orderly: أي push على فرع شغل أو أي PR بيبني الحل.
+# master و main مستثنيين (master فرع قديم، والديبلوي بيحصل من scratch/local-wip
+# والـ deploy workflow فيه خطوة بناء كبوابة).
+on:
+  push:
+    branches-ignore:
+      - master
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Tawasol.API
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1) Checkout code
+        uses: actions/checkout@v4
+
+      - name: 2) Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # بنبني مشروع الـAPI مباشرة — بيجرّ معاه Application وInfrastructure وDomain
+      # (نفس اللي Dockerfile بيعمله)، فمش معتمدين على دعم .slnx.
+      - name: 3) Restore packages
+        run: dotnet restore Tawasol.API/Tawasol.API.csproj
+
+      - name: 4) Build solution
+        run: dotnet build Tawasol.API/Tawasol.API.csproj --no-restore --configuration Release
+
+      # مفيش مشروع تستات في Tawasol لحد دلوقتي.
+      # أول ما نضيف Tawasol.Tests نضيف هنا خطوة dotnet test زي Orderly.

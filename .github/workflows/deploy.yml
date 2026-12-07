@@ -1,0 +1,121 @@
+name: Deploy Wasel API
+
+# بيبني وينزّل السيرفر تلقائي على أي push للفرع ده، وكمان يدوي (Run workflow)
+on:
+  push:
+    branches:
+      - scratch/local-wip
+  workflow_dispatch:
+
+env:
+  IMAGE_NAME: wasel-api
+  CONTAINER_NAME: wasel-api
+
+jobs:
+  build:
+    name: Build (بوابة قبل الديبلوي)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1) Checkout code
+        uses: actions/checkout@v4
+
+      - name: 2) Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # بنبني مشروع الـAPI مباشرة — بيجرّ معاه Application وInfrastructure وDomain
+      # (نفس اللي Dockerfile بيعمله)، فمش معتمدين على دعم .slnx.
+      - name: 3) Restore packages
+        run: dotnet restore Tawasol.API/Tawasol.API.csproj
+
+      - name: 4) Build solution
+        run: dotnet build Tawasol.API/Tawasol.API.csproj --no-restore --configuration Release
+
+  deploy:
+    name: Build image and deploy to server
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1) Checkout code
+        uses: actions/checkout@v4
+
+      - name: 2) Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 3) Build Docker image
+        run: |
+          docker build -t ${{ env.IMAGE_NAME }}:latest -t ${{ env.IMAGE_NAME }}:${{ github.sha }} -f Dockerfile .
+
+      - name: 4) Save Docker image
+        run: |
+          docker save ${{ env.IMAGE_NAME }}:latest | gzip > wasel-api.tar.gz
+
+      - name: 5) Copy image and compose file to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          source: "wasel-api.tar.gz,compose.yaml"
+          target: "/root/wasel"
+
+      - name: 6) Deploy on server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          script: |
+            cd /root/wasel || exit 1
+
+            # احفظ الصورة الحالية قبل الاستبدال (رجوع سريع لو الجديدة بايظة)
+            if docker image inspect wasel-api:latest >/dev/null 2>&1; then
+              docker tag wasel-api:latest wasel-api:previous
+            fi
+
+            docker load < wasel-api.tar.gz || exit 1
+            rm -f wasel-api.tar.gz
+
+            # نفس شبكة قاعدة البيانات اللي فيها orderly-sqlserver
+            DB_NETWORK=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' orderly-sqlserver)
+            if [ -z "$DB_NETWORK" ]; then
+              echo "مش لاقي شبكة orderly-sqlserver"
+              exit 1
+            fi
+            export DB_NETWORK
+            echo "Network: $DB_NETWORK"
+
+            # أول مرة: الحاوية الحالية اتعملت بـdocker run ومش متابعة لـcompose،
+            # وcompose مش هيقدر يستخدم نفس الاسم. بنشيلها مرة واحدة بس (نفس الخدمة).
+            if docker inspect wasel-api >/dev/null 2>&1; then
+              LABEL=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' wasel-api 2>/dev/null)
+              if [ -z "$LABEL" ] || [ "$LABEL" = "<no value>" ]; then
+                echo "wasel-api مش متابعة لـcompose — بنشيلها قبل أول تشغيل"
+                docker rm -f wasel-api
+              fi
+            fi
+
+            docker compose up -d --no-deps wasel-api || exit 1
+
+            # فحص الصحة من على السيرفر نفسه (/health بيختبر قاعدة البيانات كمان)
+            ok=0
+            for i in $(seq 1 30); do
+              if curl -fsS -o /dev/null "http://127.0.0.1:8086/health"; then
+                ok=1
+                break
+              fi
+              sleep 3
+            done
+
+            if [ "$ok" != "1" ]; then
+              echo "الحاوية مش صحية — آخر 80 سطر لوج:"
+              docker logs --tail 80 wasel-api
+              exit 1
+            fi
+
+            echo "wasel-api شغالة و /health بيرد"
+            docker image prune -f
+            docker compose ps

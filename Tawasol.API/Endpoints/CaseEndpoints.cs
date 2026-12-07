@@ -12,6 +12,7 @@ using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Features.Cases.Commands.RejectCase;
 using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
 using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
+using Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
 using Tawasol.Application.Features.Cases.Queries.GetCaseById;
 using Tawasol.Application.Features.Cases.Queries.GetCases;
 using Tawasol.Application.Features.Cases.Queries.GetResearcherTasks;
@@ -199,6 +200,15 @@ public static class CaseEndpoints
                 })
             .WithName("ChangeCaseStatus");
         
+        group.MapPatch("/{id:guid}", [Authorize(Roles = "Hakim")]
+                async (Guid id, [FromBody] UpdateCaseRequestDto body, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(new UpdateCaseDetailsCommand(id, body.Title, body.Description, actorId));
+                    return Results.Ok(result);
+                })
+            .WithName("UpdateCaseDetails");
+
         group.MapPatch("/{id:guid}/requestFieldResearch", [Authorize(Roles = "Hakim")]
                 async (Guid id, ClaimsPrincipal user, ISender mediator) =>
                 {

@@ -1,69 +1,90 @@
-diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
-index 80e459c..0536a7d 100644
---- a/Tawasol.API/Endpoints/DonationEndpoints.cs
-+++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
-@@ -8,6 +8,7 @@ using Tawasol.Application.Features.Donations.Commands.ConfirmDelivery;
- using Tawasol.Application.Features.Donations.Commands.Donate;
- using Tawasol.Application.Features.Donations.Commands.DonateToFund;
- using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
-+using Tawasol.Application.Features.Donations.Commands.RejectDonation;
- using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
- using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
- using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
-@@ -115,6 +116,13 @@ public static class DonationEndpoints
-         })
-         .WithName("VerifyDonation");
- 
-+        group.MapPatch("/{id:guid}/reject", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator) =>
-+        {
-+            var result = await mediator.Send(new RejectDonationCommand(id));
-+            return Results.Ok(result);
-+        })
-+        .WithName("RejectDonation");
+diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
+index 87c5892..33a20f8 100644
+--- a/Tawasol.API/Endpoints/CaseEndpoints.cs
++++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
+@@ -12,6 +12,7 @@ using Tawasol.Application.Features.Cases.Commands.CreateCase;
+ using Tawasol.Application.Features.Cases.Commands.RejectCase;
+ using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
+ using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
++using Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
+ using Tawasol.Application.Features.Cases.Queries.GetCaseById;
+ using Tawasol.Application.Features.Cases.Queries.GetCases;
+ using Tawasol.Application.Features.Cases.Queries.GetResearcherTasks;
+@@ -199,6 +200,15 @@ public static class CaseEndpoints
+                 })
+             .WithName("ChangeCaseStatus");
+         
++        group.MapPatch("/{id:guid}", [Authorize(Roles = "Hakim")]
++                async (Guid id, [FromBody] UpdateCaseRequestDto body, ClaimsPrincipal user, ISender mediator) =>
++                {
++                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++                    var result = await mediator.Send(new UpdateCaseDetailsCommand(id, body.Title, body.Description, actorId));
++                    return Results.Ok(result);
++                })
++            .WithName("UpdateCaseDetails");
 +
-         group.MapGet("/my-history", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
-         {
-             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-diff --git a/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommand.cs b/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommand.cs
+         group.MapPatch("/{id:guid}/requestFieldResearch", [Authorize(Roles = "Hakim")]
+                 async (Guid id, ClaimsPrincipal user, ISender mediator) =>
+                 {
+diff --git a/Tawasol.Application/DTOs/Cases/UpdateCaseRequestDto.cs b/Tawasol.Application/DTOs/Cases/UpdateCaseRequestDto.cs
 new file mode 100644
-index 0000000..f654533
+index 0000000..68a1a59
 --- /dev/null
-+++ b/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommand.cs
-@@ -0,0 +1,6 @@
++++ b/Tawasol.Application/DTOs/Cases/UpdateCaseRequestDto.cs
+@@ -0,0 +1,3 @@
++namespace Tawasol.Application.DTOs.Cases;
++
++public record UpdateCaseRequestDto(string Title, string? Description = null);
+diff --git a/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommand.cs b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommand.cs
+new file mode 100644
+index 0000000..4f9aba0
+--- /dev/null
++++ b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommand.cs
+@@ -0,0 +1,10 @@
 +using MediatR;
 +using Tawasol.Application.Common.Models;
 +
-+namespace Tawasol.Application.Features.Donations.Commands.RejectDonation;
++namespace Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
 +
-+public record RejectDonationCommand(Guid DonationId) : IRequest<Result<bool>>;
-diff --git a/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs
++public record UpdateCaseDetailsCommand(
++    Guid CaseId,
++    string Title,
++    string? Description,
++    Guid ActorId) : IRequest<Result<bool>>;
+diff --git a/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
 new file mode 100644
-index 0000000..98e7e11
+index 0000000..d216aab
 --- /dev/null
-+++ b/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs
-@@ -0,0 +1,33 @@
++++ b/Tawasol.Application/Features/Cases/Commands/UpdateCaseDetails/UpdateCaseDetailsCommandHandler.cs
+@@ -0,0 +1,39 @@
 +using MediatR;
 +using Tawasol.Application.Common.Models;
 +using Tawasol.Domain.Exceptions;
 +using Tawasol.Domain.Interfaces;
 +using Tawasol.Domain.Interfaces.Repositories;
 +
-+namespace Tawasol.Application.Features.Donations.Commands.RejectDonation;
++namespace Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
 +
-+public class RejectDonationCommandHandler(
-+    IDonationRepository donationRepository,
++public class UpdateCaseDetailsCommandHandler(
++    ICaseRepository caseRepository,
 +    IUnitOfWork unitOfWork)
-+    : IRequestHandler<RejectDonationCommand, Result<bool>>
++    : IRequestHandler<UpdateCaseDetailsCommand, Result<bool>>
 +{
-+    public async Task<Result<bool>> Handle(RejectDonationCommand request, CancellationToken ct)
++    public async Task<Result<bool>> Handle(UpdateCaseDetailsCommand request, CancellationToken ct)
 +    {
-+        var donation = await donationRepository.GetByIdAsync(request.DonationId, ct);
-+        if (donation == null) return Result<bool>.Failure("Donation not found.");
++        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
++        if (@case == null) return Result<bool>.Failure("Case not found.");
++
++        // الملكية: الحكيم يعدّل الحالات اللي أنشأها هو بس
++        if (@case.CreatedBy != request.ActorId)
++            return Result<bool>.Failure("Only the Hakim who created this case can edit it.");
 +
 +        try
 +        {
-+            // الرفض مسموح للتبرع المعلّق بس، ومش بيلمس مبلغ الحالة المجمّع
-+            donation.Reject();
++            @case.UpdateTitle(request.Title);
++
++            if (request.Description != null)
++                @case.UpdateDescription(request.Description);
 +        }
 +        catch (DomainException ex)
 +        {
@@ -72,46 +93,36 @@ index 0000000..98e7e11
 +
 +        await unitOfWork.SaveChangesAsync(ct);
 +
-+        return Result<bool>.Success(true, "Donation rejected.");
++        return Result<bool>.Success(true, "Case updated successfully.");
 +    }
 +}
-diff --git a/Tawasol.Application/Mappings/CaseMappingProfile.cs b/Tawasol.Application/Mappings/CaseMappingProfile.cs
-index 7906ffa..e766a73 100644
---- a/Tawasol.Application/Mappings/CaseMappingProfile.cs
-+++ b/Tawasol.Application/Mappings/CaseMappingProfile.cs
-@@ -30,7 +30,7 @@ public class CaseMappingProfile : Profile
-             .ForMember(dest => dest.ClosedBy, opt => opt.MapFrom(src => src.ClosedBy))
-             .ForMember(dest => dest.ClosedAt, opt => opt.MapFrom(src => src.ClosedAt))
-             .ForMember(dest => dest.Items, opt => opt.MapFrom(src => src.Items))
--            .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations))
-+            .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations.OrderByDescending(d => d.CreatedAt)))
-             .ForMember(dest => dest.VerificationReports, opt => opt.MapFrom(src => src.VerificationReports.OrderByDescending(r => r.CreatedAt)));
-         
-         CreateMap<VerificationReport, ResearcherReportDto>()
-diff --git a/Tawasol.Domain/Entities/Donation.cs b/Tawasol.Domain/Entities/Donation.cs
-index 089a05b..e793bb9 100644
---- a/Tawasol.Domain/Entities/Donation.cs
-+++ b/Tawasol.Domain/Entities/Donation.cs
-@@ -67,4 +67,10 @@ public class Donation
-         if (Status != DonationStatus.Verified) throw new DomainException("Only verified donations can be marked as delivered.");
-         Status = DonationStatus.Delivered;
+diff --git a/Tawasol.Domain/Entities/Case.cs b/Tawasol.Domain/Entities/Case.cs
+index c261c13..ffde03a 100644
+--- a/Tawasol.Domain/Entities/Case.cs
++++ b/Tawasol.Domain/Entities/Case.cs
+@@ -203,4 +203,25 @@ public class Case
+         _extraDetails = details ?? throw new DomainException("Details cannot be null.");
      }
-+
-+    public void Reject()
+ 
++    public void UpdateTitle(string title)
 +    {
-+        if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be rejected.");
-+        Status = DonationStatus.Rejected;
++        var trimmed = title.Trim();
++
++        if (trimmed.Length == 0)
++            throw new DomainException("Case title is required.");
++
++        if (trimmed.Length > 200)
++            throw new DomainException("Case title cannot exceed 200 characters.");
++
++        Title = trimmed;
 +    }
++
++    public void UpdateDescription(string description)
++    {
++        if (string.IsNullOrWhiteSpace(description))
++            throw new DomainException("Case description cannot be empty.");
++
++        Description = description;
++    }
++
  }
-diff --git a/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
-index 7309211..e4e0952 100644
---- a/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
-+++ b/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
-@@ -25,6 +25,7 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
-             .Include(c => c.Items)        // 🚀 الحل هنا: إجبار EF Core على تحميل البنود
-             .Include(c => c.Attachments)
-             .Include(c => c.VerificationReports)
-+            .Include(c => c.Donations)
-             .FirstOrDefaultAsync(c => c.Id == id, ct);
-     }
-     public async Task<Case?> GetByIdWithReportsAsync(Guid id, CancellationToken ct)

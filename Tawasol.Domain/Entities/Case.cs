@@ -203,4 +203,25 @@ public class Case
         _extraDetails = details ?? throw new DomainException("Details cannot be null.");
     }
 
+    public void UpdateTitle(string title)
+    {
+        var trimmed = title.Trim();
+
+        if (trimmed.Length == 0)
+            throw new DomainException("Case title is required.");
+
+        if (trimmed.Length > 200)
+            throw new DomainException("Case title cannot exceed 200 characters.");
+
+        Title = trimmed;
+    }
+
+    public void UpdateDescription(string description)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+            throw new DomainException("Case description cannot be empty.");
+
+        Description = description;
+    }
+
 }

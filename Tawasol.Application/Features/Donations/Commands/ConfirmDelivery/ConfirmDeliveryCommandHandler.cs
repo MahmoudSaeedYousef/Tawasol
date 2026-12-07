@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Interfaces;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -58,6 +59,14 @@ public class ConfirmDeliveryCommandHandler(
             {
                 await unitOfWork.RollbackTransactionAsync(ct);
                 return Result<bool>.Failure("Case not found.");
+            }
+
+            // الباحث يأكد التسليم في الحالات اللي هو شغال عليها بس (كتب عليها تقرير ميداني)، والحكيم دايمًا مسموح
+            if (CaseAccess.IsResearcher(request.ConfirmedByRole)
+                && !@case.VerificationReports.Any(r => r.ResearcherId == request.ConfirmedByUserId))
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<bool>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بتأكيد التسليم في حالة لا تخصك.");
             }
 
             // Location Verification (GPS Match)

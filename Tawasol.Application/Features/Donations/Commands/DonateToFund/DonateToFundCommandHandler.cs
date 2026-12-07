@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 
@@ -13,11 +14,21 @@ public class DonateToFundCommandHandler(
     ITransactionRepository transactionRepository,
     IFileService fileService,
     IUnitOfWork unitOfWork,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    ICaseRepository caseRepository)
     : IRequestHandler<DonateToFundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
     {
+        // 0. لو التبرع مربوط بحالة، لازم تكون منشورة
+        if (request.CaseId.HasValue)
+        {
+            var @case = await caseRepository.GetByIdAsync(request.CaseId.Value, ct);
+            if (@case == null) return Result<Guid>.Failure("Case not found.");
+            if (@case.Status != CaseStatus.Published)
+                return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");
+        }
+
         // 1. جلب الـ Wallet
         var wallet = await walletRepository.GetByCategoryAsync(request.Category, ct);
     
@@ -28,8 +39,10 @@ public class DonateToFundCommandHandler(
             await walletRepository.AddAsync(wallet, ct); // 👈 الـ Add هنا مكانها الصح والصريح
         }
 
-        // 3. حفظ ملف الإثبات
-        var proofUrl = await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
+        // 3. حفظ ملف الإثبات لو اتبعت (اختياري)
+        var proofUrl = request.ProofImage == null
+            ? null
+            : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
     
         // 4. بناء الـ Donation Entity
         var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,caseId:request.CaseId, walletId: wallet.Id);

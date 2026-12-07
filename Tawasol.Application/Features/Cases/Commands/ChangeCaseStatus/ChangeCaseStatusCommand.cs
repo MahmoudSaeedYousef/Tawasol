@@ -4,4 +4,4 @@ using Tawasol.Domain.Enums;
 
 namespace Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
 
-public record ChangeCaseStatusCommand(Guid CaseId,CaseStatus Status, Guid UpdatedBy, string? ResearcherReport) : IRequest<Result<bool>>;
+public record ChangeCaseStatusCommand(Guid CaseId,CaseStatus Status, Guid UpdatedBy, string? ResearcherReport, string? ActorRole = null) : IRequest<Result<bool>>;

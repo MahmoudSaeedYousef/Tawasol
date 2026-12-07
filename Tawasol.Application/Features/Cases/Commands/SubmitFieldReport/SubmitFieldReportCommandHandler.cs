@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -25,6 +26,10 @@ public class SubmitFieldReportCommandHandler(
             var @case = await caseRepository.GetByIdWithReportsAsync(request.CaseId, ct);
             if (@case == null)
                 return Result<bool>.Failure("Case not found.");
+
+            // التقرير الميداني على الحالات اللي في نطاق الباحث بس
+            if (!CaseAccess.CanView(@case, request.ResearcherId, CaseAccess.ResearcherRole))
+                return Result<bool>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بتقديم تقرير على هذه الحالة.");
 
             var report = new VerificationReport(request.CaseId, request.ResearcherId, request.FieldNotes, request.IsUrgent);
         

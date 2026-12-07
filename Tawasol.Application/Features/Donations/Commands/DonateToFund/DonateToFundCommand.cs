@@ -10,4 +10,4 @@ public record DonateToFundCommand(
     Guid? CaseId,
     decimal Amount,
     WalletCategory Category,
-    FileModel ProofImage) : IRequest<Result<Guid>>;
+    FileModel? ProofImage) : IRequest<Result<Guid>>;

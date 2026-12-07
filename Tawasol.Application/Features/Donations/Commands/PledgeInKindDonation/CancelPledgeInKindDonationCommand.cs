@@ -8,7 +8,8 @@ public record CancelPledgeInKindDonationCommand(
     Guid PledgeId,
     Guid CaseId,
     Guid CaseItemId,
-    int Quantity
+    int Quantity,
+    Guid DonorId // بيتحدد من التوكن، مش من البودي
 ) : IRequest<Result<Guid>>
 {
 }

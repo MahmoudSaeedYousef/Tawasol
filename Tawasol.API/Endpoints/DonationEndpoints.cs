@@ -2,6 +2,7 @@ using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Features.Donations.Commands.ConfirmDelivery;
@@ -15,6 +16,9 @@ using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
 using Tawasol.Domain.Enums;
 
 namespace Tawasol.API.Endpoints;
+
+// جسم إلغاء التعهد: نفس الحقول اللي التطبيق بيبعتها، وصاحب التعهد بيتحدد من التوكن
+public record CancelPledgeRequest(Guid PledgeId, Guid CaseId, Guid CaseItemId, int Quantity);
 
 public static class DonationEndpoints
 {
@@ -30,10 +34,12 @@ public static class DonationEndpoints
             var caseIdStr = form["caseId"].ToString();
             Guid? caseId = string.IsNullOrEmpty(caseIdStr) ? null : Guid.Parse(caseIdStr);
             
+            // صورة الإثبات اختيارية: لو اتبعتت بتتحفظ، ولو لأ التبرع بيكمل من غيرها
             var file = form.Files.GetFile("proofImage");
-            if (file == null) return Results.BadRequest("Proof image is required.");
+            var fileModel = file == null
+                ? null
+                : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
-            var fileModel = new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
             var command = new DonateCommand(donorId, amount, caseId, fileModel);
             
             var result = await mediator.Send(command);
@@ -51,12 +57,17 @@ public static class DonationEndpoints
         })
         .WithName("PledgeInKind");
         
-        group.MapPost("/cancel-pledge", async ([FromBody] CancelPledgeInKindDonationCommand command, ClaimsPrincipal user, ISender mediator) =>
+        group.MapPost("/cancel-pledge", async ([FromBody] CancelPledgeRequest body, ClaimsPrincipal user, ISender mediator) =>
             {
-                // if (!user.IsInRole("Hakim") && !user.IsInRole("Researcher") && !user.IsInRole("Admin"))
-                //     return Results.Forbid();
+                var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
+                // صاحب التعهد بيتحدد من التوكن، والفحص جوه الـ handler
+                var command = new CancelPledgeInKindDonationCommand(body.PledgeId, body.CaseId, body.CaseItemId, body.Quantity, donorId);
                 var result = await mediator.Send(command);
+
+                if (!result.IsSuccess && result.Errors?.Contains(CaseAccess.ForbiddenError) == true)
+                    return Results.Forbid();
+
                 return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
             })
             .RequireAuthorization();
@@ -66,13 +77,15 @@ public static class DonationEndpoints
         {
             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var amount = decimal.Parse(form["amount"]!);
-            var isCaseId = Guid.TryParse(form["caseId"], out var caseId);
+            Guid? caseId = Guid.TryParse(form["caseId"], out var parsedCaseId) ? parsedCaseId : null;
             var category = Enum.Parse<WalletCategory>(form["category"]!);
             
+            // صورة الإثبات اختيارية هنا كمان
             var file = form.Files.GetFile("proofImage");
-            if (file == null) return Results.BadRequest("Proof image is required.");
+            var fileModel = file == null
+                ? null
+                : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
-            var fileModel = new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
             var command = new DonateToFundCommand(donorId,caseId, amount, category, fileModel);
             
             var result = await mediator.Send(command);
@@ -100,10 +113,15 @@ public static class DonationEndpoints
                 Latitude = lat,
                 Longitude = lon,
                 DeliveryPhoto = fileModel,
-                ConfirmedByUserId = confirmedByUserId
+                ConfirmedByUserId = confirmedByUserId,
+                ConfirmedByRole = user.IsInRole(CaseAccess.HakimRole) ? CaseAccess.HakimRole : CaseAccess.ResearcherRole
             };
             
             var result = await mediator.Send(command);
+
+            if (!result.IsSuccess && result.Errors?.Contains(CaseAccess.ForbiddenError) == true)
+                return Results.Forbid();
+
             return Results.Ok(result);
         })
         .DisableAntiforgery()

@@ -13,6 +13,9 @@ public interface ICaseRepository
         bool? requestIsUrgent,
         int pageNumber,
         int pageSize,
+        Guid? ownerId = null,
+        Guid? viewerId = null,
+        string? viewerRole = null,
         CancellationToken ct = default);
     Task<IEnumerable<Case>> GetCasesByStatusAsync(CaseStatus status, CancellationToken ct = default);
     Task AddAsync(Case @case, CancellationToken ct = default);

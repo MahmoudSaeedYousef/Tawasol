@@ -1,6 +1,7 @@
 using AutoMapper;
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -15,9 +16,16 @@ public class GetCasesQueryHandler(
 {
     public async Task<PagedResult<CaseResponseDto>> Handle(GetCasesQuery request, CancellationToken ct)
     {
+        // الطلبات اللي أنشأها المستخدم بنفسه: صاحب الحالة بيشوفها بأي status، فمفيش فحص status هنا
+        if (!request.OwnerId.HasValue
+            && request.Statuses.Any(s => !CaseAccess.CanViewStatus(s, request.ViewerRole)))
+            return PagedResult<CaseResponseDto>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بعرض هذه الحالات.");
+
         var statusesToQuery = request.Statuses.Count != 0
             ? request.Statuses 
-            : new List<CaseStatus> { CaseStatus.Published };
+            : request.OwnerId.HasValue
+                ? new List<CaseStatus>() // حالاتي: كل الحالات بأي status
+                : new List<CaseStatus> { CaseStatus.Published };
 
         var result = await caseRepository.GetCasesPagedAsync(
             statusesToQuery,
@@ -26,6 +34,9 @@ public class GetCasesQueryHandler(
             request.isUrgent,
             request.Pagination.PageNumber,
             request.Pagination.PageSize,
+            request.OwnerId,
+            request.ViewerId,
+            request.ViewerRole,
             ct);
 
         var creatorIds = result.Cases.Select(c => c.CreatedBy);

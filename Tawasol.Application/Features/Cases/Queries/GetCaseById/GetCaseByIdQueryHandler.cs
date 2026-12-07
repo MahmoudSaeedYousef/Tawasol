@@ -1,6 +1,7 @@
 using AutoMapper;
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -16,6 +17,10 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
         
         if (@case == null)
             throw new NotFoundException("Case", request.Id);
+
+        // الحالة غير المنشورة متاحة للحكيم، وللباحث في نطاقه، ولصاحبها بس
+        if (!CaseAccess.CanView(@case, request.ViewerId, request.ViewerRole))
+            return Result<CaseResponseDto>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بالوصول لهذه الحالة.");
             
         var response = mapper.Map<CaseResponseDto>(@case);
 

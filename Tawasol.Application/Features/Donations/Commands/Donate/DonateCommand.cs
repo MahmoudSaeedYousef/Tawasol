@@ -8,4 +8,4 @@ public record DonateCommand(
     Guid DonorId,
     decimal Amount,
     Guid? CaseId,
-    FileModel ProofImage) : IRequest<Result<Guid>>;
+    FileModel? ProofImage) : IRequest<Result<Guid>>;

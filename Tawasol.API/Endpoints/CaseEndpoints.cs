@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Features.Cases.Commands.ApproveCase;
@@ -51,8 +52,18 @@ public static class CaseEndpoints
                         }
                     }
                 }
-                var query = new GetCasesQuery(caseStatuses,searchTerm, categoryFilter, isUrgent, new PaginationParams(pageNumber, pageSize));
+                var viewerIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
+                Guid? viewerId = Guid.TryParse(viewerIdClaim, out var parsedViewerId) ? parsedViewerId : null;
+                var viewerRole = user.IsInRole(CaseAccess.HakimRole) ? CaseAccess.HakimRole
+                    : user.IsInRole(CaseAccess.ResearcherRole) ? CaseAccess.ResearcherRole
+                    : null;
+
+                var query = new GetCasesQuery(caseStatuses,searchTerm, categoryFilter, isUrgent, new PaginationParams(pageNumber, pageSize), viewerId, viewerRole);
                 var result = await mediator.Send(query);
+
+                // طلب حالات مش من ضمن صلاحياته: 403 صريح
+                if (!result.IsSuccess && result.Errors?.Contains(CaseAccess.ForbiddenError) == true)
+                    return Results.Forbid();
 
                 // الزائر غير المسجل: بيانات عامة فقط، ونفس شكل الرد بالظبط
                 if (user.Identity?.IsAuthenticated != true)
@@ -68,6 +79,43 @@ public static class CaseEndpoints
             })
             .WithName("GetCases");
         
+        // حالات المستخدم اللي أنشأها بنفسه، بأي status، بنفس شكل قائمة الحالات والباجينيشن
+        group.MapGet("/mine", [Authorize] async (
+                [FromQuery] string? statuses,
+                [FromQuery] string? searchTerm,
+                [FromQuery] string? categoryFilter,
+                [FromQuery] bool? isUrgent,
+                ISender mediator,
+                ClaimsPrincipal user,
+                [FromQuery] int pageNumber = 1,
+                [FromQuery] int pageSize = 10) =>
+            {
+                var caseStatuses = new List<CaseStatus>();
+                if (!string.IsNullOrEmpty(statuses))
+                {
+                    var statusList = statuses.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    foreach (var status in statusList)
+                    {
+                        if (Enum.TryParse(status, true, out CaseStatus parsedStatus))
+                        {
+                            caseStatuses.Add(parsedStatus);
+                        }
+                    }
+                }
+
+                var viewerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                var viewerRole = user.IsInRole(CaseAccess.HakimRole) ? CaseAccess.HakimRole
+                    : user.IsInRole(CaseAccess.ResearcherRole) ? CaseAccess.ResearcherRole
+                    : null;
+
+                var query = new GetCasesQuery(caseStatuses, searchTerm, categoryFilter, isUrgent,
+                    new PaginationParams(pageNumber, pageSize), viewerId, viewerRole, viewerId);
+
+                var result = await mediator.Send(query);
+                return Results.Ok(result);
+            })
+            .WithName("GetMyCases");
+
         group.MapGet("/village-stats", async (ISender mediator) =>
             {
                 var result = await mediator.Send(new GetVillageStatsQuery());
@@ -97,7 +145,18 @@ public static class CaseEndpoints
 
         group.MapGet("/{id:guid}", async (Guid id, ISender mediator, ClaimsPrincipal user) =>
             {
-                var result = await mediator.Send(new GetCaseByIdQuery(id));
+                var viewerIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
+                Guid? viewerId = Guid.TryParse(viewerIdClaim, out var parsedViewerId) ? parsedViewerId : null;
+                var viewerRole = user.IsInRole(CaseAccess.HakimRole) ? CaseAccess.HakimRole
+                    : user.IsInRole(CaseAccess.ResearcherRole) ? CaseAccess.ResearcherRole
+                    : null;
+
+                var result = await mediator.Send(new GetCaseByIdQuery(id, viewerId, viewerRole));
+
+                // الحالة غير المنشورة ومش من حقه يشوفها
+                if (!result.IsSuccess)
+                    return Results.Forbid();
+
                 var data = result.Data;
 
                 // الزائر غير المسجل: بيانات عامة فقط
@@ -164,6 +223,9 @@ public static class CaseEndpoints
                     // 🚀 باصينا الـ photos للـ Command
                     var command = new SubmitFieldReportCommand(id,researcherId, fieldNotes, isUrgent, photos);
                     var result = await mediator.Send(command);
+
+                    if (!result.IsSuccess && result.Errors?.Contains(CaseAccess.ForbiddenError) == true)
+                        return Results.Forbid();
             
                     return Results.Ok(result);
                 })
@@ -197,7 +259,7 @@ public static class CaseEndpoints
                 })
             .WithName("CloseCase");
         
-        group.MapPatch("/{id:guid}/status", [Authorize(Roles = "Researcher")]
+        group.MapPatch("/{id:guid}/status", [Authorize(Roles = "Hakim,Researcher")]
                 async (Guid id,[FromQuery]string status,[FromQuery]string researcherReport, ClaimsPrincipal user, ISender mediator) =>
                 {
                     var changedBy = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -205,8 +267,18 @@ public static class CaseEndpoints
                     {
                         return Results.BadRequest(new { Message = $"حالة الطلب المرسلة غير صحيحة: {status}" });
                     }
-                    var result = await mediator.Send(new ChangeCaseStatusCommand(id,parsedStatus, changedBy, researcherReport));
-                    if(!string.IsNullOrEmpty(researcherReport))await mediator.Send(new SubmitFieldReportCommand(id,changedBy, researcherReport, false, null));
+
+                    // الدور بيتمرر للـ handler، وهو اللي بيحدد الانتقالات المسموحة
+                    var actorRole = user.IsInRole(CaseAccess.HakimRole) ? CaseAccess.HakimRole : CaseAccess.ResearcherRole;
+                    var result = await mediator.Send(new ChangeCaseStatusCommand(id,parsedStatus, changedBy, researcherReport, actorRole));
+
+                    // انتقال مش مسموح للدور: 403
+                    if (!result.IsSuccess && result.Errors?.Contains(CaseAccess.ForbiddenError) == true)
+                        return Results.Forbid();
+
+                    if(result.IsSuccess && !string.IsNullOrEmpty(researcherReport) && parsedStatus != CaseStatus.UnableToResearch)
+                        await mediator.Send(new SubmitFieldReportCommand(id,changedBy, researcherReport, false, null));
+
                     return Results.Ok(result);
                 })
             .WithName("ChangeCaseStatus");

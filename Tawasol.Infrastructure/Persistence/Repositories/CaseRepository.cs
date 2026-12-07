@@ -1,3 +1,4 @@
+using Tawasol.Application.Common.Security;
 using Microsoft.EntityFrameworkCore;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -61,6 +62,9 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         bool? isUrgent,
         int pageNumber,
         int pageSize,
+        Guid? ownerId = null,
+        Guid? viewerId = null,
+        string? viewerRole = null,
         CancellationToken ct = default)
     {
         // ⚡ ترتيب نظيف وحقن كل الـ Includes دفعة واحدة مع الـ AsNoTracking في الآخر
@@ -76,6 +80,25 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         if (statuses.Count != 0)
         {
             query = query.Where(c => statuses.Contains(c.Status));
+        }
+
+        // حالاتي: اللي أنشأها المستخدم نفسه بس
+        if (ownerId.HasValue)
+        {
+            query = query.Where(c => c.CreatedBy == ownerId.Value);
+        }
+
+        // قواعد الرؤية: الحكيم كله، صاحب الحالة، الباحث في مراحل البحث، والباقي المنشور/المقفول بس
+        if (!CaseAccess.IsHakim(viewerRole))
+        {
+            var publicStatuses = CaseAccess.PublicStatuses.ToList();
+            var researchStatuses = CaseAccess.ResearchStatuses.ToList();
+            var isResearcher = CaseAccess.IsResearcher(viewerRole);
+
+            query = query.Where(c =>
+                publicStatuses.Contains(c.Status)
+                || c.CreatedBy == viewerId
+                || (isResearcher && researchStatuses.Contains(c.Status)));
         }
     
         if (isUrgent.HasValue && isUrgent.Value)

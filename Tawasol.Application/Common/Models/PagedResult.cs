@@ -18,9 +18,19 @@ public class PagedResult<T> : Result<IEnumerable<T>>
         TotalPages = (int)Math.Ceiling(count / (double)pageSize);
     }
 
+    private PagedResult(List<string> errors, string message)
+        : base(false, message, default, errors)
+    {
+    }
+
     public static PagedResult<T> Success(IEnumerable<T> data, int count, int pageNumber, int pageSize)
     {
         return new PagedResult<T>(data, count, pageNumber, pageSize);
+    }
+
+    public new static PagedResult<T> Failure(string error, string message = "فشلت العملية")
+    {
+        return new PagedResult<T>(new List<string> { error }, message);
     }
 }
 

@@ -12,6 +12,7 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Interfaces;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 
 namespace Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
@@ -30,6 +31,10 @@ public class PledgeInKindDonationCommandHandler(
 
         var item = @case.Items.FirstOrDefault(i => i.Id == request.CaseItemId);
         if (item == null) return Result<Guid>.Failure("Item not found in this case.");
+
+        // التعهد على الحالات المنشورة بس
+        if (@case.Status != CaseStatus.Published)
+            return Result<Guid>.Failure("لا يمكن التعهد إلا على حالة منشورة.");
 
         try
         {

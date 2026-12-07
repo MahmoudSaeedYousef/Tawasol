@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 
@@ -9,13 +10,26 @@ namespace Tawasol.Application.Features.Donations.Commands.Donate;
 
 public class DonateCommandHandler(
     IDonationRepository donationRepository,
+    ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
     IFileService fileService)
     : IRequestHandler<DonateCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateCommand request, CancellationToken ct)
     {
-        var proofUrl = await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
+        // التبرع المالي على حالة منشورة بس، والفحص قبل حفظ أي ملف
+        if (request.CaseId.HasValue)
+        {
+            var @case = await caseRepository.GetByIdAsync(request.CaseId.Value, ct);
+            if (@case == null) return Result<Guid>.Failure("Case not found.");
+            if (@case.Status != CaseStatus.Published)
+                return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");
+        }
+
+        // الصورة اختيارية: بنحفظ بس لو اتبعتت
+        var proofUrl = request.ProofImage == null
+            ? null
+            : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
         
         var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId);
         

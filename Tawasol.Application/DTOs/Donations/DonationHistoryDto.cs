@@ -8,5 +8,7 @@ public record DonationHistoryDto(
     DateTime Date,
     string? CaseTitle,
     string? ItemName,
-    string? DeliveryPhotoUrl
+    string? DeliveryPhotoUrl,
+    Guid? CaseId = null,        // الحالة اللي التبرع عليها، عشان التطبيق يفتحها من السجل
+    Guid? CaseItemId = null     // بند الحالة للتبرع العيني، عشان يفتح البند
 );

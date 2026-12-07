@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         
         services.AddScoped<IFileService, LocalFileService>();
+        services.AddScoped<IFileAccessService, FileAccessService>();
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<IFcmService, FcmService>();
         services.AddSingleton<IPhoneVerificationService, FirebasePhoneVerificationService>();

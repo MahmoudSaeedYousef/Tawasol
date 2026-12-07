@@ -10,4 +10,7 @@ public record GetCasesQuery(
     string SearchTerm,
     string CategoryFilter,
     bool? isUrgent,
-    PaginationParams Pagination) : IRequest<PagedResult<CaseResponseDto>>;
+    PaginationParams Pagination,
+    Guid? ViewerId = null,
+    string? ViewerRole = null,
+    Guid? OwnerId = null) : IRequest<PagedResult<CaseResponseDto>>;

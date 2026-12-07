@@ -20,10 +20,22 @@ public class Donation
     public DateTime CreatedAt { get; private set; }
 
     private Donation() { }
-    public Donation(Guid donorId, decimal amount, string proofPictureUrl, Guid? caseId = null, Guid? walletId = null) { }
+    // التبرع المالي: نفس تعيينات CreateFinancial بالظبط، من غير فحوصات (الفحص مسؤولية الـ factory)
+    public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null)
+    {
+        Id = Guid.NewGuid();
+        DonorId = donorId;
+        Type = DonationType.Financial;
+        Status = DonationStatus.Pending;
+        Amount = amount;
+        CaseId = caseId;
+        WalletId = walletId;
+        ProofPictureUrl = proofPictureUrl;
+        CreatedAt = DateTime.UtcNow;
+    }
 
     // Financial Donation Factory
-    public static Donation CreateFinancial(Guid donorId, decimal amount, string proofPictureUrl, Guid? caseId = null, Guid? walletId = null)
+    public static Donation CreateFinancial(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null)
     {
         if (amount <= 0) throw new DomainException("Donation amount must be positive.");
         if (caseId == null && walletId == null) throw new DomainException("Financial donation must target a case or a wallet.");

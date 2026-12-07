@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Cases.Commands.ApproveCase;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -21,6 +22,10 @@ public class ChangeCaseStatusCommandHandler(
         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
         if (@case == null)
             return Result<bool>.Failure("Case not found.");
+
+        // الحكيم كل الانتقالات، والباحث NeedsResearch → UnableToResearch وبس
+        if (!CaseAccess.CanChangeStatus(request.ActorRole, @case.Status, request.Status))
+            return Result<bool>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بتغيير الحالة إلى هذه الحالة.");
 
         var previousStatus = @case.Status.ToString();
         @case.TransitionTo(request.Status, actorId: request.UpdatedBy, report: new VerificationReport(@case.Id, request.UpdatedBy, request.ResearcherReport, false)); // Pass actorId

@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Interfaces;
@@ -32,6 +33,14 @@ public class CancelPledgeInKindDonationCommandHandler(
         var item = @case.Items.FirstOrDefault(i => i.Id == request.CaseItemId);
         if (item == null) return Result<Guid>.Failure("Item not found in this case.");
 
+        var donations = await inKindDonationRepository.GetByCaseItemIdAsync(request.CaseItemId, ct);
+        var donation = donations.FirstOrDefault(d => d.Id == request.PledgeId);
+        if (donation == null) return Result<Guid>.Failure("Pledge not found.");
+
+        // صاحب التعهد بس هو اللي يقدر يلغيه، والفحص قبل أي تعديل على الكمية
+        if (donation.DonorId != request.DonorId)
+            return Result<Guid>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بإلغاء تعهد لا يخصك.");
+
         try
         {
             item.RevertPledge(request.Quantity);
@@ -40,21 +49,16 @@ public class CancelPledgeInKindDonationCommandHandler(
         {
             return Result<Guid>.Failure(ex.Message);
         }
-        var donations = await inKindDonationRepository.GetByCaseItemIdAsync(request.CaseItemId, ct);
-        var donation = donations.FirstOrDefault(d =>d.Id== request.PledgeId);
 
-        donation?.Status = DonationStatus.Cancelled;
+        donation.Status = DonationStatus.Cancelled;
 
-        if(donation!=null) await inKindDonationRepository.Update(donation, ct);
+        await inKindDonationRepository.Update(donation, ct);
         // حفظ التغييرات في سياق واحد مجمع (AppDbContext الموحد)
         await unitOfWork.SaveChangesAsync(ct);
 
         // إشعار إلغاء (مش تعهد جديد) بعد نجاح الحفظ
-        if (donation != null)
-        {
-            await caseUpdateService.NotifyPledgeCancelledAsync(request.CaseId, request.CaseItemId, donation.DonorId);
-        }
+        await caseUpdateService.NotifyPledgeCancelledAsync(request.CaseId, request.CaseItemId, donation.DonorId);
 
-        return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد بالكمية المطلوبة بنجاح.");
+        return Result<Guid>.Success(donation.Id, "تم إلغاء التعهد بنجاح.");
     }
 }

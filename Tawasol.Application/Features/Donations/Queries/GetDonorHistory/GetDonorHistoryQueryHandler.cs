@@ -43,7 +43,9 @@ public class GetDonorHistoryQueryHandler(
                 t.CreatedAt,
                 caseTitle,
                 null,
-                t.ProofPictureUrl // Include ProofPictureUrl as a fallback, though technically for donors it's their proof, not delivery
+                t.ProofPictureUrl, // Include ProofPictureUrl as a fallback, though technically for donors it's their proof, not delivery
+                t.CaseId,
+                null
             ));
         }
 
@@ -69,7 +71,9 @@ public class GetDonorHistoryQueryHandler(
                 ik.CreatedAt,
                 caseTitle,
                 itemName,
-                ik.DeliveryPhotoUrl // Include DeliveryPhotoUrl as requested
+                ik.DeliveryPhotoUrl, // Include DeliveryPhotoUrl as requested
+                caseItem?.CaseId,
+                ik.CaseItemId
             ));
         }
 

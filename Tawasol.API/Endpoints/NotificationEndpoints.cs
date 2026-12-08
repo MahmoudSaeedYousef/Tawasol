@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using Tawasol.Application.Features.Notifications.Commands.MarkAllNotificationsAsRead;
+using Tawasol.Application.Features.Notifications.Commands.MarkNotificationAsRead;
 using Tawasol.Application.Features.Notifications.Queries.GetMyNotifications;
 
 namespace Tawasol.API.Endpoints;
@@ -18,5 +20,23 @@ public static class NotificationEndpoints
             return Results.Ok(result);
         })
         .WithName("GetMyNotifications");
+
+        // تعليم إشعار واحد كمقروء — الشاشة بتناديها لما المستخدم يدوس على الإشعار
+        group.MapPatch("/{notificationId:guid}/read", [Authorize] async (Guid notificationId, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new MarkNotificationAsReadCommand(userId, notificationId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("MarkNotificationAsRead");
+
+        // تعليم الكل كمقروء — زرار "علّم الكل مقروء"
+        group.MapPatch("/read-all", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new MarkAllNotificationsAsReadCommand(userId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("MarkAllNotificationsAsRead");
     }
 }

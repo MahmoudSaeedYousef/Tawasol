@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using MediatR;
+using Microsoft.Extensions.Configuration;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Users;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -11,7 +13,8 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
     public class GetUserProfileQueryHandler(
         IUserRepository userRepository,
         IDonationRepository donationRepository,
-        ITransactionRepository transactionRepository)
+        ITransactionRepository transactionRepository,
+        IConfiguration configuration)
         : IRequestHandler<GetUserProfileQuery, Result<UserProfileDto>>
     {
         public async Task<Result<UserProfileDto>> Handle(GetUserProfileQuery request, CancellationToken ct)
@@ -37,7 +40,8 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
                 user.GetTitle(),
                 roles.FirstOrDefault() ?? nameof(UserRole.GeneralUser),
                 donationsCount,
-                badges);
+                badges,
+                ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration));
 
             return Result<UserProfileDto>.Success(profile);
         }

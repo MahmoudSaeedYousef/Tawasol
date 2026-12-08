@@ -141,6 +141,7 @@ public class ConfirmDeliveryCommandHandler(
 
             // 🚀 التعديل 5: مكافأة المتبرع بنقاط طردية محسوبة بناءً على الكمية التي وصلت فعلياً للمستفيد
             var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
+            Notification? createdNotification = null;
             if (donor != null)
             {
                 // كمثال: 10 نقاط عن كل وحدة تم تسليمها
@@ -154,6 +155,7 @@ public class ConfirmDeliveryCommandHandler(
                 Guid donorId = donor.Id;
                 var notification = new Notification(donorId, title, message);
                 await notificationRepository.AddAsync(notification, ct);
+                createdNotification = notification;
 
                 if (!string.IsNullOrEmpty(donor.DeviceToken))
                 {
@@ -171,7 +173,14 @@ public class ConfirmDeliveryCommandHandler(
 
             await unitOfWork.CommitTransactionAsync(ct);
 
-            // البث بعد نجاح الـ commit فقط
+            // البث بعد نجاح الـ commit فقط: الإشعار نفسه للتطبيق، وبعده حدث التسليم
+            if (createdNotification != null)
+            {
+                await caseUpdateService.NotifyNotificationCreatedAsync(
+                    createdNotification.UserId, createdNotification.Id,
+                    createdNotification.Title, createdNotification.Message);
+            }
+
             await caseUpdateService.NotifyDeliveryConfirmedAsync(
                 @case.Id, item.Id, request.DeliveredQuantity, donation.DonorId);
 

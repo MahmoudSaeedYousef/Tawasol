@@ -7,6 +7,7 @@ using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerificatio
 using Tawasol.Application.Features.Admin.Commands.SetUserActive;
 using Tawasol.Application.Features.Admin.Commands.UpdateUser;
 using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
 using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
 using Tawasol.Application.Features.Admin.Queries.GetUsers;
@@ -59,11 +60,21 @@ public static class AdminEndpoints
         })
         .WithName("SetDeliveryLocationVerification");
 
-        // سجل أخطاء السيرفر: للحكيم فقط، الأحدث الأول، بترقيم صفحات، وفلترة
-        // اختيارية بالتصنيف أو بنص في المسار.
+        // سجل أخطاء السيرفر: مش لكل الحكام — لأرقام محددة في Admin:ErrorLogsPhones بس.
+        // الأحدث الأول، بترقيم صفحات، وفلترة اختيارية بالتصنيف أو بنص في المسار.
         app.MapGet("/api/admin/logs", [Authorize(Roles = "Hakim")]
-                async (int? pageNumber, int? pageSize, string? category, string? search, ISender mediator) =>
+                async (int? pageNumber, int? pageSize, string? category, string? search,
+                    ClaimsPrincipal user, IConfiguration configuration, ISender mediator) =>
                 {
+                    // ClaimTypes.Name هو رقم الموبايل، لأنه UserName وقت إنشاء التوكن
+                    if (!ErrorLogsAccessPolicy.IsAllowed(
+                            user.FindFirstValue(ClaimTypes.Name),
+                            user.IsInRole("Hakim"),
+                            configuration))
+                    {
+                        return Results.Forbid();
+                    }
+
                     var result = await mediator.Send(new GetErrorLogsQuery(
                         pageNumber ?? 1,
                         pageSize ?? 25,

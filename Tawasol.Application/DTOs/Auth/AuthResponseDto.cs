@@ -8,5 +8,8 @@ public record AuthResponseDto(
     string PhoneNumber,
     string Role,
     int Points,
-    string RankTitle     // 👈 ضيف ده عشان يظهر "جار الخير" أو غيره
+    string RankTitle,    // 👈 ضيف ده عشان يظهر "جار الخير" أو غيره
+    // نفس الاسم اللي التطبيق بيقراه، وبيرجع مع الدخول والتحديث عشان
+    // المدخل يظهر من أول لحظة من غير ما يستنى نداء البروفايل
+    bool CanViewLogs
 );

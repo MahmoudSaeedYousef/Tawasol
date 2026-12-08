@@ -11,6 +11,8 @@ namespace Tawasol.Application.DTOs.Users
         string Title,
         string Role,
         int TotalDonationsCount,
-        List<string> Badges
+        List<string> Badges,
+        // نفس الاسم اللي التطبيق بيقراه: canViewLogs
+        bool CanViewLogs
     );
 }

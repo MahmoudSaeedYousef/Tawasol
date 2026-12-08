@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Auth;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -183,7 +184,8 @@ public class IdentityService(
             user.PhoneNumber!,
             roles.FirstOrDefault() ?? "GeneralUser",
             user.Points,
-            user.GetTitle() // Use the domain method to get the title
+            user.GetTitle(), // Use the domain method to get the title
+            ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration)
         ));
     }
 

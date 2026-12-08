@@ -68,6 +68,7 @@ public class VerifyDonationCommandHandler(
             
             // 6. نظام المكافآت (Gamification) والتنبيهات للمتبرع
             var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
+            Notification? createdNotification = null;
             if (donor != null)
             {
                 // 1 نقطة لكل 10 جنيه تبرع
@@ -80,6 +81,7 @@ public class VerifyDonationCommandHandler(
                 
                 var notification = new Notification(donor.Id, title, message);
                 await notificationRepository.AddAsync(notification, ct);
+                createdNotification = notification;
 
                 // إرسال الـ Push Notification للموبايل فوراً عبر Firebase
                 if (!string.IsNullOrEmpty(donor.DeviceToken))
@@ -91,7 +93,14 @@ public class VerifyDonationCommandHandler(
             // 🏁 اعتماد وحفظ كل العمليات دي في الداتابيز كـ كتلة واحدة
             await unitOfWork.CommitTransactionAsync(ct);
 
-            // البث بعد نجاح الـ commit فقط
+            // البث بعد نجاح الـ commit فقط: الإشعار نفسه للتطبيق، وبعده الحدث المالي
+            if (createdNotification != null)
+            {
+                await caseUpdateService.NotifyNotificationCreatedAsync(
+                    createdNotification.UserId, createdNotification.Id,
+                    createdNotification.Title, createdNotification.Message);
+            }
+
             await caseUpdateService.NotifyDonationVerifiedAsync(
                 donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId);
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();

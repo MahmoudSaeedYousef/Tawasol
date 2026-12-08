@@ -39,6 +39,19 @@ public class User : IdentityUser<Guid>
         DeviceToken = token;
     }
 
+    // تعديل بيانات الحساب من لوحة الحكيم. رقم الموبايل هو اسم الدخول، فبيتغير معاه.
+    public void UpdateProfile(string fullName, string phoneNumber)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+            throw new DomainException("Full name is required.");
+        if (string.IsNullOrWhiteSpace(phoneNumber))
+            throw new DomainException("Phone number is required.");
+
+        FullName = fullName.Trim();
+        PhoneNumber = phoneNumber.Trim();
+        UserName = phoneNumber.Trim();
+    }
+
     public string GetTitle()
     {
         return Points switch

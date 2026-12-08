@@ -66,6 +66,12 @@ public class IdentityService(
             return Result<AuthResponseDto>.Failure("Invalid phone number or password");
         }
 
+        // حساب معطّل من لوحة الحكيم ما يدخلش، حتى لو الباسورد سليم
+        if (!user.IsActive)
+        {
+            return Result<AuthResponseDto>.Failure("الحساب موقوف. كلّم إدارة واصل.");
+        }
+
         var roles = await userManager.GetRolesAsync(user);
         return await GenerateAuthResponse(user, roles);
     }
@@ -110,7 +116,7 @@ public class IdentityService(
         }
 
         var user = await userManager.FindByIdAsync(userId.ToString());
-        if (user == null || await userManager.IsLockedOutAsync(user))
+        if (user == null || !user.IsActive || await userManager.IsLockedOutAsync(user))
             return Result<AuthResponseDto>.Failure("Invalid refresh token");
 
         // تدوير: الرمز القديم يُبطل ويصدر رمز جديد (GenerateAuthResponse يحفظ الجديد ويحفظ هذا الإبطال معه)

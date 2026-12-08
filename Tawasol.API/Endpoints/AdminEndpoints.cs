@@ -4,15 +4,20 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
 using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
+using Tawasol.Application.Features.Admin.Commands.SetUserActive;
+using Tawasol.Application.Features.Admin.Commands.UpdateUser;
 using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
 using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
 using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
+using Tawasol.Application.Features.Admin.Queries.GetUsers;
 using Tawasol.Application.Features.Admin.Queries.GetVillageStats;
 
 namespace Tawasol.API.Endpoints;
 
 public record ChangeRoleRequest(string Role);
 public record DeliveryLocationVerificationRequest(bool Enabled);
+public record UpdateUserRequest(string FullName, string PhoneNumber, string? Role);
+public record SetUserActiveRequest(bool IsActive);
 
 public static class AdminEndpoints
 {
@@ -67,6 +72,40 @@ public static class AdminEndpoints
                     return Results.Ok(result);
                 })
             .WithName("GetErrorLogs");
+
+        // صفحة المستخدمين والباحثين: قائمة وبحث، تعديل بيانات، وتعطيل/تفعيل.
+        // مفيش حذف نهائي: التعطيل بيقفل الدخول وبيحفظ التاريخ المربوط بالحساب.
+        app.MapGet("/api/admin/users", [Authorize(Roles = "Hakim")]
+                async (int? pageNumber, int? pageSize, string? search, string? role, string? status, ISender mediator) =>
+                {
+                    var result = await mediator.Send(new GetUsersQuery(
+                        pageNumber ?? 1,
+                        pageSize ?? 25,
+                        search,
+                        role,
+                        status));
+                    return Results.Ok(result);
+                })
+            .WithName("GetUsers");
+
+        app.MapPatch("/api/admin/users/{id:guid}", [Authorize(Roles = "Hakim")] async (
+            Guid id, [FromBody] UpdateUserRequest body, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new UpdateUserCommand(
+                id, body.FullName, body.PhoneNumber, body.Role, actorId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("UpdateUser");
+
+        app.MapPatch("/api/admin/users/{id:guid}/status", [Authorize(Roles = "Hakim")] async (
+            Guid id, [FromBody] SetUserActiveRequest body, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new SetUserActiveCommand(id, body.IsActive, actorId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("SetUserActive");
 
         // group.MapGet("/village-stats", async (ISender mediator) =>
         // {

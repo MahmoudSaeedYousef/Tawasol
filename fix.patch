@@ -1,279 +1,592 @@
 diff --git a/Tawasol.API/Endpoints/AdminEndpoints.cs b/Tawasol.API/Endpoints/AdminEndpoints.cs
-index c58fd56..439a0ed 100644
+index 439a0ed..eab198d 100644
 --- a/Tawasol.API/Endpoints/AdminEndpoints.cs
 +++ b/Tawasol.API/Endpoints/AdminEndpoints.cs
-@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
+@@ -4,15 +4,20 @@ using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Mvc;
  using Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
  using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
++using Tawasol.Application.Features.Admin.Commands.SetUserActive;
++using Tawasol.Application.Features.Admin.Commands.UpdateUser;
  using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
-+using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
+ using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
  using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
++using Tawasol.Application.Features.Admin.Queries.GetUsers;
  using Tawasol.Application.Features.Admin.Queries.GetVillageStats;
  
-@@ -53,6 +54,20 @@ public static class AdminEndpoints
-         })
-         .WithName("SetDeliveryLocationVerification");
+ namespace Tawasol.API.Endpoints;
  
-+        // سجل أخطاء السيرفر: للحكيم فقط، الأحدث الأول، بترقيم صفحات، وفلترة
-+        // اختيارية بالتصنيف أو بنص في المسار.
-+        app.MapGet("/api/admin/logs", [Authorize(Roles = "Hakim")]
-+                async (int? pageNumber, int? pageSize, string? category, string? search, ISender mediator) =>
+ public record ChangeRoleRequest(string Role);
+ public record DeliveryLocationVerificationRequest(bool Enabled);
++public record UpdateUserRequest(string FullName, string PhoneNumber, string? Role);
++public record SetUserActiveRequest(bool IsActive);
+ 
+ public static class AdminEndpoints
+ {
+@@ -68,6 +73,40 @@ public static class AdminEndpoints
+                 })
+             .WithName("GetErrorLogs");
+ 
++        // صفحة المستخدمين والباحثين: قائمة وبحث، تعديل بيانات، وتعطيل/تفعيل.
++        // مفيش حذف نهائي: التعطيل بيقفل الدخول وبيحفظ التاريخ المربوط بالحساب.
++        app.MapGet("/api/admin/users", [Authorize(Roles = "Hakim")]
++                async (int? pageNumber, int? pageSize, string? search, string? role, string? status, ISender mediator) =>
 +                {
-+                    var result = await mediator.Send(new GetErrorLogsQuery(
++                    var result = await mediator.Send(new GetUsersQuery(
 +                        pageNumber ?? 1,
 +                        pageSize ?? 25,
-+                        category,
-+                        search));
++                        search,
++                        role,
++                        status));
 +                    return Results.Ok(result);
 +                })
-+            .WithName("GetErrorLogs");
++            .WithName("GetUsers");
++
++        app.MapPatch("/api/admin/users/{id:guid}", [Authorize(Roles = "Hakim")] async (
++            Guid id, [FromBody] UpdateUserRequest body, ClaimsPrincipal user, ISender mediator) =>
++        {
++            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++            var result = await mediator.Send(new UpdateUserCommand(
++                id, body.FullName, body.PhoneNumber, body.Role, actorId));
++            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
++        })
++        .WithName("UpdateUser");
++
++        app.MapPatch("/api/admin/users/{id:guid}/status", [Authorize(Roles = "Hakim")] async (
++            Guid id, [FromBody] SetUserActiveRequest body, ClaimsPrincipal user, ISender mediator) =>
++        {
++            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++            var result = await mediator.Send(new SetUserActiveCommand(id, body.IsActive, actorId));
++            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
++        })
++        .WithName("SetUserActive");
 +
          // group.MapGet("/village-stats", async (ISender mediator) =>
          // {
          //     var result = await mediator.Send(new GetVillageStatsQuery());
-diff --git a/Tawasol.Application/DTOs/Admin/ErrorLogDto.cs b/Tawasol.Application/DTOs/Admin/ErrorLogDto.cs
+diff --git a/Tawasol.Application/DTOs/Admin/UserListItemDto.cs b/Tawasol.Application/DTOs/Admin/UserListItemDto.cs
 new file mode 100644
-index 0000000..2018f7d
+index 0000000..53403d4
 --- /dev/null
-+++ b/Tawasol.Application/DTOs/Admin/ErrorLogDto.cs
-@@ -0,0 +1,17 @@
++++ b/Tawasol.Application/DTOs/Admin/UserListItemDto.cs
+@@ -0,0 +1,12 @@
 +namespace Tawasol.Application.DTOs.Admin;
 +
-+// سطر واحد من جدول اللوج زي ما بيتعرض في شاشة السجل.
-+// الجدول مش فيه نص حر ولا stack، فاللي بيوصل هنا هو بصمة الطلب:
-+// المسار والميثود والكود والدور، ومعاهم TraceId للربط بملف اللوج.
-+public record ErrorLogDto(
-+    int Id,
-+    DateTime TimeStamp,
-+    string? Level,
-+    string? TraceId,
-+    string? Path,
-+    string? Method,
-+    int? StatusCode,
-+    int? DurationMs,
-+    string? UserId,
-+    string? UserRole,
-+    string? Category);
-diff --git a/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQuery.cs b/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQuery.cs
++// صف واحد في صفحة المستخدمين: البيانات اللي الحكيم محتاجها عشان يعدّل أو يعطّل.
++public record UserListItemDto(
++    Guid Id,
++    string FullName,
++    string PhoneNumber,
++    string? Role,
++    bool IsActive,
++    int Points,
++    int VerifiedDeliveriesCount,
++    DateTime CreatedAt);
+diff --git a/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommand.cs b/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommand.cs
 new file mode 100644
-index 0000000..c13a4d3
+index 0000000..a43c4a1
 --- /dev/null
-+++ b/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQuery.cs
++++ b/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommand.cs
+@@ -0,0 +1,10 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++
++namespace Tawasol.Application.Features.Admin.Commands.SetUserActive;
++
++// تعطيل أو تفعيل حساب. التعطيل بيقفل الدخول وبيحفظ البيانات، مفيش حذف.
++public record SetUserActiveCommand(
++    Guid UserId,
++    bool IsActive,
++    Guid ActorId) : IRequest<Result<bool>>;
+diff --git a/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommandHandler.cs b/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommandHandler.cs
+new file mode 100644
+index 0000000..94fad17
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommandHandler.cs
+@@ -0,0 +1,29 @@
++using MediatR;
++using Microsoft.Extensions.Logging;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Interfaces.Services;
++
++namespace Tawasol.Application.Features.Admin.Commands.SetUserActive;
++
++public class SetUserActiveCommandHandler(
++    IUserAdminService userAdminService,
++    ILogger<SetUserActiveCommandHandler> logger)
++    : IRequestHandler<SetUserActiveCommand, Result<bool>>
++{
++    public async Task<Result<bool>> Handle(SetUserActiveCommand request, CancellationToken ct)
++    {
++        var result = await userAdminService.SetUserActiveAsync(
++            request.UserId,
++            request.IsActive,
++            request.ActorId,
++            ct);
++
++        if (result.IsSuccess)
++        {
++            logger.LogWarning("{Action} حساب مستخدم: {UserId} بواسطة {ActorId}",
++                request.IsActive ? "تفعيل" : "تعطيل", request.UserId, request.ActorId);
++        }
++
++        return result;
++    }
++}
+diff --git a/Tawasol.Application/Features/Admin/Commands/UpdateUser/UpdateUserCommand.cs b/Tawasol.Application/Features/Admin/Commands/UpdateUser/UpdateUserCommand.cs
+new file mode 100644
+index 0000000..6868dfc
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Commands/UpdateUser/UpdateUserCommand.cs
+@@ -0,0 +1,12 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++
++namespace Tawasol.Application.Features.Admin.Commands.UpdateUser;
++
++// تعديل بيانات مستخدم من صفحة الإدارة: الاسم والموبايل والدور.
++public record UpdateUserCommand(
++    Guid UserId,
++    string FullName,
++    string PhoneNumber,
++    string? Role,
++    Guid ActorId) : IRequest<Result<bool>>;
+diff --git a/Tawasol.Application/Features/Admin/Commands/UpdateUser/UpdateUserCommandHandler.cs b/Tawasol.Application/Features/Admin/Commands/UpdateUser/UpdateUserCommandHandler.cs
+new file mode 100644
+index 0000000..b6c95d0
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Commands/UpdateUser/UpdateUserCommandHandler.cs
+@@ -0,0 +1,31 @@
++using MediatR;
++using Microsoft.Extensions.Logging;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Interfaces.Services;
++
++namespace Tawasol.Application.Features.Admin.Commands.UpdateUser;
++
++public class UpdateUserCommandHandler(
++    IUserAdminService userAdminService,
++    ILogger<UpdateUserCommandHandler> logger)
++    : IRequestHandler<UpdateUserCommand, Result<bool>>
++{
++    public async Task<Result<bool>> Handle(UpdateUserCommand request, CancellationToken ct)
++    {
++        var result = await userAdminService.UpdateUserAsync(
++            request.UserId,
++            request.FullName,
++            request.PhoneNumber,
++            request.Role,
++            request.ActorId,
++            ct);
++
++        if (result.IsSuccess)
++        {
++            logger.LogWarning("تعديل بيانات مستخدم: {UserId} بواسطة {ActorId}",
++                request.UserId, request.ActorId);
++        }
++
++        return result;
++    }
++}
+diff --git a/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQuery.cs b/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQuery.cs
+new file mode 100644
+index 0000000..6d8ab58
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQuery.cs
 @@ -0,0 +1,13 @@
 +using MediatR;
 +using Tawasol.Application.Common.Models;
 +using Tawasol.Application.DTOs.Admin;
 +
-+namespace Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
++namespace Tawasol.Application.Features.Admin.Queries.GetUsers;
 +
-+// قراءة سجل الأخطاء بترقيم صفحات: للحكيم بس، وفلترة اختيارية بالتصنيف
-+// أو بنص في المسار.
-+public record GetErrorLogsQuery(
++// قائمة المستخدمين والباحثين للحكيم: بحث بالاسم أو الموبايل، وفلترة بالدور أو الحالة.
++public record GetUsersQuery(
 +    int PageNumber,
 +    int PageSize,
-+    string? Category,
-+    string? Search) : IRequest<PagedResult<ErrorLogDto>>;
-diff --git a/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQueryHandler.cs b/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQueryHandler.cs
++    string? Search,
++    string? Role,
++    string? Status) : IRequest<PagedResult<UserListItemDto>>;
+diff --git a/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQueryHandler.cs b/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQueryHandler.cs
 new file mode 100644
-index 0000000..e3f6abf
+index 0000000..700e88d
 --- /dev/null
-+++ b/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQueryHandler.cs
-@@ -0,0 +1,18 @@
++++ b/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQueryHandler.cs
+@@ -0,0 +1,19 @@
 +using MediatR;
 +using Tawasol.Application.Common.Models;
 +using Tawasol.Application.DTOs.Admin;
 +using Tawasol.Application.Interfaces.Services;
 +
-+namespace Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
++namespace Tawasol.Application.Features.Admin.Queries.GetUsers;
 +
-+public class GetErrorLogsQueryHandler(IErrorLogQueryService errorLogQueryService)
-+    : IRequestHandler<GetErrorLogsQuery, PagedResult<ErrorLogDto>>
++public class GetUsersQueryHandler(IUserAdminService userAdminService)
++    : IRequestHandler<GetUsersQuery, PagedResult<UserListItemDto>>
 +{
-+    public Task<PagedResult<ErrorLogDto>> Handle(GetErrorLogsQuery request, CancellationToken ct)
-+        => errorLogQueryService.GetAsync(
++    public Task<PagedResult<UserListItemDto>> Handle(GetUsersQuery request, CancellationToken ct)
++        => userAdminService.GetUsersAsync(
 +            request.PageNumber,
 +            request.PageSize,
-+            request.Category,
 +            request.Search,
++            request.Role,
++            request.Status,
 +            ct);
 +}
-diff --git a/Tawasol.Application/Interfaces/Services/IErrorLogQueryService.cs b/Tawasol.Application/Interfaces/Services/IErrorLogQueryService.cs
+diff --git a/Tawasol.Application/Interfaces/Services/IUserAdminService.cs b/Tawasol.Application/Interfaces/Services/IUserAdminService.cs
 new file mode 100644
-index 0000000..097105e
+index 0000000..f950380
 --- /dev/null
-+++ b/Tawasol.Application/Interfaces/Services/IErrorLogQueryService.cs
-@@ -0,0 +1,15 @@
++++ b/Tawasol.Application/Interfaces/Services/IUserAdminService.cs
+@@ -0,0 +1,30 @@
 +using Tawasol.Application.Common.Models;
 +using Tawasol.Application.DTOs.Admin;
 +
 +namespace Tawasol.Application.Interfaces.Services;
 +
-+// قراءة سجل الأخطاء (التنفيذ في Infrastructure على جدول اللوج اللي Serilog بيكتب فيه).
-+public interface IErrorLogQueryService
++// إدارة المستخدمين من لوحة الحكيم (التنفيذ في Infrastructure).
++public interface IUserAdminService
 +{
-+    Task<PagedResult<ErrorLogDto>> GetAsync(
++    Task<PagedResult<UserListItemDto>> GetUsersAsync(
 +        int pageNumber,
 +        int pageSize,
-+        string? category,
 +        string? search,
++        string? role,
++        string? status,
++        CancellationToken ct = default);
++
++    Task<Result<bool>> UpdateUserAsync(
++        Guid userId,
++        string fullName,
++        string phoneNumber,
++        string? role,
++        Guid actorId,
++        CancellationToken ct = default);
++
++    Task<Result<bool>> SetUserActiveAsync(
++        Guid userId,
++        bool isActive,
++        Guid actorId,
 +        CancellationToken ct = default);
 +}
+diff --git a/Tawasol.Domain/Entities/User.cs b/Tawasol.Domain/Entities/User.cs
+index dc9290d..32cf38f 100644
+--- a/Tawasol.Domain/Entities/User.cs
++++ b/Tawasol.Domain/Entities/User.cs
+@@ -39,6 +39,19 @@ public class User : IdentityUser<Guid>
+         DeviceToken = token;
+     }
+ 
++    // تعديل بيانات الحساب من لوحة الحكيم. رقم الموبايل هو اسم الدخول، فبيتغير معاه.
++    public void UpdateProfile(string fullName, string phoneNumber)
++    {
++        if (string.IsNullOrWhiteSpace(fullName))
++            throw new DomainException("Full name is required.");
++        if (string.IsNullOrWhiteSpace(phoneNumber))
++            throw new DomainException("Phone number is required.");
++
++        FullName = fullName.Trim();
++        PhoneNumber = phoneNumber.Trim();
++        UserName = phoneNumber.Trim();
++    }
++
+     public string GetTitle()
+     {
+         return Points switch
 diff --git a/Tawasol.Infrastructure/DependencyInjection.cs b/Tawasol.Infrastructure/DependencyInjection.cs
-index de91520..7e72b40 100644
+index 7e72b40..079078c 100644
 --- a/Tawasol.Infrastructure/DependencyInjection.cs
 +++ b/Tawasol.Infrastructure/DependencyInjection.cs
-@@ -84,6 +84,9 @@ public static class DependencyInjection
-         services.AddScoped<ICaseEventCollector, CaseEventCollector>();
-         services.AddScoped<CaseEventInterceptor>();
+@@ -87,6 +87,9 @@ public static class DependencyInjection
+         // قراءة سجل الأخطاء (جدول Serilog) لشاشة السجل في التطبيق
+         services.AddScoped<IErrorLogQueryService, ErrorLogQueryService>();
  
-+        // قراءة سجل الأخطاء (جدول Serilog) لشاشة السجل في التطبيق
-+        services.AddScoped<IErrorLogQueryService, ErrorLogQueryService>();
++        // إدارة المستخدمين من لوحة الحكيم
++        services.AddScoped<IUserAdminService, UserAdminService>();
 +
          services.AddSignalR();
  
          return services;
-diff --git a/Tawasol.Infrastructure/Services/ErrorLogQueryService.cs b/Tawasol.Infrastructure/Services/ErrorLogQueryService.cs
+diff --git a/Tawasol.Infrastructure/Identity/IdentityService.cs b/Tawasol.Infrastructure/Identity/IdentityService.cs
+index 7d74a08..f6d1acc 100644
+--- a/Tawasol.Infrastructure/Identity/IdentityService.cs
++++ b/Tawasol.Infrastructure/Identity/IdentityService.cs
+@@ -66,6 +66,12 @@ public class IdentityService(
+             return Result<AuthResponseDto>.Failure("Invalid phone number or password");
+         }
+ 
++        // حساب معطّل من لوحة الحكيم ما يدخلش، حتى لو الباسورد سليم
++        if (!user.IsActive)
++        {
++            return Result<AuthResponseDto>.Failure("الحساب موقوف. كلّم إدارة واصل.");
++        }
++
+         var roles = await userManager.GetRolesAsync(user);
+         return await GenerateAuthResponse(user, roles);
+     }
+@@ -110,7 +116,7 @@ public class IdentityService(
+         }
+ 
+         var user = await userManager.FindByIdAsync(userId.ToString());
+-        if (user == null || await userManager.IsLockedOutAsync(user))
++        if (user == null || !user.IsActive || await userManager.IsLockedOutAsync(user))
+             return Result<AuthResponseDto>.Failure("Invalid refresh token");
+ 
+         // تدوير: الرمز القديم يُبطل ويصدر رمز جديد (GenerateAuthResponse يحفظ الجديد ويحفظ هذا الإبطال معه)
+diff --git a/Tawasol.Infrastructure/Services/UserAdminService.cs b/Tawasol.Infrastructure/Services/UserAdminService.cs
 new file mode 100644
-index 0000000..2ebb9a2
+index 0000000..a7e7324
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Services/ErrorLogQueryService.cs
-@@ -0,0 +1,139 @@
-+using System.Data;
-+using System.Data.Common;
++++ b/Tawasol.Infrastructure/Services/UserAdminService.cs
+@@ -0,0 +1,252 @@
++using Microsoft.AspNetCore.Identity;
 +using Microsoft.EntityFrameworkCore;
-+using Microsoft.Extensions.Options;
++using Microsoft.Extensions.Logging;
 +using Tawasol.Application.Common.Models;
-+using Tawasol.Application.Common.Settings;
 +using Tawasol.Application.DTOs.Admin;
 +using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
 +using Tawasol.Infrastructure.Persistence;
 +
 +namespace Tawasol.Infrastructure.Services;
 +
-+// قراءة جدول اللوج اللي Serilog بيكتب فيه. الجدول مش mapped في AppDbContext
-+// (مش كيان بيزنس)، فبنقرأه بـSQL مباشر على نفس الاتصال.
-+// قراءة بس، ومفيش أي تعديل على السجل من هنا.
-+public class ErrorLogQueryService(AppDbContext context, IOptions<ErrorLogOptions> options)
-+    : IErrorLogQueryService
++// إدارة المستخدمين من لوحة الحكيم: قائمة وبحث، تعديل البيانات، وتعطيل/تفعيل.
++// مفيش حذف نهائي: التعطيل بيقفل الدخول وبيحفظ كل التاريخ المربوط بالحساب.
++public class UserAdminService(
++    AppDbContext context,
++    UserManager<User> userManager,
++    IIdentityService identityService,
++    ILogger<UserAdminService> logger) : IUserAdminService
 +{
-+    private const string Columns =
-+        "Id, TimeStamp, Level, TraceId, Path, Method, StatusCode, DurationMs, UserId, UserRole, Category";
++    private const string HakimRole = "Hakim";
 +
-+    private readonly string _table = SafeTableName(options.Value.TableName);
-+
-+    public async Task<PagedResult<ErrorLogDto>> GetAsync(
++    public async Task<PagedResult<UserListItemDto>> GetUsersAsync(
 +        int pageNumber,
 +        int pageSize,
-+        string? category,
 +        string? search,
++        string? role,
++        string? status,
 +        CancellationToken ct = default)
 +    {
 +        if (pageNumber < 1) pageNumber = 1;
 +        if (pageSize is < 1 or > 100) pageSize = 25;
 +
-+        DbConnection connection = context.Database.GetDbConnection();
-+        bool openedHere = connection.State != ConnectionState.Open;
-+        if (openedHere) await connection.OpenAsync(ct);
-+
-+        try
-+        {
-+            int total = await CountAsync(connection, category, search, ct);
-+            List<ErrorLogDto> items = await ReadAsync(connection, pageNumber, pageSize, category, search, ct);
-+            return PagedResult<ErrorLogDto>.Success(items, total, pageNumber, pageSize);
-+        }
-+        finally
-+        {
-+            if (openedHere) await connection.CloseAsync();
-+        }
-+    }
-+
-+    private async Task<int> CountAsync(
-+        DbConnection connection, string? category, string? search, CancellationToken ct)
-+    {
-+        await using DbCommand command = connection.CreateCommand();
-+        command.CommandText = $"SELECT COUNT(1) FROM [{_table}]" + Where(category, search, command);
-+
-+        object? value = await command.ExecuteScalarAsync(ct);
-+        return value is null or DBNull ? 0 : Convert.ToInt32(value);
-+    }
-+
-+    private async Task<List<ErrorLogDto>> ReadAsync(
-+        DbConnection connection, int pageNumber, int pageSize, string? category, string? search, CancellationToken ct)
-+    {
-+        await using DbCommand command = connection.CreateCommand();
-+        command.CommandText =
-+            $"SELECT {Columns} FROM [{_table}]" +
-+            Where(category, search, command) +
-+            " ORDER BY Id DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY";
-+
-+        AddParameter(command, "@skip", (pageNumber - 1) * pageSize);
-+        AddParameter(command, "@take", pageSize);
-+
-+        List<ErrorLogDto> items = new();
-+        await using DbDataReader reader = await command.ExecuteReaderAsync(ct);
-+        while (await reader.ReadAsync(ct))
-+        {
-+            items.Add(new ErrorLogDto(
-+                Id: reader.GetInt32(0),
-+                TimeStamp: reader.GetDateTime(1),
-+                Level: Text(reader, 2),
-+                TraceId: Text(reader, 3),
-+                Path: Text(reader, 4),
-+                Method: Text(reader, 5),
-+                StatusCode: Number(reader, 6),
-+                DurationMs: Number(reader, 7),
-+                UserId: Text(reader, 8),
-+                UserRole: Text(reader, 9),
-+                Category: Text(reader, 10)));
-+        }
-+
-+        return items;
-+    }
-+
-+    private static string Where(string? category, string? search, DbCommand command)
-+    {
-+        string where = string.Empty;
-+
-+        if (!string.IsNullOrWhiteSpace(category))
-+        {
-+            where += " AND Category = @category";
-+            AddParameter(command, "@category", category.Trim());
-+        }
++        IQueryable<User> query = context.Users.AsNoTracking();
 +
 +        if (!string.IsNullOrWhiteSpace(search))
 +        {
-+            where += " AND Path LIKE @search";
-+            AddParameter(command, "@search", $"%{search.Trim()}%");
++            string term = search.Trim();
++            query = query.Where(u =>
++                u.FullName.Contains(term) ||
++                (u.PhoneNumber != null && u.PhoneNumber.Contains(term)));
 +        }
 +
-+        return where.Length == 0 ? string.Empty : " WHERE 1=1" + where;
-+    }
-+
-+    private static void AddParameter(DbCommand command, string name, object value)
-+    {
-+        DbParameter parameter = command.CreateParameter();
-+        parameter.ParameterName = name;
-+        parameter.Value = value;
-+        command.Parameters.Add(parameter);
-+    }
-+
-+    private static string? Text(DbDataReader reader, int index)
-+        => reader.IsDBNull(index) ? null : reader.GetString(index);
-+
-+    private static int? Number(DbDataReader reader, int index)
-+        => reader.IsDBNull(index) ? null : Convert.ToInt32(reader.GetValue(index));
-+
-+    // اسم الجدول بييجي من الإعدادات، فبنقبل حروف وأرقام وأندر سكور بس.
-+    private static string SafeTableName(string? configured)
-+    {
-+        string name = string.IsNullOrWhiteSpace(configured) ? "Logs" : configured.Trim();
-+
-+        foreach (char c in name)
++        if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase))
 +        {
-+            if (!char.IsLetterOrDigit(c) && c != '_')
-+                return "Logs";
++            query = query.Where(u => u.IsActive);
++        }
++        else if (string.Equals(status, "inactive", StringComparison.OrdinalIgnoreCase))
++        {
++            query = query.Where(u => !u.IsActive);
 +        }
 +
-+        return name;
++        if (!string.IsNullOrWhiteSpace(role))
++        {
++            string wanted = role.Trim();
++            IQueryable<Guid> inRole =
++                from ur in context.UserRoles
++                join r in context.Roles on ur.RoleId equals r.Id
++                where r.Name == wanted
++                select ur.UserId;
++
++            query = query.Where(u => inRole.Contains(u.Id));
++        }
++
++        int total = await query.CountAsync(ct);
++
++        var page = await query
++            .OrderByDescending(u => u.CreatedAt)
++            .Skip((pageNumber - 1) * pageSize)
++            .Take(pageSize)
++            .Select(u => new
++            {
++                u.Id,
++                u.FullName,
++                u.PhoneNumber,
++                u.IsActive,
++                u.Points,
++                u.VerifiedDeliveriesCount,
++                u.CreatedAt
++            })
++            .ToListAsync(ct);
++
++        List<Guid> ids = page.Select(p => p.Id).ToList();
++
++        var roleRows = await context.UserRoles
++            .Where(ur => ids.Contains(ur.UserId))
++            .Join(context.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
++            .ToListAsync(ct);
++
++        Dictionary<Guid, string> roles = roleRows
++            .GroupBy(x => x.UserId)
++            .ToDictionary(g => g.Key, g => g.First().Name ?? string.Empty);
++
++        List<UserListItemDto> items = page
++            .Select(p => new UserListItemDto(
++                p.Id,
++                p.FullName,
++                p.PhoneNumber ?? string.Empty,
++                roles.TryGetValue(p.Id, out string? roleName) ? roleName : null,
++                p.IsActive,
++                p.Points,
++                p.VerifiedDeliveriesCount,
++                p.CreatedAt))
++            .ToList();
++
++        return PagedResult<UserListItemDto>.Success(items, total, pageNumber, pageSize);
++    }
++
++    public async Task<Result<bool>> UpdateUserAsync(
++        Guid userId,
++        string fullName,
++        string phoneNumber,
++        string? role,
++        Guid actorId,
++        CancellationToken ct = default)
++    {
++        User? user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
++        if (user is null) return Result<bool>.Failure("المستخدم غير موجود.");
++
++        string phone = NormalizePhone(phoneNumber);
++        if (phone.Length == 0) return Result<bool>.Failure("رقم الموبايل مطلوب.");
++
++        bool phoneChanged = !string.Equals(user.PhoneNumber, phone, StringComparison.Ordinal);
++        if (phoneChanged)
++        {
++            bool taken = await context.Users
++                .AnyAsync(u => u.Id != userId && u.PhoneNumber == phone, ct);
++            if (taken) return Result<bool>.Failure("الرقم ده مستخدم في حساب تاني.");
++        }
++
++        string? currentRole = await CurrentRoleAsync(userId, ct);
++        bool roleChanged = !string.IsNullOrWhiteSpace(role) &&
++            !string.Equals(role, currentRole, StringComparison.OrdinalIgnoreCase);
++
++        // الحكيم ما يغيّرش دوره بنفسه، زي تغيير الدور القديم بالظبط
++        if (userId == actorId && roleChanged)
++            return Result<bool>.Failure("ما ينفعش تغيّر دورك بنفسك.");
++
++        try
++        {
++            user.UpdateProfile(fullName, phone);
++        }
++        catch (Exception ex)
++        {
++            return Result<bool>.Failure(ex.Message);
++        }
++
++        // UserManager بيعيد حساب NormalizedUserName، ومن غيره الدخول بالرقم الجديد يفشل
++        IdentityResult update = await userManager.UpdateAsync(user);
++        if (!update.Succeeded)
++            return Result<bool>.Failure(update.Errors.Select(e => e.Description).ToList());
++
++        if (roleChanged)
++        {
++            var roleResult = await identityService.ChangeRoleAsync(userId, role!);
++            if (!roleResult.IsSuccess) return roleResult;
++            logger.LogWarning("تغيير دور: المستخدم {UserId} صار {Role} بواسطة {ActorId}",
++                userId, role, actorId);
++        }
++
++        if (phoneChanged)
++        {
++            logger.LogWarning("تغيير رقم دخول: المستخدم {UserId} بواسطة {ActorId}",
++                userId, actorId);
++        }
++
++        return Result<bool>.Success(true, "اتحفظت بيانات المستخدم.");
++    }
++
++    public async Task<Result<bool>> SetUserActiveAsync(
++        Guid userId,
++        bool isActive,
++        Guid actorId,
++        CancellationToken ct = default)
++    {
++        User? user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
++        if (user is null) return Result<bool>.Failure("المستخدم غير موجود.");
++
++        if (!isActive && userId == actorId)
++            return Result<bool>.Failure("ما ينفعش تعطّل حسابك انت.");
++
++        // لازم يفضل حكيم شغال واحد على الأقل
++        if (!isActive)
++        {
++            string? targetRole = await CurrentRoleAsync(userId, ct);
++            if (string.Equals(targetRole, HakimRole, StringComparison.OrdinalIgnoreCase))
++            {
++                IQueryable<Guid> hakimIds =
++                    from ur in context.UserRoles
++                    join r in context.Roles on ur.RoleId equals r.Id
++                    where r.Name == HakimRole
++                    select ur.UserId;
++
++                int otherActiveHakims = await context.Users
++                    .CountAsync(u => u.IsActive && u.Id != userId && hakimIds.Contains(u.Id), ct);
++
++                if (otherActiveHakims == 0)
++                    return Result<bool>.Failure("ما ينفعش تعطّل آخر حكيم شغال في النظام.");
++            }
++        }
++
++        if (isActive) user.Activate();
++        else user.Deactivate();
++
++        IdentityResult update = await userManager.UpdateAsync(user);
++        if (!update.Succeeded)
++            return Result<bool>.Failure(update.Errors.Select(e => e.Description).ToList());
++
++        // التعطيل بيقطع الجلسة القائمة كمان: رموز التجديد بتتبطل، فمش هيقدر
++        // يجدّد التوكن بعد ما التوكن الحالي يخلص.
++        if (!isActive)
++        {
++            List<RefreshToken> tokens = await context.RefreshTokens
++                .Where(t => t.UserId == userId && t.RevokedAt == null)
++                .ToListAsync(ct);
++
++            if (tokens.Count > 0)
++            {
++                foreach (RefreshToken token in tokens) token.Revoke();
++                await context.SaveChangesAsync(ct);
++            }
++
++            logger.LogWarning("تعطيل حساب: {UserId} بواسطة {ActorId}، واتقفل {Count} رمز تجديد",
++                userId, actorId, tokens.Count);
++        }
++        else
++        {
++            logger.LogInformation("تفعيل حساب: {UserId} بواسطة {ActorId}", userId, actorId);
++        }
++
++        return Result<bool>.Success(
++            true,
++            isActive ? "اتفعّل الحساب." : "اتعطّل الحساب، وقفلنا جلساته، وبياناته زي ما هي.");
++    }
++
++    private async Task<string?> CurrentRoleAsync(Guid userId, CancellationToken ct)
++    {
++        var roles = await context.UserRoles
++            .Where(ur => ur.UserId == userId)
++            .Join(context.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => r.Name)
++            .ToListAsync(ct);
++
++        return roles.FirstOrDefault();
++    }
++
++    private static string NormalizePhone(string? phone)
++    {
++        if (string.IsNullOrWhiteSpace(phone)) return string.Empty;
++
++        string digits = new(phone.Where(char.IsDigit).ToArray());
++        return digits;
 +    }
 +}

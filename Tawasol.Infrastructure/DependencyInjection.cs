@@ -87,6 +87,9 @@ public static class DependencyInjection
         // قراءة سجل الأخطاء (جدول Serilog) لشاشة السجل في التطبيق
         services.AddScoped<IErrorLogQueryService, ErrorLogQueryService>();
 
+        // إدارة المستخدمين من لوحة الحكيم
+        services.AddScoped<IUserAdminService, UserAdminService>();
+
         services.AddSignalR();
 
         return services;

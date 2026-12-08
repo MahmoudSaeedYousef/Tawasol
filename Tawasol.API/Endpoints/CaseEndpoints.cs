@@ -10,6 +10,7 @@ using Tawasol.Application.Features.Cases.Commands.ApproveCase;
 using Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
 using Tawasol.Application.Features.Cases.Commands.CloseCase;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
+using Tawasol.Application.Features.Cases.Commands.DeleteCase;
 using Tawasol.Application.Features.Cases.Commands.RejectCase;
 using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
 using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
@@ -189,6 +190,14 @@ public static class CaseEndpoints
                     return Results.Ok(result);
                 })
             .WithName("RemoveCaseAttachment");
+
+        // حذف نهائي لحالة مكتملة (Closed/Fulfilled) مع تبرعاتها وصورها: للحكيم فقط
+        group.MapDelete("/{id:guid}", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator) =>
+            {
+                var result = await mediator.Send(new DeleteCaseCommand(id));
+                return Results.Ok(result);
+            })
+            .WithName("DeleteCase");
 
         // Researcher Endpoints
         group.MapGet("/tasks", [Authorize(Roles = "Researcher")] async (ISender mediator) =>

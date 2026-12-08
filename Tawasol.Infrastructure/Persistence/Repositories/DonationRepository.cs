@@ -16,4 +16,9 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
     {
         return await context.Donations.Where(d => d.DonorId == donationId).ToListAsync(cancellationToken: ct);
     }
+
+    public void Delete(Donation donation)
+    {
+        context.Donations.Remove(donation);
+    }
 }

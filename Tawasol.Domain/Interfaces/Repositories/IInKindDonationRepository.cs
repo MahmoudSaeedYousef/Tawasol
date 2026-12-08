@@ -11,4 +11,7 @@ public interface IInKindDonationRepository
     Task AddAsync(InKindDonation donation, CancellationToken ct = default);
     Task Update(InKindDonation donation, CancellationToken ct = default);
     Task<IEnumerable<InKindDonation>> GetByDonorIdWithCasesAsync(Guid donorId, CancellationToken ct);
+
+    // حذف نهائي لمجموعة تعهدات عينية (بيتستخدم عند حذف الحالة مع بنودها)
+    void DeleteRange(IEnumerable<InKindDonation> donations);
 }

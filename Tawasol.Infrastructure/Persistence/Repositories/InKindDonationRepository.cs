@@ -72,4 +72,11 @@ public class InKindDonationRepository : IInKindDonationRepository
             .ToListAsync(ct);
         return pledges;
     }
+
+    public void DeleteRange(IEnumerable<InKindDonation> donations)
+    {
+        if (donations == null) throw new ArgumentNullException(nameof(donations));
+
+        _context.InKindDonations.RemoveRange(donations);
+    }
 }

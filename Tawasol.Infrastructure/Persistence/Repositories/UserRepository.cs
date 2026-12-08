@@ -17,6 +17,16 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
         return await context.Users.ToListAsync(cancellationToken: ct);
     }
 
+    public async Task<List<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken ct = default)
+    {
+        var idList = ids.Distinct().ToList();
+        if (idList.Count == 0) return new List<User>();
+
+        return await context.Users
+            .Where(u => idList.Contains(u.Id))
+            .ToListAsync(ct);
+    }
+
     public async Task<User?> GetByPhoneAsync(string phone, CancellationToken ct = default)
     {
         // 🚀 استخدام FindByNameAsync أسرع وأضمن لأننا مسيفين الـ Phone جوة الـ UserName

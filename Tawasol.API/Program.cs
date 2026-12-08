@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -9,6 +10,8 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
+using Serilog.Events;
+using Serilog.Sinks.MSSqlServer;
 using Tawasol.API.Endpoints;
 using Tawasol.API.Health;
 using Tawasol.API.Middleware;
@@ -23,12 +26,38 @@ using Tawasol.Infrastructure.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 // 1. Logging (Serilog)
-Log.Logger = new LoggerConfiguration()
+var errorLogOptions = builder.Configuration
+    .GetSection(Tawasol.Application.Common.Settings.ErrorLogOptions.SectionName)
+    .Get<Tawasol.Application.Common.Settings.ErrorLogOptions>()
+    ?? new Tawasol.Application.Common.Settings.ErrorLogOptions();
+
+builder.Services.Configure<Tawasol.Application.Common.Settings.ErrorLogOptions>(
+    builder.Configuration.GetSection(Tawasol.Application.Common.Settings.ErrorLogOptions.SectionName));
+
+var loggerConfiguration = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .Enrich.FromLogContext()
     .WriteTo.Console()
-    .WriteTo.File("Logs/tawasol_log.txt", rollingInterval: RollingInterval.Day)
-    .CreateLogger();
+    .WriteTo.File("Logs/tawasol_log.txt", rollingInterval: RollingInterval.Day);
+
+// سجل الأخطاء في قاعدة البيانات: أخطاء بس (Error)، والـstack والنص الحر بيروحوا للملف والكونسول
+var errorLogConnection = builder.Configuration.GetConnectionString("DefaultConnection");
+if (errorLogOptions.Enabled && !string.IsNullOrWhiteSpace(errorLogConnection))
+{
+    loggerConfiguration.WriteTo.MSSqlServer(
+        connectionString: errorLogConnection,
+        sinkOptions: new MSSqlServerSinkOptions
+        {
+            TableName = errorLogOptions.TableName,
+            AutoCreateSqlTable = true,
+            BatchPostingLimit = 50,
+            BatchPeriod = TimeSpan.FromSeconds(5)
+        },
+        restrictedToMinimumLevel: LogEventLevel.Error,
+        columnOptions: BuildErrorLogColumns());
+}
+
+Log.Logger = loggerConfiguration.CreateLogger();
 
 builder.Host.UseSerilog();
 
@@ -163,6 +192,8 @@ builder.Services.AddControllers()
 // Coravel Scheduler
 builder.Services.AddScheduler();
 builder.Services.AddTransient<PledgeExpirationJob>();
+builder.Services.AddTransient<LogCleanupJob>();
+builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
 
 var app = builder.Build();
 
@@ -172,6 +203,9 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 });
+
+// قبل معالج الاستثناءات: عشان يشوف كود الحالة النهائي ويمنع تسجيل الطلب مرتين
+app.UseMiddleware<BusinessErrorLoggingMiddleware>();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
@@ -229,6 +263,10 @@ app.Services.UseScheduler(scheduler =>
 {
     scheduler.Schedule<PledgeExpirationJob>()
              .Hourly(); // Runs every hour to check for 24h old pledges
+
+    // تنضيف جدول سجل الأخطاء مرة كل يوم (المساحة على السيرفر محدودة)
+    scheduler.Schedule<LogCleanupJob>()
+             .DailyAtHour(3);
 });
 
 // 4. Endpoint Mapping
@@ -255,4 +293,28 @@ catch (Exception ex)
 finally
 {
     Log.CloseAndFlush();
+}
+
+// أعمدة جدول اللوج: مفيش Message ولا Exception ولا Properties، عشان مفيش نص حر ولا stack في الداتابيز
+static ColumnOptions BuildErrorLogColumns()
+{
+    var columns = new ColumnOptions();
+    columns.Store.Remove(StandardColumn.Message);
+    columns.Store.Remove(StandardColumn.MessageTemplate);
+    columns.Store.Remove(StandardColumn.Exception);
+    columns.Store.Remove(StandardColumn.Properties);
+
+    columns.AdditionalColumns =
+    [
+        new SqlColumn { ColumnName = "TraceId", DataType = SqlDbType.NVarChar, DataLength = 64, AllowNull = true },
+        new SqlColumn { ColumnName = "Path", DataType = SqlDbType.NVarChar, DataLength = 400, AllowNull = true },
+        new SqlColumn { ColumnName = "Method", DataType = SqlDbType.NVarChar, DataLength = 10, AllowNull = true },
+        new SqlColumn { ColumnName = "StatusCode", DataType = SqlDbType.Int, AllowNull = true },
+        new SqlColumn { ColumnName = "DurationMs", DataType = SqlDbType.Int, AllowNull = true },
+        new SqlColumn { ColumnName = "UserId", DataType = SqlDbType.NVarChar, DataLength = 64, AllowNull = true },
+        new SqlColumn { ColumnName = "UserRole", DataType = SqlDbType.NVarChar, DataLength = 32, AllowNull = true },
+        new SqlColumn { ColumnName = "Category", DataType = SqlDbType.NVarChar, DataLength = 32, AllowNull = true }
+    ];
+
+    return columns;
 }

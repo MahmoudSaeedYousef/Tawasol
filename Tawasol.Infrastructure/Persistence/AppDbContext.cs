@@ -19,6 +19,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<InKindDonation> InKindDonations => Set<InKindDonation>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<CaseEvent> CaseEvents => Set<CaseEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

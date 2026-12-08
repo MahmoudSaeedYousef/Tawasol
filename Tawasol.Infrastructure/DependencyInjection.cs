@@ -23,8 +23,11 @@ public static class DependencyInjection
         //     options.UseSqlServer(connectionString,
         //         b => b.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
 
-        services.AddDbContext<AppDbContext>(options =>
+        services.AddDbContext<AppDbContext>((sp, options) =>
         {
+            // سجل أحداث الحالة بيتسجل من نفس نقطة الحفظ
+            options.AddInterceptors(sp.GetRequiredService<CaseEventInterceptor>());
+
             options.UseSqlServer(connectionString,
                 b => b.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName));
 
@@ -73,6 +76,13 @@ public static class DependencyInjection
         services.AddScoped<ICaseUpdateService, CaseUpdateService>();
         services.AddScoped<ISettingsService, SettingsService>();
         services.AddScoped<IDonationRepository, DonationRepository>();
+        services.AddScoped<ICaseEventRepository, CaseEventRepository>();
+
+        // سجل أحداث الحالة: الفاعل من التوكن، والتجميع في نطاق الطلب
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentUser, CurrentUser>();
+        services.AddScoped<ICaseEventCollector, CaseEventCollector>();
+        services.AddScoped<CaseEventInterceptor>();
 
         services.AddSignalR();
 

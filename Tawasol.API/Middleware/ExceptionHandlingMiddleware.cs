@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using Tawasol.Domain.Exceptions;
@@ -10,14 +11,21 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
 {
     public async Task InvokeAsync(HttpContext context)
     {
+        var startedAt = Stopwatch.GetTimestamp();
+
         try
         {
             await next(context);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "An unhandled exception occurred.");
             await HandleExceptionAsync(context, ex);
+
+            // العلامة دي بتمنع BusinessErrorLoggingMiddleware من تسجيل نفس الطلب مرتين
+            context.Items[ErrorLogFields.AlreadyLoggedKey] = true;
+
+            logger.LogError(ex, ErrorLogFields.Template,
+                ErrorLogFields.Build(context, ErrorLogFields.ExceptionCategory, startedAt));
         }
     }
 

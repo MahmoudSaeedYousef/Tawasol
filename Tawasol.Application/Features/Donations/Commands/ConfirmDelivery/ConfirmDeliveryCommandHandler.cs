@@ -31,7 +31,8 @@ public class ConfirmDeliveryCommandHandler(
     ICaseUpdateService caseUpdateService,
     IOptions<LocationVerificationOptions> locationVerificationOptions,
     ISettingsService settingsService,
-    ILogger<ConfirmDeliveryCommandHandler> logger)
+    ILogger<ConfirmDeliveryCommandHandler> logger,
+    ICaseEventCollector caseEventCollector)
     : IRequestHandler<ConfirmDeliveryCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(ConfirmDeliveryCommand request, CancellationToken ct)
@@ -159,6 +160,14 @@ public class ConfirmDeliveryCommandHandler(
                     await fcmService.SendNotificationAsync(donor.DeviceToken, title, message);
                 }
             }
+
+            // تفاصيل مش واضحة من تغيير الكيان لوحده: الكمية المسلّمة في الحركة دي واسم البند
+            caseEventCollector.Add(new CaseEvent(
+                @case.Id,
+                CaseEventTypes.DeliveryConfirmed,
+                $"تم تأكيد تسليم {request.DeliveredQuantity} من بند «{item.Name}».",
+                entityType: CaseEventEntities.CaseItem,
+                entityId: item.Id));
 
             await unitOfWork.CommitTransactionAsync(ct);
 

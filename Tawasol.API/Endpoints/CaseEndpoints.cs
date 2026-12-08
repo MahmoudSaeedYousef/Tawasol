@@ -17,6 +17,7 @@ using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
 using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
 using Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
 using Tawasol.Application.Features.Cases.Queries.GetCaseById;
+using Tawasol.Application.Features.Cases.Queries.GetCaseTimeline;
 using Tawasol.Application.Features.Cases.Queries.GetCases;
 using Tawasol.Application.Features.Cases.Queries.GetResearcherTasks;
 using Tawasol.Application.Features.Cases.Queries.GetVillageStats;
@@ -198,6 +199,17 @@ public static class CaseEndpoints
                 return Results.Ok(result);
             })
             .WithName("DeleteCase");
+
+        // سجل أحداث الحالة بالترتيب (الأحدث الأول): للحكيم فقط
+        group.MapGet("/{id:guid}/timeline", [Authorize(Roles = "Hakim")]
+                async (Guid id, int? page, int? pageSize, ISender mediator) =>
+                {
+                    var result = await mediator.Send(new GetCaseTimelineQuery(
+                        id,
+                        new PaginationParams(page ?? 1, pageSize ?? 50)));
+                    return Results.Ok(result);
+                })
+            .WithName("GetCaseTimeline");
 
         // Researcher Endpoints
         group.MapGet("/tasks", [Authorize(Roles = "Researcher")] async (ISender mediator) =>

@@ -84,6 +84,9 @@ public static class DependencyInjection
         services.AddScoped<ICaseEventCollector, CaseEventCollector>();
         services.AddScoped<CaseEventInterceptor>();
 
+        // قراءة سجل الأخطاء (جدول Serilog) لشاشة السجل في التطبيق
+        services.AddScoped<IErrorLogQueryService, ErrorLogQueryService>();
+
         services.AddSignalR();
 
         return services;

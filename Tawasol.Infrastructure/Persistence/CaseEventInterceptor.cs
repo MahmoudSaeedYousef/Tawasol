@@ -144,14 +144,14 @@ public sealed class CaseEventInterceptor(
                 if (entry.State == EntityState.Added)
                 {
                     events.Add(New(entity.CaseId, CaseEventTypes.AttachmentAdded,
-                        $"تمت إضافة مرفق «{entity.FileName}» للحالة.",
+                        $"تمت إضافة مرفق «\u2066{entity.FileName}\u2069» للحالة.",
                         actorId, actorRole, null, null, CaseEventEntities.CaseAttachment, entity.Id,
                         new { fileName = entity.FileName }));
                 }
                 else if (entry.State == EntityState.Deleted)
                 {
                     events.Add(New(entity.CaseId, CaseEventTypes.AttachmentRemoved,
-                        $"تم حذف مرفق «{entity.FileName}» من الحالة.",
+                        $"تم حذف مرفق «\u2066{entity.FileName}\u2069» من الحالة.",
                         actorId, actorRole, null, null, CaseEventEntities.CaseAttachment, entity.Id,
                         new { fileName = entity.FileName }));
                 }

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
 using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
 using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
+using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
 using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
 using Tawasol.Application.Features.Admin.Queries.GetVillageStats;
 
@@ -52,6 +53,20 @@ public static class AdminEndpoints
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("SetDeliveryLocationVerification");
+
+        // سجل أخطاء السيرفر: للحكيم فقط، الأحدث الأول، بترقيم صفحات، وفلترة
+        // اختيارية بالتصنيف أو بنص في المسار.
+        app.MapGet("/api/admin/logs", [Authorize(Roles = "Hakim")]
+                async (int? pageNumber, int? pageSize, string? category, string? search, ISender mediator) =>
+                {
+                    var result = await mediator.Send(new GetErrorLogsQuery(
+                        pageNumber ?? 1,
+                        pageSize ?? 25,
+                        category,
+                        search));
+                    return Results.Ok(result);
+                })
+            .WithName("GetErrorLogs");
 
         // group.MapGet("/village-stats", async (ISender mediator) =>
         // {

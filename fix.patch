@@ -1,181 +1,279 @@
-diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
-index 22e5fc6..f8bfdca 100644
---- a/Tawasol.API/Program.cs
-+++ b/Tawasol.API/Program.cs
-@@ -192,6 +192,8 @@ builder.Services.AddControllers()
- // Coravel Scheduler
- builder.Services.AddScheduler();
- builder.Services.AddTransient<PledgeExpirationJob>();
-+builder.Services.AddTransient<LogCleanupJob>();
-+builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
+diff --git a/Tawasol.API/Endpoints/AdminEndpoints.cs b/Tawasol.API/Endpoints/AdminEndpoints.cs
+index c58fd56..439a0ed 100644
+--- a/Tawasol.API/Endpoints/AdminEndpoints.cs
++++ b/Tawasol.API/Endpoints/AdminEndpoints.cs
+@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
+ using Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
+ using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
+ using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
++using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
+ using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
+ using Tawasol.Application.Features.Admin.Queries.GetVillageStats;
  
- var app = builder.Build();
+@@ -53,6 +54,20 @@ public static class AdminEndpoints
+         })
+         .WithName("SetDeliveryLocationVerification");
  
-@@ -261,6 +263,10 @@ app.Services.UseScheduler(scheduler =>
- {
-     scheduler.Schedule<PledgeExpirationJob>()
-              .Hourly(); // Runs every hour to check for 24h old pledges
++        // سجل أخطاء السيرفر: للحكيم فقط، الأحدث الأول، بترقيم صفحات، وفلترة
++        // اختيارية بالتصنيف أو بنص في المسار.
++        app.MapGet("/api/admin/logs", [Authorize(Roles = "Hakim")]
++                async (int? pageNumber, int? pageSize, string? category, string? search, ISender mediator) =>
++                {
++                    var result = await mediator.Send(new GetErrorLogsQuery(
++                        pageNumber ?? 1,
++                        pageSize ?? 25,
++                        category,
++                        search));
++                    return Results.Ok(result);
++                })
++            .WithName("GetErrorLogs");
 +
-+    // تنضيف جدول سجل الأخطاء مرة كل يوم (المساحة على السيرفر محدودة)
-+    scheduler.Schedule<LogCleanupJob>()
-+             .DailyAtHour(3);
- });
- 
- // 4. Endpoint Mapping
-diff --git a/Tawasol.Application/BackgroundJobs/LogCleanupJob.cs b/Tawasol.Application/BackgroundJobs/LogCleanupJob.cs
+         // group.MapGet("/village-stats", async (ISender mediator) =>
+         // {
+         //     var result = await mediator.Send(new GetVillageStatsQuery());
+diff --git a/Tawasol.Application/DTOs/Admin/ErrorLogDto.cs b/Tawasol.Application/DTOs/Admin/ErrorLogDto.cs
 new file mode 100644
-index 0000000..f77e315
+index 0000000..2018f7d
 --- /dev/null
-+++ b/Tawasol.Application/BackgroundJobs/LogCleanupJob.cs
-@@ -0,0 +1,39 @@
-+using Coravel.Invocable;
-+using Microsoft.Extensions.Logging;
-+using Microsoft.Extensions.Options;
-+using Tawasol.Application.Common.Settings;
++++ b/Tawasol.Application/DTOs/Admin/ErrorLogDto.cs
+@@ -0,0 +1,17 @@
++namespace Tawasol.Application.DTOs.Admin;
++
++// سطر واحد من جدول اللوج زي ما بيتعرض في شاشة السجل.
++// الجدول مش فيه نص حر ولا stack، فاللي بيوصل هنا هو بصمة الطلب:
++// المسار والميثود والكود والدور، ومعاهم TraceId للربط بملف اللوج.
++public record ErrorLogDto(
++    int Id,
++    DateTime TimeStamp,
++    string? Level,
++    string? TraceId,
++    string? Path,
++    string? Method,
++    int? StatusCode,
++    int? DurationMs,
++    string? UserId,
++    string? UserRole,
++    string? Category);
+diff --git a/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQuery.cs b/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQuery.cs
+new file mode 100644
+index 0000000..c13a4d3
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQuery.cs
+@@ -0,0 +1,13 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Admin;
++
++namespace Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
++
++// قراءة سجل الأخطاء بترقيم صفحات: للحكيم بس، وفلترة اختيارية بالتصنيف
++// أو بنص في المسار.
++public record GetErrorLogsQuery(
++    int PageNumber,
++    int PageSize,
++    string? Category,
++    string? Search) : IRequest<PagedResult<ErrorLogDto>>;
+diff --git a/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQueryHandler.cs b/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQueryHandler.cs
+new file mode 100644
+index 0000000..e3f6abf
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Queries/GetErrorLogs/GetErrorLogsQueryHandler.cs
+@@ -0,0 +1,18 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Admin;
 +using Tawasol.Application.Interfaces.Services;
 +
-+namespace Tawasol.Application.BackgroundJobs;
++namespace Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
 +
-+/// <summary>
-+/// تنضيف يومي لجدول سجل الأخطاء: بالعمر أولاً، وبعدها الحد الأقصى لعدد الصفوف كشبكة أمان.
-+/// </summary>
-+public class LogCleanupJob(
-+    ILogMaintenanceService logMaintenanceService,
-+    IOptions<ErrorLogOptions> options,
-+    ILogger<LogCleanupJob> logger) : IInvocable
++public class GetErrorLogsQueryHandler(IErrorLogQueryService errorLogQueryService)
++    : IRequestHandler<GetErrorLogsQuery, PagedResult<ErrorLogDto>>
 +{
-+    public async Task Invoke()
-+    {
-+        var settings = options.Value;
-+        if (!settings.Enabled) return;
-+
-+        try
-+        {
-+            var deletedByAge = await logMaintenanceService.DeleteOlderThanAsync(CancellationToken.None);
-+            var deletedByCap = await logMaintenanceService.TrimToMaxRowsAsync(CancellationToken.None);
-+
-+            if (deletedByAge + deletedByCap > 0)
-+            {
-+                logger.LogInformation(
-+                    "تم تنضيف جدول اللوج: {ByAge} صف أقدم من {Days} يوم، و{ByCap} صف زيادة عن {MaxRows} صف",
-+                    deletedByAge, settings.RetentionDays, deletedByCap, settings.MaxRows);
-+            }
-+        }
-+        catch (Exception ex)
-+        {
-+            logger.LogError(ex, "فشل تنضيف جدول اللوج");
-+        }
-+    }
++    public Task<PagedResult<ErrorLogDto>> Handle(GetErrorLogsQuery request, CancellationToken ct)
++        => errorLogQueryService.GetAsync(
++            request.PageNumber,
++            request.PageSize,
++            request.Category,
++            request.Search,
++            ct);
 +}
-diff --git a/Tawasol.Application/Interfaces/Services/ILogMaintenanceService.cs b/Tawasol.Application/Interfaces/Services/ILogMaintenanceService.cs
+diff --git a/Tawasol.Application/Interfaces/Services/IErrorLogQueryService.cs b/Tawasol.Application/Interfaces/Services/IErrorLogQueryService.cs
 new file mode 100644
-index 0000000..c8d6882
+index 0000000..097105e
 --- /dev/null
-+++ b/Tawasol.Application/Interfaces/Services/ILogMaintenanceService.cs
-@@ -0,0 +1,13 @@
++++ b/Tawasol.Application/Interfaces/Services/IErrorLogQueryService.cs
+@@ -0,0 +1,15 @@
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Admin;
++
 +namespace Tawasol.Application.Interfaces.Services;
 +
-+/// <summary>
-+/// تنضيف جدول سجل الأخطاء: بالعمر وبالحد الأقصى لعدد الصفوف.
-+/// </summary>
-+public interface ILogMaintenanceService
++// قراءة سجل الأخطاء (التنفيذ في Infrastructure على جدول اللوج اللي Serilog بيكتب فيه).
++public interface IErrorLogQueryService
 +{
-+    // بيمسح الصفوف الأقدم من RetentionDays على دفعات
-+    Task<int> DeleteOlderThanAsync(CancellationToken cancellationToken);
-+
-+    // بيمسح الأقدم لحد ما الصفوف ترجع لـ MaxRows على دفعات
-+    Task<int> TrimToMaxRowsAsync(CancellationToken cancellationToken);
++    Task<PagedResult<ErrorLogDto>> GetAsync(
++        int pageNumber,
++        int pageSize,
++        string? category,
++        string? search,
++        CancellationToken ct = default);
 +}
-diff --git a/Tawasol.Infrastructure/Services/LogMaintenanceService.cs b/Tawasol.Infrastructure/Services/LogMaintenanceService.cs
+diff --git a/Tawasol.Infrastructure/DependencyInjection.cs b/Tawasol.Infrastructure/DependencyInjection.cs
+index de91520..7e72b40 100644
+--- a/Tawasol.Infrastructure/DependencyInjection.cs
++++ b/Tawasol.Infrastructure/DependencyInjection.cs
+@@ -84,6 +84,9 @@ public static class DependencyInjection
+         services.AddScoped<ICaseEventCollector, CaseEventCollector>();
+         services.AddScoped<CaseEventInterceptor>();
+ 
++        // قراءة سجل الأخطاء (جدول Serilog) لشاشة السجل في التطبيق
++        services.AddScoped<IErrorLogQueryService, ErrorLogQueryService>();
++
+         services.AddSignalR();
+ 
+         return services;
+diff --git a/Tawasol.Infrastructure/Services/ErrorLogQueryService.cs b/Tawasol.Infrastructure/Services/ErrorLogQueryService.cs
 new file mode 100644
-index 0000000..ece6d23
+index 0000000..2ebb9a2
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Services/LogMaintenanceService.cs
-@@ -0,0 +1,87 @@
-+using System.Text.RegularExpressions;
++++ b/Tawasol.Infrastructure/Services/ErrorLogQueryService.cs
+@@ -0,0 +1,139 @@
++using System.Data;
++using System.Data.Common;
 +using Microsoft.EntityFrameworkCore;
-+using Microsoft.Extensions.Logging;
 +using Microsoft.Extensions.Options;
++using Tawasol.Application.Common.Models;
 +using Tawasol.Application.Common.Settings;
++using Tawasol.Application.DTOs.Admin;
 +using Tawasol.Application.Interfaces.Services;
 +using Tawasol.Infrastructure.Persistence;
 +
 +namespace Tawasol.Infrastructure.Services;
 +
-+/// <summary>
-+/// مسح جدول اللوج على دفعات صغيرة عشان مفيش قفل طويل على الجدول.
-+/// كل دفعة استعلام واحد، وبين الدفعات وقفة قصيرة.
-+/// </summary>
-+public class LogMaintenanceService(
-+    AppDbContext dbContext,
-+    IOptions<ErrorLogOptions> options,
-+    ILogger<LogMaintenanceService> logger) : ILogMaintenanceService
++// قراءة جدول اللوج اللي Serilog بيكتب فيه. الجدول مش mapped في AppDbContext
++// (مش كيان بيزنس)، فبنقرأه بـSQL مباشر على نفس الاتصال.
++// قراءة بس، ومفيش أي تعديل على السجل من هنا.
++public class ErrorLogQueryService(AppDbContext context, IOptions<ErrorLogOptions> options)
++    : IErrorLogQueryService
 +{
-+    private const int BatchPauseMs = 200;
++    private const string Columns =
++        "Id, TimeStamp, Level, TraceId, Path, Method, StatusCode, DurationMs, UserId, UserRole, Category";
 +
-+    private readonly ErrorLogOptions _options = options.Value;
++    private readonly string _table = SafeTableName(options.Value.TableName);
 +
-+    public async Task<int> DeleteOlderThanAsync(CancellationToken cancellationToken)
++    public async Task<PagedResult<ErrorLogDto>> GetAsync(
++        int pageNumber,
++        int pageSize,
++        string? category,
++        string? search,
++        CancellationToken ct = default)
 +    {
-+        var table = TableName();
-+        var batchSize = BatchSize();
-+        var cutoff = DateTime.UtcNow.AddDays(-RetentionDays());
++        if (pageNumber < 1) pageNumber = 1;
++        if (pageSize is < 1 or > 100) pageSize = 25;
 +
-+        var sql = $"DELETE TOP ({{0}}) FROM [{table}] WHERE [TimeStamp] < {{1}}";
++        DbConnection connection = context.Database.GetDbConnection();
++        bool openedHere = connection.State != ConnectionState.Open;
++        if (openedHere) await connection.OpenAsync(ct);
 +
-+        var total = 0;
-+        while (!cancellationToken.IsCancellationRequested)
++        try
 +        {
-+            var deleted = await dbContext.Database.ExecuteSqlRawAsync(
-+                sql, new object?[] { batchSize, cutoff }, cancellationToken);
++            int total = await CountAsync(connection, category, search, ct);
++            List<ErrorLogDto> items = await ReadAsync(connection, pageNumber, pageSize, category, search, ct);
++            return PagedResult<ErrorLogDto>.Success(items, total, pageNumber, pageSize);
++        }
++        finally
++        {
++            if (openedHere) await connection.CloseAsync();
++        }
++    }
 +
-+            total += deleted;
-+            if (deleted < batchSize) break;
++    private async Task<int> CountAsync(
++        DbConnection connection, string? category, string? search, CancellationToken ct)
++    {
++        await using DbCommand command = connection.CreateCommand();
++        command.CommandText = $"SELECT COUNT(1) FROM [{_table}]" + Where(category, search, command);
 +
-+            await Task.Delay(BatchPauseMs, cancellationToken);
++        object? value = await command.ExecuteScalarAsync(ct);
++        return value is null or DBNull ? 0 : Convert.ToInt32(value);
++    }
++
++    private async Task<List<ErrorLogDto>> ReadAsync(
++        DbConnection connection, int pageNumber, int pageSize, string? category, string? search, CancellationToken ct)
++    {
++        await using DbCommand command = connection.CreateCommand();
++        command.CommandText =
++            $"SELECT {Columns} FROM [{_table}]" +
++            Where(category, search, command) +
++            " ORDER BY Id DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY";
++
++        AddParameter(command, "@skip", (pageNumber - 1) * pageSize);
++        AddParameter(command, "@take", pageSize);
++
++        List<ErrorLogDto> items = new();
++        await using DbDataReader reader = await command.ExecuteReaderAsync(ct);
++        while (await reader.ReadAsync(ct))
++        {
++            items.Add(new ErrorLogDto(
++                Id: reader.GetInt32(0),
++                TimeStamp: reader.GetDateTime(1),
++                Level: Text(reader, 2),
++                TraceId: Text(reader, 3),
++                Path: Text(reader, 4),
++                Method: Text(reader, 5),
++                StatusCode: Number(reader, 6),
++                DurationMs: Number(reader, 7),
++                UserId: Text(reader, 8),
++                UserRole: Text(reader, 9),
++                Category: Text(reader, 10)));
 +        }
 +
-+        return total;
++        return items;
 +    }
 +
-+    public async Task<int> TrimToMaxRowsAsync(CancellationToken cancellationToken)
++    private static string Where(string? category, string? search, DbCommand command)
 +    {
-+        var table = TableName();
-+        var batchSize = BatchSize();
-+        var maxRows = MaxRows();
++        string where = string.Empty;
 +
-+        // بيحذف الأقدم من الصف رقم maxRows، ولو الصفوف أقل من الحد مفيش حاجة بتتحذف
-+        var sql =
-+            $"DELETE TOP ({{0}}) FROM [{table}] WHERE [Id] < (" +
-+            $"SELECT MIN([Id]) FROM (SELECT TOP ({{1}}) [Id] FROM [{table}] ORDER BY [Id] DESC) AS newest)";
-+
-+        var total = 0;
-+        while (!cancellationToken.IsCancellationRequested)
++        if (!string.IsNullOrWhiteSpace(category))
 +        {
-+            var deleted = await dbContext.Database.ExecuteSqlRawAsync(
-+                sql, new object?[] { batchSize, maxRows }, cancellationToken);
-+
-+            total += deleted;
-+            if (deleted < batchSize) break;
-+
-+            await Task.Delay(BatchPauseMs, cancellationToken);
++            where += " AND Category = @category";
++            AddParameter(command, "@category", category.Trim());
 +        }
 +
-+        return total;
++        if (!string.IsNullOrWhiteSpace(search))
++        {
++            where += " AND Path LIKE @search";
++            AddParameter(command, "@search", $"%{search.Trim()}%");
++        }
++
++        return where.Length == 0 ? string.Empty : " WHERE 1=1" + where;
 +    }
 +
-+    // اسم الجدول بيتحط في الاستعلام، فبنقبله لو حروف وأرقام وشرطة سفلية بس
-+    private string TableName()
++    private static void AddParameter(DbCommand command, string name, object value)
 +    {
-+        var name = _options.TableName;
-+        if (!string.IsNullOrWhiteSpace(name) && Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$"))
-+            return name;
-+
-+        logger.LogWarning("اسم جدول اللوج غير صالح في الإعداد، سيتم استخدام Logs");
-+        return "Logs";
++        DbParameter parameter = command.CreateParameter();
++        parameter.ParameterName = name;
++        parameter.Value = value;
++        command.Parameters.Add(parameter);
 +    }
 +
-+    private int RetentionDays() => Math.Max(1, _options.RetentionDays);
-+    private int MaxRows() => Math.Max(1, _options.MaxRows);
-+    private int BatchSize() => Math.Clamp(_options.BatchSize, 1, 100_000);
++    private static string? Text(DbDataReader reader, int index)
++        => reader.IsDBNull(index) ? null : reader.GetString(index);
++
++    private static int? Number(DbDataReader reader, int index)
++        => reader.IsDBNull(index) ? null : Convert.ToInt32(reader.GetValue(index));
++
++    // اسم الجدول بييجي من الإعدادات، فبنقبل حروف وأرقام وأندر سكور بس.
++    private static string SafeTableName(string? configured)
++    {
++        string name = string.IsNullOrWhiteSpace(configured) ? "Logs" : configured.Trim();
++
++        foreach (char c in name)
++        {
++            if (!char.IsLetterOrDigit(c) && c != '_')
++                return "Logs";
++        }
++
++        return name;
++    }
 +}

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Infrastructure.Persistence.Repositories;
@@ -15,6 +16,14 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
     public async Task<List<Donation>> GetByDonorIdAsync(Guid donationId, CancellationToken ct)
     {
         return await context.Donations.Where(d => d.DonorId == donationId).ToListAsync(cancellationToken: ct);
+    }
+
+    public async Task<List<Donation>> GetByStatusAsync(DonationStatus status, CancellationToken ct = default)
+    {
+        return await context.Donations
+            .Where(d => d.Status == status)
+            .OrderBy(d => d.CreatedAt)
+            .ToListAsync(ct);
     }
 
     public void Delete(Donation donation)

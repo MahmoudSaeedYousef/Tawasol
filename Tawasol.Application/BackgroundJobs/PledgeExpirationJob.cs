@@ -23,7 +23,7 @@ public class PledgeExpirationJob(
 
         // 1. 🚀 جلب كل حركات التبرع العيني الملعقة (Pending) من الـ Repository
         var pendingDonations = await inKindDonationRepository.GetAllAsync(d => d.Status == DonationStatus.Pending);
-        
+
         var cancellationThreshold = DateTime.UtcNow.AddHours(-48);
         var reminderThreshold = DateTime.UtcNow.AddHours(-24);
 
@@ -50,28 +50,25 @@ public class PledgeExpirationJob(
 
         try
         {
+            // 🚀 التعهد المعلّق مابيحجزش كمية في البند من الأصل (الحجز بيحصل بعد
+            // قبول الحكيم)، فمفيش كمية نرجّعها هنا. بنجيب البند لاسمه في الإشعار بس.
             var item = await caseItemRepository.GetByIdAsync(donation.CaseItemId, ct);
             if (item == null)
             {
-                await unitOfWork.RollbackTransactionAsync(ct);
                 logger.LogWarning($"Case item {donation.CaseItemId} not found for expired donation {donation.Id}");
-                return;
             }
 
-            // 🚀 التعديل 2: تراجع عن الكمية المحددة الخاصة بالمتبرع ده فقط داخل الـ Domain Entity
-            item.RevertPledge(donation.Quantity);
-            caseItemRepository.Update(item);
+            // إلغاء/رفض حركة التبرع العيني دي بالتحديد
+            donation.Reject();
+            await inKindDonationRepository.Update(donation, ct);
 
-            // 🚀 التعديل 3: إلغاء/رفض حركة التبرع العيني دي بالتحديد وتحويلها لـ Cancelled أو Rejected
-            donation.Reject(); // أو donation.Cancel() حسب الميثود عندك
-            inKindDonationRepository.Update(donation);
-
-            // 🚀 التعديل 4: إشعار المتبرع المتأخر بأدب
+            // إشعار المتبرع المتأخر بأدب
             var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
             if (donor != null)
             {
+                var itemName = item?.Name ?? "عنصر";
                 var title = "تحديث حالة التعهد";
-                var message = $"التعهد الخاص بك لـ ({item.Name}) بعدد ({donation.Quantity}) تم إلغاؤه تلقائياً لعدم التسليم خلال 48 ساعة. نرجو أن تكون بخير.";
+                var message = $"التعهد الخاص بك لـ ({itemName}) بعدد ({donation.Quantity}) تم إلغاؤه تلقائياً لعدم التسليم خلال 48 ساعة. نرجو أن تكون بخير.";
 
                 // خط الدفاع المعماري لكسر لغم الـ TKey Compilation
                 Guid donorId = donor.Id;
@@ -86,7 +83,7 @@ public class PledgeExpirationJob(
             }
 
             await unitOfWork.CommitTransactionAsync(ct);
-            logger.LogInformation($"Successfully expired and reverted {donation.Quantity} units for donation {donation.Id}");
+            logger.LogInformation($"Successfully expired pending pledge {donation.Id} (quantity {donation.Quantity}, no quantity was reserved)");
         }
         catch (Exception ex)
         {

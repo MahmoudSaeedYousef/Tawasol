@@ -58,6 +58,10 @@ public class DonateToFundCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyFundDonationCreatedAsync(donation.Id, donation.Amount ?? 0, donation.DonorId);
+
+        // نفس الإشعار للحكيم: التبرع للصندوق كمان بيتنشر للحكيم عشان يتراجع
+        await caseUpdateService.NotifyDonationPendingCreatedAsync(
+            donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
     
         return Result<Guid>.Success(donation.Id, "Fund donation submitted for verification.");
     }

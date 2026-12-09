@@ -49,6 +49,19 @@ namespace Tawasol.Infrastructure.Services
                     new { CaseId = caseId, ItemId = itemId, Status = "Cancelled" }),
                 RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
 
+        // قبول الحكيم للتعهد: الكمية بتحجز في البند، فكل شاشات الحالة لازم تتحدّث
+        public Task NotifyPledgeAcceptedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId) =>
+            PublishAsync(
+                new CaseEventEnvelope("PledgeAccepted", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, ItemId = itemId, PledgeId = pledgeId, Status = "Verified" }),
+                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+
+        public Task NotifyPledgeRejectedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId) =>
+            PublishAsync(
+                new CaseEventEnvelope("PledgeRejected", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, ItemId = itemId, PledgeId = pledgeId, Status = "Rejected" }),
+                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+
         public Task NotifyCaseCreatedAsync(Guid caseId, string title, string status, string caseType, Guid createdBy) =>
             PublishAsync(
                 new CaseEventEnvelope("CaseCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
@@ -114,6 +127,18 @@ namespace Tawasol.Infrastructure.Services
             return PublishAsync(
                 new CaseEventEnvelope("DonationRejected", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { DonationId = donationId, CaseId = caseId, Reason = reason, DonorId = donorId }),
+                groups.ToArray());
+        }
+
+        // تبرع مالي جديد مستني مراجعة: الحكيم لازم يعرف بيه من غير ما يفتح الشاشة
+        public Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId)
+        {
+            var groups = new List<string> { RealtimeGroups.Role("Hakim") };
+            if (caseId.HasValue) groups.Add(RealtimeGroups.Case(caseId.Value));
+
+            return PublishAsync(
+                new CaseEventEnvelope("DonationPendingCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, DonationId = donationId, Amount = amount, Status = "Pending" }),
                 groups.ToArray());
         }
 

@@ -5,14 +5,18 @@ using Microsoft.AspNetCore.Mvc;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Application.Features.Donations.Commands.AcceptPledge;
 using Tawasol.Application.Features.Donations.Commands.ConfirmDelivery;
 using Tawasol.Application.Features.Donations.Commands.Donate;
 using Tawasol.Application.Features.Donations.Commands.DonateToFund;
 using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectDonation;
+using Tawasol.Application.Features.Donations.Commands.RejectPledge;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
+using Tawasol.Application.Features.Donations.Queries.GetPendingDonations;
+using Tawasol.Application.Features.Donations.Queries.GetPendingPledges;
 using Tawasol.Domain.Enums;
 
 namespace Tawasol.API.Endpoints;
@@ -140,6 +144,42 @@ public static class DonationEndpoints
             return Results.Ok(result);
         })
         .WithName("RejectDonation");
+
+        // ───────── التبرعات المالية المستنية قرار الحكيم ─────────
+
+        // قائمة التبرعات المالية اللي لسه Pending، سواء على حالة أو على الصندوق
+        group.MapGet("/pending", [Authorize(Roles = "Hakim")] async (ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetPendingDonationsQuery(), ct);
+            return Results.Ok(result);
+        })
+        .WithName("GetPendingDonations");
+
+        // ───────── التعهدات العينية المستنية قرار الحكيم ─────────
+
+        // قائمة التعهدات اللي لسه Pending، ومعاها بيانات البند والمتبرع والوقت الباقي قبل الإلغاء الأوتوماتيك
+        group.MapGet("/pending-pledges", [Authorize(Roles = "Hakim")] async (ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetPendingPledgesQuery(), ct);
+            return Results.Ok(result);
+        })
+        .WithName("GetPendingPledges");
+
+        // قبول التعهد: بيحجز الكمية في البند ويحوّل الحالة لـ Verified
+        group.MapPatch("/pledges/{id:guid}/accept", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new AcceptPledgeCommand(id), ct);
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
+        })
+        .WithName("AcceptPledge");
+
+        // رفض التعهد: مفيش كمية محجوزة ترجع
+        group.MapPatch("/pledges/{id:guid}/reject", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new RejectPledgeCommand(id), ct);
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
+        })
+        .WithName("RejectPledge");
 
         group.MapGet("/my-history", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
         {

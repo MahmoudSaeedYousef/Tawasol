@@ -113,6 +113,14 @@ public class ConfirmDeliveryCommandHandler(
             // حفظ صورة إثبات التسليم ميدانياً
             var proofUrl = await fileService.SaveFileAsync(request.DeliveryPhoto.Stream, request.DeliveryPhoto.FileName, "deliveries", ct);
 
+            // 🚀 التعهد المعلّق مابيحجزش كمية في البند، فتأكيد التسليم نفسه هو القبول:
+            // بنحجز كمية التعهد قبل ما نسجّل التسليم، وإلا Fulfill هيرفض.
+            if (donation.Status == DonationStatus.Pending)
+            {
+                item.Pledge(donation.Quantity);
+                donation.Verify();
+            }
+
             // 🚀 التعديل 3: تسليم الكمية المحددة داخل الـ Domain Entity
             item.Fulfill(request.DeliveredQuantity);
             caseItemRepository.Update(item);

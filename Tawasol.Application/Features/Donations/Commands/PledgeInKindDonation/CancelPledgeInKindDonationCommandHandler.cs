@@ -2,19 +2,10 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
-using Tawasol.Domain.Entities;
-using Tawasol.Domain.Interfaces;
-using Tawasol.Domain.Interfaces.Repositories;
-using System;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using MediatR;
-using Tawasol.Application.Common.Models;
-using Tawasol.Application.Interfaces;
-using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
+using Tawasol.Domain.Interfaces;
+using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 
@@ -41,13 +32,22 @@ public class CancelPledgeInKindDonationCommandHandler(
         if (donation.DonorId != request.DonorId)
             return Result<Guid>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بإلغاء تعهد لا يخصك.");
 
-        try
+        // التعهد اللي اتسلم خلاص مش بيتلغي
+        if (donation.Status == DonationStatus.Delivered)
+            return Result<Guid>.Failure("التعهد ده اتسلم بالفعل، مش ممكن يتلغي.");
+
+        // 🚀 الكمية بقت بتتحجز في البند بعد قبول الحكيم بس، فبنرجعها هنا
+        // لو التعهد كان مقبول. التعهد اللي لسه مستني ماحجزش حاجة أصلاً.
+        if (donation.Status == DonationStatus.Verified)
         {
-            item.RevertPledge(request.Quantity);
-        }
-        catch (DomainException ex)
-        {
-            return Result<Guid>.Failure(ex.Message);
+            try
+            {
+                item.RevertPledge(donation.Quantity);
+            }
+            catch (DomainException ex)
+            {
+                return Result<Guid>.Failure(ex.Message);
+            }
         }
 
         donation.Status = DonationStatus.Cancelled;

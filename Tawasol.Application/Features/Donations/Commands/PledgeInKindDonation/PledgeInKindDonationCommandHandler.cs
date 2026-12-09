@@ -2,18 +2,9 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
-using System;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using MediatR;
-using Tawasol.Application.Common.Models;
-using Tawasol.Application.Interfaces;
-using Tawasol.Domain.Entities;
-using Tawasol.Domain.Enums;
-using Tawasol.Domain.Exceptions;
 
 namespace Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 
@@ -36,36 +27,41 @@ public class PledgeInKindDonationCommandHandler(
         if (@case.Status != CaseStatus.Published)
             return Result<Guid>.Failure("لا يمكن التعهد إلا على حالة منشورة.");
 
-        try
-        {
-            // 🚀 التعديل 1: التعهد بالكمية المطلوبة داخل الـ Domain ( DDD Encapsulation)
-            // الميثود دي جواها هتحسب الـ RemainingAmount وتزود الـ PledgedAmount أوتوماتيكياً
-            item.Pledge(request.Quantity);
-        }
-        catch (DomainException ex)
-        {
-            // لو الكمية المطلوبة أكبر من المتبقي، الـ Domain هيطرد الحركة ونرد بـ Failure صريح للموبايل
-            return Result<Guid>.Failure(ex.Message);
-        }
+        if (request.Quantity <= 0)
+            return Result<Guid>.Failure("يجب أن تكون كمية التعهد أكبر من الصفر.");
 
-        // 🚀 التعديل 2: تمرير الـ Quantity لحركة التبرع العيني عشان تتسيف في الـ DB 
-        // (تأكد من إضافة حقل Quantity في الـ Constructor بتاع الـ InKindDonation entity)
+        if (item.Status == CaseItemStatus.Delivered)
+            return Result<Guid>.Failure("هذا العنصر تم تسليمه بالكامل للمستفيد بالفعل.");
+
+        // 🚀 التعهد بقى مايحجزش كمية في البند. الكمية بتتحجز في AcceptPledgeCommand
+        // بعد قبول الحكيم. عشان كده المتاح للتعهد = المتبقي في البند ناقص
+        // التعهدات اللي لسه مستنية القرار، وإلا ممكن نتعهد بأكتر من المطلوب.
+        var pledgesOnItem = await inKindDonationRepository.GetByCaseItemIdAsync(item.Id, ct);
+        var pendingQuantity = pledgesOnItem
+            .Where(d => d.Status == DonationStatus.Pending)
+            .Sum(d => d.Quantity);
+
+        var availableToPledge = item.RemainingAmount - pendingQuantity;
+        if (request.Quantity > availableToPledge)
+            return Result<Guid>.Failure(
+                $"الكمية المطلوبة ({request.Quantity}) أكبر من الكمية المتاحة للتعهد ({availableToPledge}).");
+
         var donation = new InKindDonation(
-            request.DonorId, 
-            request.CaseItemId, 
-            request.Condition, 
-            request.Quantity, 
+            request.DonorId,
+            request.CaseItemId,
+            request.Condition,
+            request.Quantity,
             request.EvidencePhotoUrl
         );
-        
+
         await inKindDonationRepository.AddAsync(donation, ct);
 
         // حفظ التغييرات في سياق واحد مجمع (AppDbContext الموحد)
         await unitOfWork.SaveChangesAsync(ct);
 
-        // إرسال إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
+        // إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
         await caseUpdateService.NotifyPledgeCreatedAsync(request.CaseId, request.CaseItemId, request.DonorId);
 
-        return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد بالكمية المطلوبة بنجاح.");
+        return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد، وهو مستني قبول الحكيم.");
     }
 }

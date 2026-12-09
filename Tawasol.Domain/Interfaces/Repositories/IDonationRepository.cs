@@ -1,4 +1,5 @@
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 
 namespace Tawasol.Domain.Interfaces.Repositories;
 
@@ -7,6 +8,9 @@ public interface IDonationRepository
     Task AddAsync(Donation donation, CancellationToken ct = default);
     Task<Donation> GetByIdAsync(Guid donationId, CancellationToken ct);
     Task<List<Donation>> GetByDonorIdAsync(Guid donationId, CancellationToken ct);
+
+    // كل التبرعات اللي حالتها كذا (بيتستخدم في طابور مراجعة الحكيم)
+    Task<List<Donation>> GetByStatusAsync(DonationStatus status, CancellationToken ct = default);
 
     // حذف نهائي لتبرع مالي (بيتستخدم عند حذف الحالة مع تبرعاتها)
     void Delete(Donation donation);

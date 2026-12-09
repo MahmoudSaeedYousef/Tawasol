@@ -1,0 +1,47 @@
+using MediatR;
+using Tawasol.Application.Common.Models;
+using Tawasol.Application.DTOs.Donations;
+using Tawasol.Domain.Enums;
+using Tawasol.Domain.Interfaces.Repositories;
+
+namespace Tawasol.Application.Features.Donations.Queries.GetPendingDonations;
+
+public class GetPendingDonationsQueryHandler(
+    IDonationRepository donationRepository,
+    ICaseRepository caseRepository,
+    IUserRepository userRepository)
+    : IRequestHandler<GetPendingDonationsQuery, Result<List<PendingDonationDto>>>
+{
+    public async Task<Result<List<PendingDonationDto>>> Handle(GetPendingDonationsQuery request, CancellationToken ct)
+    {
+        var pendingDonations = await donationRepository.GetByStatusAsync(DonationStatus.Pending, ct);
+        var dtos = new List<PendingDonationDto>();
+
+        // الأقدم الأول، عشان اللي مستني أطول وقت يتراجع الأول
+        foreach (var donation in pendingDonations.OrderBy(d => d.CreatedAt))
+        {
+            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
+
+            string? caseTitle = null;
+            if (donation.CaseId.HasValue)
+            {
+                var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
+                caseTitle = @case?.Title;
+            }
+
+            dtos.Add(new PendingDonationDto
+            {
+                Id = donation.Id,
+                DonorId = donation.DonorId,
+                DonorName = donor?.FullName ?? "متبرع",
+                Amount = donation.Amount ?? 0,
+                CaseId = donation.CaseId,
+                CaseTitle = caseTitle,
+                ProofPictureUrl = donation.ProofPictureUrl,
+                CreatedAt = donation.CreatedAt
+            });
+        }
+
+        return Result<List<PendingDonationDto>>.Success(dtos);
+    }
+}

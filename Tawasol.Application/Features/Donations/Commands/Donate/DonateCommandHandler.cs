@@ -12,7 +12,8 @@ public class DonateCommandHandler(
     IDonationRepository donationRepository,
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
-    IFileService fileService)
+    IFileService fileService,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<DonateCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateCommand request, CancellationToken ct)
@@ -35,7 +36,11 @@ public class DonateCommandHandler(
         
         await donationRepository.AddAsync(donation, ct);
         await unitOfWork.SaveChangesAsync(ct);
-        
+
+        // الحكيم يعرف إن فيه تبرع مستني مراجعة، والتبرع نفسه لسه Pending
+        await caseUpdateService.NotifyDonationPendingCreatedAsync(
+            donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
+
         return Result<Guid>.Success(donation.Id, "Donation submitted for verification.");
     }
 }

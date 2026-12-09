@@ -1,172 +1,240 @@
-diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
-index 974b138..e751481 100644
---- a/Tawasol.API/Endpoints/CaseEndpoints.cs
-+++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
-@@ -16,2 +16,3 @@ using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
- using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
-+using Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
- using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
-@@ -323,2 +324,12 @@ public static class CaseEndpoints
-             .WithName("RequestFieldResearchCase");
+diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
+index ee1155c..e62e465 100644
+--- a/Tawasol.API/Endpoints/DonationEndpoints.cs
++++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
+@@ -15,6 +15,7 @@ using Tawasol.Application.Features.Donations.Commands.RejectPledge;
+ using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
+ using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
+ using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
++using Tawasol.Application.Features.Donations.Queries.GetPendingDonations;
+ using Tawasol.Application.Features.Donations.Queries.GetPendingPledges;
+ using Tawasol.Domain.Enums;
+ 
+@@ -144,6 +145,16 @@ public static class DonationEndpoints
+         })
+         .WithName("RejectDonation");
+ 
++        // ───────── التبرعات المالية المستنية قرار الحكيم ─────────
 +
-+        // استعجال الحالة أو إلغاؤه من شاشة التفاصيل — الحكيم بس.
-+        group.MapPatch("/{id:guid}/urgency", [Authorize(Roles = "Hakim")]
-+                async (Guid id, [FromBody] SetCaseUrgencyRequestDto body, ClaimsPrincipal user, ISender mediator) =>
-+                {
-+                    var updatedBy = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-+                    var result = await mediator.Send(new SetCaseUrgencyCommand(id, body.IsUrgent, updatedBy));
-+                    return Results.Ok(result);
-+                })
-+            .WithName("SetCaseUrgency");
++        // قائمة التبرعات المالية اللي لسه Pending، سواء على حالة أو على الصندوق
++        group.MapGet("/pending", [Authorize(Roles = "Hakim")] async (ISender mediator, CancellationToken ct) =>
++        {
++            var result = await mediator.Send(new GetPendingDonationsQuery(), ct);
++            return Results.Ok(result);
++        })
++        .WithName("GetPendingDonations");
++
+         // ───────── التعهدات العينية المستنية قرار الحكيم ─────────
+ 
+         // قائمة التعهدات اللي لسه Pending، ومعاها بيانات البند والمتبرع والوقت الباقي قبل الإلغاء الأوتوماتيك
+diff --git a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
+new file mode 100644
+index 0000000..b0e5923
+--- /dev/null
++++ b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
+@@ -0,0 +1,14 @@
++namespace Tawasol.Application.DTOs.Donations;
++
++// تبرع مالي مستني قرار الحكيم: على حالة أو على الصندوق العام
++public class PendingDonationDto
++{
++    public Guid Id { get; set; }
++    public Guid DonorId { get; set; }
++    public string DonorName { get; set; } = string.Empty;
++    public decimal Amount { get; set; }
++    public Guid? CaseId { get; set; }
++    public string? CaseTitle { get; set; }
++    public string? ProofPictureUrl { get; set; }
++    public DateTime CreatedAt { get; set; }
++}
+diff --git a/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommandHandler.cs
+index 5c813e0..179773c 100644
+--- a/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommandHandler.cs
+@@ -12,7 +12,8 @@ public class DonateCommandHandler(
+     IDonationRepository donationRepository,
+     ICaseRepository caseRepository,
+     IUnitOfWork unitOfWork,
+-    IFileService fileService)
++    IFileService fileService,
++    ICaseUpdateService caseUpdateService)
+     : IRequestHandler<DonateCommand, Result<Guid>>
+ {
+     public async Task<Result<Guid>> Handle(DonateCommand request, CancellationToken ct)
+@@ -35,7 +36,11 @@ public class DonateCommandHandler(
+         
+         await donationRepository.AddAsync(donation, ct);
+         await unitOfWork.SaveChangesAsync(ct);
+-        
++
++        // الحكيم يعرف إن فيه تبرع مستني مراجعة، والتبرع نفسه لسه Pending
++        await caseUpdateService.NotifyDonationPendingCreatedAsync(
++            donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
++
+         return Result<Guid>.Success(donation.Id, "Donation submitted for verification.");
      }
-diff --git a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-index 9fe6cd3..62a75cd 100644
---- a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-+++ b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-@@ -11,2 +11,9 @@ public class CaseResponseDto
-     public decimal CollectedAmount { get; set; }
+ }
+diff --git a/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
+index 520f917..87990c8 100644
+--- a/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
+@@ -58,6 +58,10 @@ public class DonateToFundCommandHandler(
+         await unitOfWork.SaveChangesAsync(ct);
+ 
+         await caseUpdateService.NotifyFundDonationCreatedAsync(donation.Id, donation.Amount ?? 0, donation.DonorId);
 +
-+    /// <summary>0 أو null = عادية، 1-4 = مستعجلة (1 أعلى).</summary>
-+    public int? Priority { get; set; }
-+
-+    /// <summary>نفس معنى Priority لكن كـ bool جاهز للموبايل.</summary>
-+    public bool IsUrgent { get; set; }
-+
-     public string Status { get; set; } = string.Empty;
-diff --git a/Tawasol.Application/DTOs/Cases/SetCaseUrgencyRequestDto.cs b/Tawasol.Application/DTOs/Cases/SetCaseUrgencyRequestDto.cs
++        // نفس الإشعار للحكيم: التبرع للصندوق كمان بيتنشر للحكيم عشان يتراجع
++        await caseUpdateService.NotifyDonationPendingCreatedAsync(
++            donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
+     
+         return Result<Guid>.Success(donation.Id, "Fund donation submitted for verification.");
+     }
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQuery.cs b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQuery.cs
 new file mode 100644
-index 0000000..4fc5815
+index 0000000..ec05aba
 --- /dev/null
-+++ b/Tawasol.Application/DTOs/Cases/SetCaseUrgencyRequestDto.cs
-@@ -0,0 +1,3 @@
-+namespace Tawasol.Application.DTOs.Cases;
-+
-+public record SetCaseUrgencyRequestDto(bool IsUrgent);
-diff --git a/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommand.cs b/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommand.cs
-new file mode 100644
-index 0000000..4c492a1
---- /dev/null
-+++ b/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommand.cs
-@@ -0,0 +1,10 @@
++++ b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQuery.cs
+@@ -0,0 +1,8 @@
 +using MediatR;
 +using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Donations;
 +
-+namespace Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
++namespace Tawasol.Application.Features.Donations.Queries.GetPendingDonations;
 +
-+/// <summary>
-+/// تحويل الحالة لمستعجلة أو إلغاء استعجالها من شاشة تفاصيل الحالة.
-+/// الحكيم بس اللي بيستخدمها (الصلاحية متظبطة على الـ endpoint).
-+/// </summary>
-+public record SetCaseUrgencyCommand(Guid CaseId, bool IsUrgent, Guid UpdatedBy) : IRequest<Result<bool>>;
-diff --git a/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommandHandler.cs
++// قائمة التبرعات المالية المستنية قرار الحكيم (قبول أو رفض)
++public record GetPendingDonationsQuery() : IRequest<Result<List<PendingDonationDto>>>;
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
 new file mode 100644
-index 0000000..9fb3095
+index 0000000..90c323e
 --- /dev/null
-+++ b/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommandHandler.cs
-@@ -0,0 +1,34 @@
++++ b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
+@@ -0,0 +1,47 @@
 +using MediatR;
 +using Tawasol.Application.Common.Models;
-+using Tawasol.Domain.Entities;
-+using Tawasol.Domain.Interfaces;
++using Tawasol.Application.DTOs.Donations;
++using Tawasol.Domain.Enums;
 +using Tawasol.Domain.Interfaces.Repositories;
 +
-+namespace Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
++namespace Tawasol.Application.Features.Donations.Queries.GetPendingDonations;
 +
-+public class SetCaseUrgencyCommandHandler(
++public class GetPendingDonationsQueryHandler(
++    IDonationRepository donationRepository,
 +    ICaseRepository caseRepository,
-+    IUnitOfWork unitOfWork)
-+    : IRequestHandler<SetCaseUrgencyCommand, Result<bool>>
++    IUserRepository userRepository)
++    : IRequestHandler<GetPendingDonationsQuery, Result<List<PendingDonationDto>>>
 +{
-+    public async Task<Result<bool>> Handle(SetCaseUrgencyCommand request, CancellationToken ct)
++    public async Task<Result<List<PendingDonationDto>>> Handle(GetPendingDonationsQuery request, CancellationToken ct)
 +    {
-+        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
-+        if (@case == null)
-+            return Result<bool>.Failure("Case not found.");
++        var pendingDonations = await donationRepository.GetByStatusAsync(DonationStatus.Pending, ct);
++        var dtos = new List<PendingDonationDto>();
 +
-+        // مفيش تغيير فعلي: بنرجّع نجاح من غير ما نكتب حدث في السجل.
-+        if (@case.IsUrgent() == request.IsUrgent)
-+            return Result<bool>.Success(true,
-+                request.IsUrgent ? "الحالة مستعجلة بالفعل." : "الحالة عادية بالفعل.");
-+
-+        // الأولوية بتتغير على الكيان، والـ CaseEventInterceptor بيسجّل
-+        // UrgencyChanged في تايم لاين الحالة لوحده.
-+        @case.SetUrgency(request.IsUrgent);
-+
-+        await unitOfWork.SaveChangesAsync(ct);
-+
-+        return Result<bool>.Success(true,
-+            request.IsUrgent ? "تم تحويل الحالة إلى مستعجلة." : "تم إلغاء استعجال الحالة.");
-+    }
-+}
-diff --git a/Tawasol.Application/Mappings/CaseMappingProfile.cs b/Tawasol.Application/Mappings/CaseMappingProfile.cs
-index 3a9a6fe..bee243b 100644
---- a/Tawasol.Application/Mappings/CaseMappingProfile.cs
-+++ b/Tawasol.Application/Mappings/CaseMappingProfile.cs
-@@ -28,2 +28,4 @@ public class CaseMappingProfile : Profile
-             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
-+            // Priority بيتعمل بالاسم، وIsUrgent محسوب من نفس النطاق اللي الفلتر بيقراه.
-+            .ForMember(dest => dest.IsUrgent, opt => opt.MapFrom(src => src.Priority > 0 && src.Priority < 5))
-             .ForMember(dest => dest.ExtraDetails, opt => opt.MapFrom(src => src.ExtraDetails))
-diff --git a/Tawasol.Domain/Entities/CaseEvent.cs b/Tawasol.Domain/Entities/CaseEvent.cs
-index 5f03b80..7bd9889 100644
---- a/Tawasol.Domain/Entities/CaseEvent.cs
-+++ b/Tawasol.Domain/Entities/CaseEvent.cs
-@@ -73,2 +73,3 @@ public static class CaseEventTypes
-     public const string TargetAmountUpdated = "TargetAmountUpdated";
-+    public const string UrgencyChanged = "UrgencyChanged";
-     public const string ItemAdded = "ItemAdded";
-diff --git a/Tawasol.Domain/Entities/CaseUrgencyExtensions.cs b/Tawasol.Domain/Entities/CaseUrgencyExtensions.cs
-new file mode 100644
-index 0000000..aec179e
---- /dev/null
-+++ b/Tawasol.Domain/Entities/CaseUrgencyExtensions.cs
-@@ -0,0 +1,29 @@
-+namespace Tawasol.Domain.Entities;
-+
-+/// <summary>
-+/// استعجال الحالة، مكتوبة extension methods عشان كيان <see cref="Case"/> نفسه
-+/// يفضل زي ما هو من غير أي تعديل عليه.
-+/// النطاق نفسه اللي فلتر isUrgent بيقراه في CaseRepository.GetCasesPagedAsync:
-+/// الأولوية 1-4 مستعجلة (1 أعلى)، و0 أو null عادية.
-+/// </summary>
-+public static class CaseUrgencyExtensions
-+{
-+    /// <summary>الحالة مستعجلة ولا لأ.</summary>
-+    public static bool IsUrgent(this Case @case) => @case.Priority is > 0 and < 5;
-+
-+    /// <summary>
-+    /// تحويل الحالة لمستعجلة أو رجوعها عادية.
-+    /// لو كانت مستعجلة أصلاً بدرجة معينة (1-4) بنسيب درجتها زي ما هي،
-+    /// ولو اتشالت بترجع 0.
-+    /// </summary>
-+    public static void SetUrgency(this Case @case, bool isUrgent)
-+    {
-+        if (isUrgent)
++        // الأقدم الأول، عشان اللي مستني أطول وقت يتراجع الأول
++        foreach (var donation in pendingDonations.OrderBy(d => d.CreatedAt))
 +        {
-+            if (!@case.IsUrgent()) @case.Priority = 1;
-+            return;
++            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
++
++            string? caseTitle = null;
++            if (donation.CaseId.HasValue)
++            {
++                var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
++                caseTitle = @case?.Title;
++            }
++
++            dtos.Add(new PendingDonationDto
++            {
++                Id = donation.Id,
++                DonorId = donation.DonorId,
++                DonorName = donor?.FullName ?? "متبرع",
++                Amount = donation.Amount ?? 0,
++                CaseId = donation.CaseId,
++                CaseTitle = caseTitle,
++                ProofPictureUrl = donation.ProofPictureUrl,
++                CreatedAt = donation.CreatedAt
++            });
 +        }
 +
-+        @case.Priority = 0;
++        return Result<List<PendingDonationDto>>.Success(dtos);
 +    }
 +}
-diff --git a/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs b/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
-index a199cd4..be72e19 100644
---- a/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
-+++ b/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
-@@ -295,2 +295,15 @@ public sealed class CaseEventInterceptor(
-         }
-+
-+        // الأولوية: الحكيم بيحوّل الحالة لمستعجلة أو عادية من شاشة التفاصيل.
-+        var priority = entry.Property(nameof(Case.Priority));
-+        if (HasChanged(priority))
-+        {
-+            events.Add(New(entity.Id, CaseEventTypes.UrgencyChanged,
-+                entity.IsUrgent()
-+                    ? "تم تحويل الحالة إلى مستعجلة."
-+                    : "تم إلغاء استعجال الحالة.",
-+                actorId, actorRole, priority.OriginalValue?.ToString(), priority.CurrentValue?.ToString(),
-+                CaseEventEntities.Case, entity.Id,
-+                new { priorityFrom = priority.OriginalValue, priorityTo = priority.CurrentValue }));
-+        }
+diff --git a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+index 8adf8ee..615ba6e 100644
+--- a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
++++ b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+@@ -24,6 +24,7 @@ namespace Tawasol.Application.Interfaces.Services
+         Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId);
+         Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId);
+         Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId);
++        Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId);
+         Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId);
+         Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message);
      }
+diff --git a/Tawasol.Domain/Interfaces/Repositories/IDonationRepository.cs b/Tawasol.Domain/Interfaces/Repositories/IDonationRepository.cs
+index 637feb1..8b34207 100644
+--- a/Tawasol.Domain/Interfaces/Repositories/IDonationRepository.cs
++++ b/Tawasol.Domain/Interfaces/Repositories/IDonationRepository.cs
+@@ -1,4 +1,5 @@
+ using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
+ 
+ namespace Tawasol.Domain.Interfaces.Repositories;
+ 
+@@ -8,6 +9,9 @@ public interface IDonationRepository
+     Task<Donation> GetByIdAsync(Guid donationId, CancellationToken ct);
+     Task<List<Donation>> GetByDonorIdAsync(Guid donationId, CancellationToken ct);
+ 
++    // كل التبرعات اللي حالتها كذا (بيتستخدم في طابور مراجعة الحكيم)
++    Task<List<Donation>> GetByStatusAsync(DonationStatus status, CancellationToken ct = default);
++
+     // حذف نهائي لتبرع مالي (بيتستخدم عند حذف الحالة مع تبرعاتها)
+     void Delete(Donation donation);
+ 
+diff --git a/Tawasol.Infrastructure/Persistence/Repositories/DonationRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/DonationRepository.cs
+index 5ce740f..ab8d997 100644
+--- a/Tawasol.Infrastructure/Persistence/Repositories/DonationRepository.cs
++++ b/Tawasol.Infrastructure/Persistence/Repositories/DonationRepository.cs
+@@ -1,6 +1,7 @@
+ using MediatR;
+ using Microsoft.EntityFrameworkCore;
+ using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
+ using Tawasol.Domain.Interfaces.Repositories;
+ 
+ namespace Tawasol.Infrastructure.Persistence.Repositories;
+@@ -17,6 +18,14 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
+         return await context.Donations.Where(d => d.DonorId == donationId).ToListAsync(cancellationToken: ct);
+     }
+ 
++    public async Task<List<Donation>> GetByStatusAsync(DonationStatus status, CancellationToken ct = default)
++    {
++        return await context.Donations
++            .Where(d => d.Status == status)
++            .OrderBy(d => d.CreatedAt)
++            .ToListAsync(ct);
++    }
++
+     public void Delete(Donation donation)
+     {
+         context.Donations.Remove(donation);
+diff --git a/Tawasol.Infrastructure/Services/CaseUpdateService.cs b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+index d276d25..aa1f387 100644
+--- a/Tawasol.Infrastructure/Services/CaseUpdateService.cs
++++ b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+@@ -130,6 +130,18 @@ namespace Tawasol.Infrastructure.Services
+                 groups.ToArray());
+         }
+ 
++        // تبرع مالي جديد مستني مراجعة: الحكيم لازم يعرف بيه من غير ما يفتح الشاشة
++        public Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId)
++        {
++            var groups = new List<string> { RealtimeGroups.Role("Hakim") };
++            if (caseId.HasValue) groups.Add(RealtimeGroups.Case(caseId.Value));
++
++            return PublishAsync(
++                new CaseEventEnvelope("DonationPendingCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, DonationId = donationId, Amount = amount, Status = "Pending" }),
++                groups.ToArray());
++        }
++
+         public Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId) =>
+             PublishAsync(
+                 new CaseEventEnvelope("FundDonationCreated", null, DateTime.UtcNow, EnvelopeVersion,

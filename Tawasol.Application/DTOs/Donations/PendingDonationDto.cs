@@ -1,0 +1,14 @@
+namespace Tawasol.Application.DTOs.Donations;
+
+// تبرع مالي مستني قرار الحكيم: على حالة أو على الصندوق العام
+public class PendingDonationDto
+{
+    public Guid Id { get; set; }
+    public Guid DonorId { get; set; }
+    public string DonorName { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public Guid? CaseId { get; set; }
+    public string? CaseTitle { get; set; }
+    public string? ProofPictureUrl { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

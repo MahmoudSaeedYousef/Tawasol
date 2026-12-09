@@ -49,18 +49,45 @@ namespace Tawasol.Infrastructure.Services
                     new { CaseId = caseId, ItemId = itemId, Status = "Cancelled" }),
                 RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
 
-        // قبول الحكيم للتعهد: الكمية بتحجز في البند، فكل شاشات الحالة لازم تتحدّث
-        public Task NotifyPledgeAcceptedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId) =>
-            PublishAsync(
+        // قبول الحكيم للتعهد: الكمية بتحجز في البند، فكل شاشات الحالة لازم تتحدّث.
+        // بنبعت النسختين: واحدة فيها اسم المتبرع للحكيم وللمتبرع نفسه بس، وواحدة
+        // من غير أي بيانات شخصية لمجموعة الحالة، عشان أسماء المتبرعين متوصلش
+        // لكل اللي شايفين الحالة. النسخة المسماة بتروح الأول عشان اللي في المجموعتين
+        // (الحكيم فاتح الحالة) يشوف الاسم، والعميل بياخد أول حدث ويسيب التاني.
+        public async Task NotifyPledgeAcceptedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0)
+        {
+            await PublishAsync(
+                new CaseEventEnvelope("PledgeAccepted", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new
+                    {
+                        CaseId = caseId,
+                        ItemId = itemId,
+                        PledgeId = pledgeId,
+                        Status = "Verified",
+                        DonorName = donorName,
+                        ItemName = itemName,
+                        Quantity = quantity
+                    }),
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+
+            await PublishAsync(
                 new CaseEventEnvelope("PledgeAccepted", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, ItemId = itemId, PledgeId = pledgeId, Status = "Verified" }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+                RealtimeGroups.Case(caseId));
+        }
 
         public Task NotifyPledgeRejectedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId) =>
             PublishAsync(
                 new CaseEventEnvelope("PledgeRejected", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, ItemId = itemId, PledgeId = pledgeId, Status = "Rejected" }),
                 RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+
+        // لحظة النشر: مفيش مجموعة مستهدفة، فالحدث بيروح لكل اتصال مسجّل دخول
+        // على الـ hub. بياناته: الحالة وعنوانها بس، مفيش أي حاجة شخصية.
+        public Task NotifyCasePublishedAsync(Guid caseId, string title) =>
+            PublishAsync(
+                new CaseEventEnvelope("CasePublished", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, Title = title }));
 
         public Task NotifyCaseCreatedAsync(Guid caseId, string title, string status, string caseType, Guid createdBy) =>
             PublishAsync(
@@ -108,15 +135,22 @@ namespace Tawasol.Infrastructure.Services
                     new { CaseId = caseId, RequestedBy = requestedBy }),
                 RealtimeGroups.Case(caseId), RealtimeGroups.Role("Researcher"));
 
-        public Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId)
+        // نفس تقسيم التعهد: الاسم للحكيم وللمتبرع بس، ومجموعة الحالة بتاخد نسخة
+        // من غير اسم المتبرع ومن غير الـ id بتاعه.
+        public async Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId, string? donorName = null)
         {
-            var groups = new List<string> { RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId) };
-            if (caseId.HasValue) groups.Add(RealtimeGroups.Case(caseId.Value));
-
-            return PublishAsync(
+            await PublishAsync(
                 new CaseEventEnvelope("DonationVerified", caseId, DateTime.UtcNow, EnvelopeVersion,
-                    new { DonationId = donationId, CaseId = caseId, Amount = amount, CollectedAmount = collectedAmount, DonorId = donorId }),
-                groups.ToArray());
+                    new { DonationId = donationId, CaseId = caseId, Amount = amount, CollectedAmount = collectedAmount, DonorId = donorId, DonorName = donorName }),
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+
+            if (caseId.HasValue)
+            {
+                await PublishAsync(
+                    new CaseEventEnvelope("DonationVerified", caseId, DateTime.UtcNow, EnvelopeVersion,
+                        new { DonationId = donationId, CaseId = caseId, Amount = amount, CollectedAmount = collectedAmount }),
+                    RealtimeGroups.Case(caseId.Value));
+            }
         }
 
         public Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId)

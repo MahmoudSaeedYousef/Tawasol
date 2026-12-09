@@ -217,6 +217,12 @@ namespace Tawasol.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("HideContact")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("HideName")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("Priority")
                         .HasColumnType("int");
 

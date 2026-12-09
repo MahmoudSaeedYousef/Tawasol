@@ -23,4 +23,6 @@ public record CasePublicDto(
     DateTime? LastModifiedAt,
     List<string> AttachmentUrls,
     List<CasePublicItemDto> Items,
-    DateTime? Deadline = null);
+    DateTime? Deadline = null,
+    bool HideName = false,
+    bool HideContact = false);

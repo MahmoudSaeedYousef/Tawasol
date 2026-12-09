@@ -63,6 +63,10 @@ public class ApproveCaseCommandHandler(
         await caseUpdateService.NotifyCaseStatusChangedAsync(
             @case.Id, previousStatus, @case.Status.ToString(), request.ApprovedBy);
 
+        // النشر نفسه: بث لكل المستخدمين المسجّلين، عشان أي حد عنده التطبيق
+        // يعرف إن فيه حالة جديدة نزلت (الحالة بتتحوّل لـ Published هنا)
+        await caseUpdateService.NotifyCasePublishedAsync(@case.Id, @case.Title);
+
         // إشعار الباحث صاحب آخر تقرير، بعد الحفظ فقط
         if (createdNotification != null)
         {

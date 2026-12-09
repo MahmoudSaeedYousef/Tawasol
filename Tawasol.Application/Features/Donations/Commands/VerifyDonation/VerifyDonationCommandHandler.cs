@@ -102,7 +102,8 @@ public class VerifyDonationCommandHandler(
             }
 
             await caseUpdateService.NotifyDonationVerifiedAsync(
-                donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId);
+                donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId,
+                donor?.FullName);
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();
 
             return Result<bool>.Success(true, "Donation verified, ledger entry recorded, and funds allocated successfully.");

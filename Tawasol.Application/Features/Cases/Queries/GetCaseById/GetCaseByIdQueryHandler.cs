@@ -45,6 +45,10 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
             }
         }
 
+        // الحجب بيتحسب هنا وقت القراءة، فمفيش نسخة محجوبة محفوظة في الداتابيز.
+        if (!CaseVisibility.SeesRealValues(request.ViewerRole))
+            CaseVisibility.Mask(response);
+
         return Result<CaseResponseDto>.Success(response);
     }
 }

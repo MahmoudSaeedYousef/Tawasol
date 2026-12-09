@@ -13,8 +13,10 @@ using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Features.Cases.Commands.DeleteCase;
 using Tawasol.Application.Features.Cases.Commands.RejectCase;
 using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
+using Tawasol.Application.Features.Cases.Commands.ReplaceCaseAttachmentImage;
 using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
 using Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
+using Tawasol.Application.Features.Cases.Commands.SetCaseVisibility;
 using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
 using Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
 using Tawasol.Application.Features.Cases.Queries.GetCaseById;
@@ -334,6 +336,31 @@ public static class CaseEndpoints
                     return Results.Ok(result);
                 })
             .WithName("SetCaseUrgency");
+
+        // لوحة «اللي يظهر للناس»: حجب اسم المستفيد و/أو بيانات التواصل — الحكيم بس.
+        group.MapPatch("/{id:guid}/visibility", [Authorize(Roles = "Hakim")]
+                async (Guid id, [FromBody] SetCaseVisibilityRequestDto body, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var updatedBy = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(
+                        new SetCaseVisibilityCommand(id, body.HideName, body.HideContact, updatedBy));
+                    return Results.Ok(result);
+                })
+            .WithName("SetCaseVisibility");
+
+        // استبدال صورة الحالة بالنسخة المطموسة: بيحفظ ملف جديد باسم جديد،
+        // بيمسح الأصل من التخزين، وبيرجّع الرابط الجديد — الحكيم بس.
+        group.MapPost("/{id:guid}/attachments/{attachmentId:guid}/replace", [Authorize(Roles = "Hakim")]
+                async (Guid id, Guid attachmentId, IFormFile file, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var fileModel = new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
+                    var result = await mediator.Send(
+                        new ReplaceCaseAttachmentImageCommand(id, attachmentId, fileModel, actorId));
+                    return Results.Ok(result);
+                })
+            .DisableAntiforgery()
+            .WithName("ReplaceCaseAttachmentImage");
     }
 
     // تحويل القضية للشكل العام: الحقول المسموح بها للزائر بس
@@ -351,5 +378,7 @@ public static class CaseEndpoints
         c.Items.Select(i => new CasePublicItemDto(
             i.Name, i.Description, i.Type,
             i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status)).ToList(),
-        c.Deadline);
+        c.Deadline,
+        c.HideName,
+        c.HideContact);
 }

@@ -34,6 +34,11 @@ public class ChangeCaseStatusCommandHandler(
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
             @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy);
+
+        // نفس مسار الاعتماد لما الحالة بتتحوّل لـ Published من هنا
+        if (@case.Status == CaseStatus.Published)
+            await caseUpdateService.NotifyCasePublishedAsync(@case.Id, @case.Title);
+
         return Result<bool>.Success(true, "Case approved and published successfully.");
     }
 }

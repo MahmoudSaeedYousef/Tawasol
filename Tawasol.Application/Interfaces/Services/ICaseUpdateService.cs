@@ -11,7 +11,9 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyCaseClosedAsync(Guid caseId);
         Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId);
         Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId);
-        Task NotifyPledgeAcceptedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId);
+        // اسم المتبرع واسم البند والكمية: بيتبعتوا للحكيم وللمتبرع نفسه بس،
+        // ومش بيروحوا لمجموعة الحالة.
+        Task NotifyPledgeAcceptedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0);
         Task NotifyPledgeRejectedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId);
         Task NotifyVillageStatsUpdatedAsync();
         Task NotifyCaseCreatedAsync(Guid caseId, string title, string status, string caseType, Guid createdBy);
@@ -19,9 +21,14 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyCaseAttachmentAddedAsync(Guid caseId, Guid attachmentId, string url, string fileName, string contentType, DateTime uploadDate);
         Task NotifyCaseAttachmentRemovedAsync(Guid caseId, Guid attachmentId);
         Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null);
+
+        // لحظة نشر الحالة: بتروح لكل المستخدمين المسجّلين، ومفيش فيها أي بيانات
+        // شخصية، عشان كل الناس تعرف إن فيه حالة جديدة نزلت.
+        Task NotifyCasePublishedAsync(Guid caseId, string title);
         Task NotifyCaseReportSubmittedAsync(Guid caseId, Guid reportId, bool isUrgent, int photoCount, DateTime createdAt);
         Task NotifyCaseResearchRequestedAsync(Guid caseId, Guid requestedBy);
-        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId);
+        // اسم المتبرع زي التعهد: للحكيم وللمتبرع بس.
+        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId, string? donorName = null);
         Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId);
         Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId);
         Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId);

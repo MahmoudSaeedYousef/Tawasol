@@ -71,7 +71,11 @@ public class AcceptPledgeCommandHandler(
                     createdNotification.Title, createdNotification.Message);
             }
 
-            await caseUpdateService.NotifyPledgeAcceptedAsync(@case.Id, item.Id, pledge.Id, pledge.DonorId);
+            // اسم المتبرع واسم البند: بيتحطوا في نسخة الحدث اللي بتروح للحكيم
+            // وللمتبرع بس، مش لمجموعة الحالة
+            await caseUpdateService.NotifyPledgeAcceptedAsync(
+                @case.Id, item.Id, pledge.Id, pledge.DonorId,
+                donor?.FullName, item.Name, pledge.Quantity);
 
             return Result<bool>.Success(true, "تم قبول التعهد وحجز الكمية في البند.");
         }

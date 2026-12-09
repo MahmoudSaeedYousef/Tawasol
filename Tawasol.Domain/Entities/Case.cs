@@ -23,6 +23,11 @@ public class Case
     public IReadOnlyDictionary<string, string> ExtraDetails => _extraDetails;
     public DateTime CreatedAt { get; private set; }
 
+    // لوحة «اللي يظهر للناس» عند الحكيم: اسم المستفيد وبيانات التواصل.
+    // القيمة بتتخزن على الحالة، والحجب بيتحسب وقت القراءة حسب دور المشاهد.
+    public bool HideName { get; private set; }
+    public bool HideContact { get; private set; }
+
     // Location
     public Location? Location { get; private set; }
 
@@ -216,6 +221,26 @@ public class Case
     public void SetDeadline(DateTime? deadline)
     {
         Deadline = deadline;
+    }
+
+    // ضبط اللي يظهر للناس: حجب الاسم و/أو بيانات التواصل.
+    public void SetVisibility(bool hideName, bool hideContact)
+    {
+        HideName = hideName;
+        HideContact = hideContact;
+    }
+
+    // استبدال ملف مرفق بنسخة جديدة (الصورة المطموسة)، وبيرجع المسار القديم
+    // عشان يتحذف من التخزين بعد نجاح الحفظ.
+    public string? ReplaceAttachment(Guid attachmentId, string fileName, string filePath, string fileType)
+    {
+        var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
+        if (attachment == null)
+            return null;
+
+        var oldPath = attachment.FilePath;
+        attachment.ReplaceFile(fileName, filePath, fileType);
+        return oldPath;
     }
 
     public void UpdateExtraDetails(Dictionary<string, string> details)

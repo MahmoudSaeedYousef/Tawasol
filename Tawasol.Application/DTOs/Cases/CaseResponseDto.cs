@@ -43,6 +43,12 @@ public class CaseResponseDto
     // عدد المتبرعين المختلفين على الحالة (مش عدد التبرعات).
     public int DonorsCount { get; set; }
 
+    /// <summary>اسم المستفيد محجوب عن المشاهد ده.</summary>
+    public bool HideName { get; set; }
+
+    /// <summary>بيانات التواصل (الرقم والعنوان) محجوبة عن المشاهد ده.</summary>
+    public bool HideContact { get; set; }
+
     public List<ResearcherReportDto> VerificationReports { get; set; } = [];
 
 }

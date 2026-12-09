@@ -1,5 +1,7 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Interfaces;
@@ -11,11 +13,13 @@ public class ReplaceCaseAttachmentImageCommandHandler(
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
     IFileService fileService,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IOptions<UploadsOptions> uploadsOptions)
     : IRequestHandler<ReplaceCaseAttachmentImageCommand, Result<string>>
 {
     // نفس حدود الرفع في إضافة المرفقات، بس الصور فقط.
-    private const long MaxFileSizeBytes = 5 * 1024 * 1024;
+    // الحجم من Uploads:ImageMaxBytes، والامتدادات هي المسموحة للصور.
+    private readonly UploadsOptions _uploads = uploadsOptions.Value;
     private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png" };
 
     public async Task<Result<string>> Handle(ReplaceCaseAttachmentImageCommand request, CancellationToken ct)
@@ -67,7 +71,7 @@ public class ReplaceCaseAttachmentImageCommandHandler(
         return Result<string>.Success(newPath, "تم استبدال الصورة بالنسخة المطموسة.");
     }
 
-    private static bool TryValidate(FileModel file, out string? error)
+    private bool TryValidate(FileModel file, out string? error)
     {
         error = null;
 
@@ -91,9 +95,10 @@ public class ReplaceCaseAttachmentImageCommandHandler(
             return false;
         }
 
-        if (file.Stream.CanSeek && file.Stream.Length > MaxFileSizeBytes)
+        var limit = _uploads.MaxBytesFor(extension);
+        if (file.Stream.CanSeek && file.Stream.Length > limit)
         {
-            error = "حجم الصورة أكبر من 5 ميجا.";
+            error = UploadsOptions.TooLargeMessage(extension, limit);
             return false;
         }
 

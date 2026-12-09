@@ -1,5 +1,7 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Interfaces;
@@ -11,9 +13,13 @@ public class AddCaseAttachmentsCommandHandler(
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
     IFileService fileService,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IOptions<UploadsOptions> uploadsOptions)
     : IRequestHandler<AddCaseAttachmentsCommand, Result<bool>>
 {
+    // حدود الرفع من إعدادات Uploads، ومكانها واحد بدل ثوابت مكررة في كل handler
+    private readonly UploadsOptions _uploads = uploadsOptions.Value;
+
     public async Task<Result<bool>> Handle(AddCaseAttachmentsCommand request, CancellationToken ct)
     {
         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
@@ -61,11 +67,10 @@ public class AddCaseAttachmentsCommandHandler(
 
     // حدود الرفع: نفس حدود التخزين (LocalFileService) بس بتتفحص بدري،
     // قبل ما أي ملف يتكتب، والرسالة بترجع للعميل بالعربي.
-    private const int MaxFilesPerRequest = 10;
-    private const long MaxFileSizeBytes = 5 * 1024 * 1024;
+    // العدد والحجم من UploadsOptions، والامتدادات هي نفسها المسموحة في التخزين.
     private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png", ".pdf" };
 
-    private static bool TryValidate(List<FileModel> files, out string? error)
+    private bool TryValidate(List<FileModel> files, out string? error)
     {
         error = null;
 
@@ -75,9 +80,9 @@ public class AddCaseAttachmentsCommandHandler(
             return false;
         }
 
-        if (files.Count > MaxFilesPerRequest)
+        if (files.Count > _uploads.MaxFilesPerRequest)
         {
-            error = $"أقصى عدد ملفات في المرة الواحدة {MaxFilesPerRequest}.";
+            error = $"أقصى عدد ملفات في المرة الواحدة {_uploads.MaxFilesPerRequest}.";
             return false;
         }
 
@@ -101,9 +106,10 @@ public class AddCaseAttachmentsCommandHandler(
                 return false;
             }
 
-            if (file.Stream.CanSeek && file.Stream.Length > MaxFileSizeBytes)
+            var limit = _uploads.MaxBytesFor(extension);
+            if (file.Stream.CanSeek && file.Stream.Length > limit)
             {
-                error = "حجم الملف أكبر من 5 ميجا.";
+                error = UploadsOptions.TooLargeMessage(extension, limit);
                 return false;
             }
         }

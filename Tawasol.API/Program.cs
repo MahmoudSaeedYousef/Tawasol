@@ -98,6 +98,21 @@ builder.Services.AddInfrastructure(builder.Configuration);
 // Delivery location verification settings (Delivery:LocationVerification)
 builder.Services.Configure<LocationVerificationOptions>(builder.Configuration.GetSection(LocationVerificationOptions.SectionName));
 
+// حدود رفع الملفات (Uploads): أرقام واحدة للصور والملفات، وأي قيمة غلط توقف التطبيق عند البدء
+builder.Services.AddOptions<UploadsOptions>()
+    .Bind(builder.Configuration.GetSection(UploadsOptions.SectionName))
+    .Validate(o => o.ImageTargetBytes > 0, "Uploads:ImageTargetBytes لازم يكون أكبر من صفر.")
+    .Validate(o => o.ImageMaxBytes > 0, "Uploads:ImageMaxBytes لازم يكون أكبر من صفر.")
+    .Validate(o => o.DocumentMaxBytes > 0, "Uploads:DocumentMaxBytes لازم يكون أكبر من صفر.")
+    .Validate(o => o.MaxFilesPerRequest > 0, "Uploads:MaxFilesPerRequest لازم يكون أكبر من صفر.")
+    .Validate(o => o.ImageTargetBytes <= o.ImageMaxBytes,
+        "Uploads:ImageTargetBytes لازم يكون أصغر من أو يساوي Uploads:ImageMaxBytes.")
+    .Validate(o => o.ImageMaxBytes <= UploadsOptions.AbsoluteMaxBytes,
+        "Uploads:ImageMaxBytes أكبر من الحد المعقول (50 ميجا).")
+    .Validate(o => o.DocumentMaxBytes <= UploadsOptions.AbsoluteMaxBytes,
+        "Uploads:DocumentMaxBytes أكبر من الحد المعقول (50 ميجا).")
+    .ValidateOnStart();
+
 // Auth Registration
 // سر JWT لا يُحفظ في المستودع: يأتي من User Secrets (Development) أو متغير البيئة Jwt__Secret
 var jwtSecret = builder.Configuration["Jwt:Secret"];
@@ -277,6 +292,7 @@ app.MapDonationEndpoints();
 app.MapUserEndpoints();
 app.MapAdminEndpoints();
 app.MapFileEndpoints();
+app.MapSettingsEndpoints();
 app.MapNotificationEndpoints();
 app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
 app.MapGet("/ping", () => "pong");

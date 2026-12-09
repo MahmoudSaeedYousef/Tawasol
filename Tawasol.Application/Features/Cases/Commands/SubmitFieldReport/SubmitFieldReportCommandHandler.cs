@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -16,9 +18,13 @@ public class SubmitFieldReportCommandHandler(
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
     IFileService fileService,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IOptions<UploadsOptions> uploadsOptions)
     : IRequestHandler<SubmitFieldReportCommand, Result<bool>>
 {
+    // حد الصور من إعدادات Uploads، عشان الفحص يحصل قبل أي كتابة على الديسك
+    private readonly UploadsOptions _uploads = uploadsOptions.Value;
+
     public async Task<Result<bool>> Handle(SubmitFieldReportCommand request, CancellationToken ct)
     {
         try
@@ -40,6 +46,12 @@ public class SubmitFieldReportCommandHandler(
 
                 foreach (var photo in request.Photos)
                 {
+                    // نفس حد الصور في إعدادات Uploads، بس قبل الحفظ مش بعده
+                    var photoExtension = Path.GetExtension(photo.FileName).ToLowerInvariant();
+                    var photoLimit = _uploads.MaxBytesFor(photoExtension);
+                    if (photo.Length > photoLimit)
+                        return Result<bool>.Failure(UploadsOptions.TooLargeMessage(photoExtension, photoLimit));
+
                     var filePath = await fileService.SaveFileAsync(photo, "research-reports"); 
                     // var filePath = await fileService.SaveFileAsync(photo, "research-reports"); 
                     report.AddAttachment(filePath); 

@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 
@@ -11,12 +13,16 @@ public class LocalFileService : IFileService
     private readonly IWebHostEnvironment _environment;
     private readonly IConfiguration _configuration;
     private readonly string[] _allowedExtensions = { ".jpg", ".jpeg", ".png", ".pdf" };
-    private const long MaxFileSize = 5 * 1024 * 1024; // 5MB
+    private readonly UploadsOptions _uploads;
 
-    public LocalFileService(IWebHostEnvironment environment, IConfiguration configuration)
+    public LocalFileService(
+        IWebHostEnvironment environment,
+        IConfiguration configuration,
+        IOptions<UploadsOptions> uploadsOptions)
     {
         _environment = environment;
         _configuration = configuration;
+        _uploads = uploadsOptions.Value;
     }
 
     // الملفات تُخزَّن خارج wwwroot (انظر UploadStorage)، وتُقدَّم من نقطة محمية. الرابط المحفوظ في الداتابيز يبقى /uploads/...
@@ -45,9 +51,11 @@ public class LocalFileService : IFileService
         if (!_allowedExtensions.Contains(extension))
             throw new DomainException($"Invalid file extension: {extension}");
 
-        // Attempt to check length if seekable, otherwise proceed (validation happened at API level)
-        if (fileStream.CanSeek && fileStream.Length > MaxFileSize)
-            throw new DomainException("File size exceeds limit (5MB).");
+        // الحد بيجي من إعدادات Uploads: الصور على ImageMaxBytes والـ pdf على DocumentMaxBytes.
+        // الحجم مش معروف دايماً للـ stream، فالفحص بيتم لو الـ stream قابل للـ seek.
+        var limit = _uploads.MaxBytesFor(extension);
+        if (fileStream.CanSeek && fileStream.Length > limit)
+            throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
 
         if (fileStream.CanSeek && !HasValidSignature(fileStream, extension))
             throw new DomainException("File content does not match its extension.");
@@ -79,8 +87,9 @@ public class LocalFileService : IFileService
             if (!_allowedExtensions.Contains(extension))
                 throw new DomainException($"Invalid file extension: {extension}");
 
-            if (file.Length > MaxFileSize)
-                throw new DomainException("File size exceeds limit (5MB).");
+            var limit = _uploads.MaxBytesFor(extension);
+            if (file.Length > limit)
+                throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
 
             await using (var checkStream = file.OpenReadStream())
             {

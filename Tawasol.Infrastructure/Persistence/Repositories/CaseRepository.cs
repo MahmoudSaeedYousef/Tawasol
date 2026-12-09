@@ -65,6 +65,7 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         Guid? ownerId = null,
         Guid? viewerId = null,
         string? viewerRole = null,
+        string? sortBy = null,
         CancellationToken ct = default)
     {
         // ⚡ ترتيب نظيف وحقن كل الـ Includes دفعة واحدة مع الـ AsNoTracking في الآخر
@@ -118,18 +119,18 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
 
         var totalCount = await query.CountAsync(ct);
     
-        var cases = isUrgent.HasValue && isUrgent.Value ? 
-            await query
-                .OrderBy(c => c.Priority)
-                .Skip((pageNumber - 1) * pageSize)
-                .Take(pageSize)
-                .ToListAsync(ct) 
-            : 
-            await query
-                .OrderByDescending(c => c.CreatedAt)
-                .Skip((pageNumber - 1) * pageSize)
-                .Take(pageSize)
-                .ToListAsync(ct);
+        // الترتيب: الاستعجال أولاً، وبعده deadline لو اتطلب (الأقرب الأول،
+        // واللي من غير ميعاد في الآخر)، وإلا الأحدث إنشاءً زي الأول.
+        var ordered = isUrgent.HasValue && isUrgent.Value
+            ? query.OrderBy(c => c.Priority)
+            : string.Equals(sortBy, "deadline", StringComparison.OrdinalIgnoreCase)
+                ? query.OrderBy(c => c.Deadline == null).ThenBy(c => c.Deadline)
+                : query.OrderByDescending(c => c.CreatedAt);
+
+        var cases = await ordered
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct);
 
         return (cases, totalCount);
     }

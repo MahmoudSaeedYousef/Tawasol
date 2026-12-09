@@ -71,6 +71,7 @@ public static class CaseEventTypes
     public const string TitleUpdated = "TitleUpdated";
     public const string DescriptionUpdated = "DescriptionUpdated";
     public const string TargetAmountUpdated = "TargetAmountUpdated";
+    public const string UrgencyChanged = "UrgencyChanged";
     public const string ItemAdded = "ItemAdded";
     public const string ItemUpdated = "ItemUpdated";
     public const string ItemRemoved = "ItemRemoved";

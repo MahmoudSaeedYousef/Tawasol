@@ -37,6 +37,7 @@ public class GetCasesQueryHandler(
             request.OwnerId,
             request.ViewerId,
             request.ViewerRole,
+            request.SortBy,
             ct);
 
         var creatorIds = result.Cases.Select(c => c.CreatedBy);
@@ -52,6 +53,9 @@ public class GetCasesQueryHandler(
         var data = result.Cases.Select(c => 
         {
             var caseDto = mapper.Map<CaseResponseDto>(c);
+
+            // عدد المتبرعين المختلفين: نفس المتبرع أكتر من مرة بيتحسب مرة.
+            caseDto.DonorsCount = c.Donations.Select(d => d.DonorId).Distinct().Count();
             
             caseDto.CreatorName = usersMap.TryGetValue(c.CreatedBy, out var creatorName) 
                 ? creatorName 

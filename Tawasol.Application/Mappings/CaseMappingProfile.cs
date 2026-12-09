@@ -26,6 +26,8 @@ public class CaseMappingProfile : Profile
                 opt.MapFrom(src => src.Attachments.Select(a => a.FilePath).ToList()))
             .ForMember(dest => dest.Attachments, opt => opt.MapFrom(src => src.Attachments))
             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
+            // Priority بيتعمل بالاسم، وIsUrgent محسوب من نفس النطاق اللي الفلتر بيقراه.
+            .ForMember(dest => dest.IsUrgent, opt => opt.MapFrom(src => src.Priority > 0 && src.Priority < 5))
             .ForMember(dest => dest.ExtraDetails, opt => opt.MapFrom(src => src.ExtraDetails))
             .ForMember(dest => dest.CreatedBy, opt => opt.MapFrom(src => src.CreatedBy))
             .ForMember(dest => dest.ApprovedBy, opt => opt.MapFrom(src => src.ApprovedBy))
@@ -34,6 +36,7 @@ public class CaseMappingProfile : Profile
             .ForMember(dest => dest.RejectedAt, opt => opt.MapFrom(src => src.RejectedAt))
             .ForMember(dest => dest.ClosedBy, opt => opt.MapFrom(src => src.ClosedBy))
             .ForMember(dest => dest.ClosedAt, opt => opt.MapFrom(src => src.ClosedAt))
+            .ForMember(dest => dest.DonorsCount, opt => opt.Ignore())
             .ForMember(dest => dest.Items, opt => opt.MapFrom(src => src.Items))
             .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations.OrderByDescending(d => d.CreatedAt)))
             .ForMember(dest => dest.VerificationReports, opt => opt.MapFrom(src => src.VerificationReports.OrderByDescending(r => r.CreatedAt)));

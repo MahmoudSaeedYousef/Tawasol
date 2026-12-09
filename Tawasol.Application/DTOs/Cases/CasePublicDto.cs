@@ -22,4 +22,5 @@ public record CasePublicDto(
     DateTime CreatedAt,
     DateTime? LastModifiedAt,
     List<string> AttachmentUrls,
-    List<CasePublicItemDto> Items);
+    List<CasePublicItemDto> Items,
+    DateTime? Deadline = null);

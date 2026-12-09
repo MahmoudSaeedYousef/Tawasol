@@ -16,6 +16,7 @@ public interface ICaseRepository
         Guid? ownerId = null,
         Guid? viewerId = null,
         string? viewerRole = null,
+        string? sortBy = null,
         CancellationToken ct = default);
     Task<IEnumerable<Case>> GetCasesByStatusAsync(CaseStatus status, CancellationToken ct = default);
     Task AddAsync(Case @case, CancellationToken ct = default);

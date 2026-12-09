@@ -13,6 +13,9 @@ public class Case
     public decimal TargetAmount { get; private set; }
     public decimal CollectedAmount { get; set; }
     public int? Priority { get; set; }
+
+    // آخر ميعاد للحالة. null يعني مفيش ميعاد محدد.
+    public DateTime? Deadline { get; private set; }
     public CaseStatus Status { get; private set; }
     public CaseItemType CaseType { get; private set; } // 👈 تغيير النوع لـ Enum
     public string? RejectionReason { get; private set; }
@@ -207,6 +210,12 @@ public class Case
         Status = CaseStatus.Closed;
         ClosedBy = actorId;
         ClosedAt = DateTime.UtcNow;
+    }
+
+    // ضبط آخر ميعاد للحالة (من شاشة تعديل الحالة عند الحكيم).
+    public void SetDeadline(DateTime? deadline)
+    {
+        Deadline = deadline;
     }
 
     public void UpdateExtraDetails(Dictionary<string, string> details)

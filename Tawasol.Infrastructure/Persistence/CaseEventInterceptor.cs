@@ -293,6 +293,19 @@ public sealed class CaseEventInterceptor(
                 actorId, actorRole, null, null, CaseEventEntities.Case, entity.Id,
                 new { fromValue = target.OriginalValue, toValue = entity.TargetAmount }));
         }
+
+        // الأولوية: الحكيم بيحوّل الحالة لمستعجلة أو عادية من شاشة التفاصيل.
+        var priority = entry.Property(nameof(Case.Priority));
+        if (HasChanged(priority))
+        {
+            events.Add(New(entity.Id, CaseEventTypes.UrgencyChanged,
+                entity.IsUrgent()
+                    ? "تم تحويل الحالة إلى مستعجلة."
+                    : "تم إلغاء استعجال الحالة.",
+                actorId, actorRole, priority.OriginalValue?.ToString(), priority.CurrentValue?.ToString(),
+                CaseEventEntities.Case, entity.Id,
+                new { priorityFrom = priority.OriginalValue, priorityTo = priority.CurrentValue }));
+        }
     }
 
     private static async Task<Dictionary<Guid, Guid>> ResolveItemCasesAsync(

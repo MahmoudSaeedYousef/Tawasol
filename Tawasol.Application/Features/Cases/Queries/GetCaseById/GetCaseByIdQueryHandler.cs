@@ -26,7 +26,25 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
 
         var creator = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
         response.CreatorName = creator?.FullName ?? "مستخدم غير معروف";
-        
+
+        // أسماء المتبرعين: كانت بتتملي في قائمة الحالات (GetCasesQueryHandler) بس،
+        // فشاشة التفاصيل كانت بتستقبل DonorName فاضي وتعرض «متبرع» لكل حد حتى لو
+        // عنده اسم. بنملاها هنا بنفس الطريقة، وبنسيبها فاضية لو المستخدم نفسه
+        // مش موجود (حساب محذوف) عشان الموبايل يحط الـ fallback بتاعه.
+        if (response.Donations.Count != 0)
+        {
+            var donorIds = response.Donations.Select(d => d.DonorId).Distinct().ToList();
+            var donors = await userRepository.GetByIdsAsync(donorIds, ct);
+            var donorsMap = donors.ToDictionary(u => u.Id, u => u.FullName);
+
+            foreach (var donation in response.Donations)
+            {
+                donation.DonorName = donorsMap.TryGetValue(donation.DonorId, out var donorName)
+                    ? donorName
+                    : string.Empty;
+            }
+        }
+
         return Result<CaseResponseDto>.Success(response);
     }
 }

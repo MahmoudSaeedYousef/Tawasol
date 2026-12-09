@@ -1,118 +1,172 @@
-diff --git a/Tawasol.API/Endpoints/AdminEndpoints.cs b/Tawasol.API/Endpoints/AdminEndpoints.cs
-index cac204b..35bcb24 100644
---- a/Tawasol.API/Endpoints/AdminEndpoints.cs
-+++ b/Tawasol.API/Endpoints/AdminEndpoints.cs
-@@ -68,7 +68,9 @@ public static class AdminEndpoints
-                 {
-                     // ClaimTypes.Name هو رقم الموبايل، لأنه UserName وقت إنشاء التوكن
-                     if (!ErrorLogsAccessPolicy.IsAllowed(
--                            user.FindFirstValue(ClaimTypes.Name), configuration))
-+                            user.FindFirstValue(ClaimTypes.Name),
-+                            user.IsInRole("Hakim"),
-+                            configuration))
-                     {
-                         return Results.Forbid();
-                     }
-diff --git a/Tawasol.API/appsettings.json b/Tawasol.API/appsettings.json
-index 99e325f..d83c63c 100644
---- a/Tawasol.API/appsettings.json
-+++ b/Tawasol.API/appsettings.json
-@@ -24,6 +24,7 @@
-     }
-   },
-   "Admin": {
-+    "ErrorLogsRestrictToPhones": false,
-     "ErrorLogsPhones": [ "+201033187700" ]
-   },
-   "ErrorLog": {
-diff --git a/Tawasol.Application/Common/Security/ErrorLogsAccessPolicy.cs b/Tawasol.Application/Common/Security/ErrorLogsAccessPolicy.cs
-index 284f39a..859e594 100644
---- a/Tawasol.Application/Common/Security/ErrorLogsAccessPolicy.cs
-+++ b/Tawasol.Application/Common/Security/ErrorLogsAccessPolicy.cs
-@@ -3,35 +3,48 @@ using Microsoft.Extensions.Configuration;
- namespace Tawasol.Application.Common.Security;
- 
- /// <summary>
--/// مين مسموح له يشوف سجل أخطاء السيرفر: قايمة أرقام موبايل في الإعدادات
--/// تحت المفتاح Admin:ErrorLogsPhones.
-+/// مين مسموح له يشوف سجل أخطاء السيرفر.
- ///
--/// القايمة فاضية أو مش موجودة = مفيش حد مسموح. بنقفل ما بنفتحش، عشان السجل
--/// ده فيه مسارات ورسائل أخطاء داخلية.
-+/// الافتراضي دلوقتي: كل حساب دوره Hakim مسموح. لو حبيت تقصرها على أرقام
-+/// معينة، فعّل Admin:ErrorLogsRestrictToPhones = true وحط الأرقام في
-+/// Admin:ErrorLogsPhones، وساعتها أي رقم مش في القايمة بيترفض.
-+///
-+/// السجل ده فيه مسارات ورسائل أخطاء داخلية، عشان كده لو التقييد شغال
-+/// والقايمة فاضية، بنقفل على الكل ما بنفتحش.
- /// </summary>
- public static class ErrorLogsAccessPolicy
- {
--    public const string ConfigKey = "Admin:ErrorLogsPhones";
-+    public const string PhonesKey = "Admin:ErrorLogsPhones";
-+    public const string RestrictKey = "Admin:ErrorLogsRestrictToPhones";
- 
--    public static bool IsAllowed(string? phoneNumber, IConfiguration configuration)
-+    public static bool IsAllowed(string? phoneNumber, bool isHakim, IConfiguration configuration)
-     {
--        if (string.IsNullOrWhiteSpace(phoneNumber)) return false;
-+        if (!isHakim) return false;
- 
--        var allowed = configuration.GetSection(ConfigKey).Get<string[]>();
--        if (allowed is null || allowed.Length == 0) return false;
-+        // التقييد مقفول (الافتراضي): كل الحكماء مسموح لهم
-+        if (!IsRestricted(configuration)) return true;
+diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
+index 974b138..e751481 100644
+--- a/Tawasol.API/Endpoints/CaseEndpoints.cs
++++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
+@@ -16,2 +16,3 @@ using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
+ using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
++using Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
+ using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
+@@ -323,2 +324,12 @@ public static class CaseEndpoints
+             .WithName("RequestFieldResearchCase");
 +
-+        if (string.IsNullOrWhiteSpace(phoneNumber)) return false;
- 
-         var normalized = Normalize(phoneNumber);
-         if (normalized.Length == 0) return false;
- 
--        foreach (var candidate in allowed)
-+        foreach (var candidate in configuration.GetSection(PhonesKey).GetChildren())
-         {
--            if (string.IsNullOrWhiteSpace(candidate)) continue;
--            if (Normalize(candidate) == normalized) return true;
-+            var value = candidate.Value;
-+            if (string.IsNullOrWhiteSpace(value)) continue;
-+            if (Normalize(value) == normalized) return true;
-         }
- 
-         return false;
++        // استعجال الحالة أو إلغاؤه من شاشة التفاصيل — الحكيم بس.
++        group.MapPatch("/{id:guid}/urgency", [Authorize(Roles = "Hakim")]
++                async (Guid id, [FromBody] SetCaseUrgencyRequestDto body, ClaimsPrincipal user, ISender mediator) =>
++                {
++                    var updatedBy = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++                    var result = await mediator.Send(new SetCaseUrgencyCommand(id, body.IsUrgent, updatedBy));
++                    return Results.Ok(result);
++                })
++            .WithName("SetCaseUrgency");
      }
- 
-+    private static bool IsRestricted(IConfiguration configuration)
+diff --git a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
+index 9fe6cd3..62a75cd 100644
+--- a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
++++ b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
+@@ -11,2 +11,9 @@ public class CaseResponseDto
+     public decimal CollectedAmount { get; set; }
++
++    /// <summary>0 أو null = عادية، 1-4 = مستعجلة (1 أعلى).</summary>
++    public int? Priority { get; set; }
++
++    /// <summary>نفس معنى Priority لكن كـ bool جاهز للموبايل.</summary>
++    public bool IsUrgent { get; set; }
++
+     public string Status { get; set; } = string.Empty;
+diff --git a/Tawasol.Application/DTOs/Cases/SetCaseUrgencyRequestDto.cs b/Tawasol.Application/DTOs/Cases/SetCaseUrgencyRequestDto.cs
+new file mode 100644
+index 0000000..4fc5815
+--- /dev/null
++++ b/Tawasol.Application/DTOs/Cases/SetCaseUrgencyRequestDto.cs
+@@ -0,0 +1,3 @@
++namespace Tawasol.Application.DTOs.Cases;
++
++public record SetCaseUrgencyRequestDto(bool IsUrgent);
+diff --git a/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommand.cs b/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommand.cs
+new file mode 100644
+index 0000000..4c492a1
+--- /dev/null
++++ b/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommand.cs
+@@ -0,0 +1,10 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++
++namespace Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
++
++/// <summary>
++/// تحويل الحالة لمستعجلة أو إلغاء استعجالها من شاشة تفاصيل الحالة.
++/// الحكيم بس اللي بيستخدمها (الصلاحية متظبطة على الـ endpoint).
++/// </summary>
++public record SetCaseUrgencyCommand(Guid CaseId, bool IsUrgent, Guid UpdatedBy) : IRequest<Result<bool>>;
+diff --git a/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommandHandler.cs
+new file mode 100644
+index 0000000..9fb3095
+--- /dev/null
++++ b/Tawasol.Application/Features/Cases/Commands/SetCaseUrgency/SetCaseUrgencyCommandHandler.cs
+@@ -0,0 +1,34 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++
++namespace Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
++
++public class SetCaseUrgencyCommandHandler(
++    ICaseRepository caseRepository,
++    IUnitOfWork unitOfWork)
++    : IRequestHandler<SetCaseUrgencyCommand, Result<bool>>
++{
++    public async Task<Result<bool>> Handle(SetCaseUrgencyCommand request, CancellationToken ct)
 +    {
-+        var raw = configuration[RestrictKey];
-+        return bool.TryParse(raw, out var restricted) && restricted;
-+    }
++        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
++        if (@case == null)
++            return Result<bool>.Failure("Case not found.");
 +
-     /// أرقام الموبايل المصرية بتتكتب 01xxxxxxxxx أو +201xxxxxxxxx، فبنوحّد
-     /// الشكلين لنفس القيمة قبل المقارنة.
-     private static string Normalize(string phone)
-diff --git a/Tawasol.Application/Features/Users/Queries/GetUserProfile/GetUserProfileQueryHandler.cs b/Tawasol.Application/Features/Users/Queries/GetUserProfile/GetUserProfileQueryHandler.cs
-index a61e956..f66e199 100644
---- a/Tawasol.Application/Features/Users/Queries/GetUserProfile/GetUserProfileQueryHandler.cs
-+++ b/Tawasol.Application/Features/Users/Queries/GetUserProfile/GetUserProfileQueryHandler.cs
-@@ -41,7 +41,7 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
-                 roles.FirstOrDefault() ?? nameof(UserRole.GeneralUser),
-                 donationsCount,
-                 badges,
--                ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, configuration));
-+                ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration));
- 
-             return Result<UserProfileDto>.Success(profile);
++        // مفيش تغيير فعلي: بنرجّع نجاح من غير ما نكتب حدث في السجل.
++        if (@case.IsUrgent() == request.IsUrgent)
++            return Result<bool>.Success(true,
++                request.IsUrgent ? "الحالة مستعجلة بالفعل." : "الحالة عادية بالفعل.");
++
++        // الأولوية بتتغير على الكيان، والـ CaseEventInterceptor بيسجّل
++        // UrgencyChanged في تايم لاين الحالة لوحده.
++        @case.SetUrgency(request.IsUrgent);
++
++        await unitOfWork.SaveChangesAsync(ct);
++
++        return Result<bool>.Success(true,
++            request.IsUrgent ? "تم تحويل الحالة إلى مستعجلة." : "تم إلغاء استعجال الحالة.");
++    }
++}
+diff --git a/Tawasol.Application/Mappings/CaseMappingProfile.cs b/Tawasol.Application/Mappings/CaseMappingProfile.cs
+index 3a9a6fe..bee243b 100644
+--- a/Tawasol.Application/Mappings/CaseMappingProfile.cs
++++ b/Tawasol.Application/Mappings/CaseMappingProfile.cs
+@@ -28,2 +28,4 @@ public class CaseMappingProfile : Profile
+             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
++            // Priority بيتعمل بالاسم، وIsUrgent محسوب من نفس النطاق اللي الفلتر بيقراه.
++            .ForMember(dest => dest.IsUrgent, opt => opt.MapFrom(src => src.Priority > 0 && src.Priority < 5))
+             .ForMember(dest => dest.ExtraDetails, opt => opt.MapFrom(src => src.ExtraDetails))
+diff --git a/Tawasol.Domain/Entities/CaseEvent.cs b/Tawasol.Domain/Entities/CaseEvent.cs
+index 5f03b80..7bd9889 100644
+--- a/Tawasol.Domain/Entities/CaseEvent.cs
++++ b/Tawasol.Domain/Entities/CaseEvent.cs
+@@ -73,2 +73,3 @@ public static class CaseEventTypes
+     public const string TargetAmountUpdated = "TargetAmountUpdated";
++    public const string UrgencyChanged = "UrgencyChanged";
+     public const string ItemAdded = "ItemAdded";
+diff --git a/Tawasol.Domain/Entities/CaseUrgencyExtensions.cs b/Tawasol.Domain/Entities/CaseUrgencyExtensions.cs
+new file mode 100644
+index 0000000..aec179e
+--- /dev/null
++++ b/Tawasol.Domain/Entities/CaseUrgencyExtensions.cs
+@@ -0,0 +1,29 @@
++namespace Tawasol.Domain.Entities;
++
++/// <summary>
++/// استعجال الحالة، مكتوبة extension methods عشان كيان <see cref="Case"/> نفسه
++/// يفضل زي ما هو من غير أي تعديل عليه.
++/// النطاق نفسه اللي فلتر isUrgent بيقراه في CaseRepository.GetCasesPagedAsync:
++/// الأولوية 1-4 مستعجلة (1 أعلى)، و0 أو null عادية.
++/// </summary>
++public static class CaseUrgencyExtensions
++{
++    /// <summary>الحالة مستعجلة ولا لأ.</summary>
++    public static bool IsUrgent(this Case @case) => @case.Priority is > 0 and < 5;
++
++    /// <summary>
++    /// تحويل الحالة لمستعجلة أو رجوعها عادية.
++    /// لو كانت مستعجلة أصلاً بدرجة معينة (1-4) بنسيب درجتها زي ما هي،
++    /// ولو اتشالت بترجع 0.
++    /// </summary>
++    public static void SetUrgency(this Case @case, bool isUrgent)
++    {
++        if (isUrgent)
++        {
++            if (!@case.IsUrgent()) @case.Priority = 1;
++            return;
++        }
++
++        @case.Priority = 0;
++    }
++}
+diff --git a/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs b/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
+index a199cd4..be72e19 100644
+--- a/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
++++ b/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
+@@ -295,2 +295,15 @@ public sealed class CaseEventInterceptor(
          }
-diff --git a/Tawasol.Infrastructure/Identity/IdentityService.cs b/Tawasol.Infrastructure/Identity/IdentityService.cs
-index 65ca669..fd675c2 100644
---- a/Tawasol.Infrastructure/Identity/IdentityService.cs
-+++ b/Tawasol.Infrastructure/Identity/IdentityService.cs
-@@ -185,7 +185,7 @@ public class IdentityService(
-             roles.FirstOrDefault() ?? "GeneralUser",
-             user.Points,
-             user.GetTitle(), // Use the domain method to get the title
--            ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, configuration)
-+            ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration)
-         ));
++
++        // الأولوية: الحكيم بيحوّل الحالة لمستعجلة أو عادية من شاشة التفاصيل.
++        var priority = entry.Property(nameof(Case.Priority));
++        if (HasChanged(priority))
++        {
++            events.Add(New(entity.Id, CaseEventTypes.UrgencyChanged,
++                entity.IsUrgent()
++                    ? "تم تحويل الحالة إلى مستعجلة."
++                    : "تم إلغاء استعجال الحالة.",
++                actorId, actorRole, priority.OriginalValue?.ToString(), priority.CurrentValue?.ToString(),
++                CaseEventEntities.Case, entity.Id,
++                new { priorityFrom = priority.OriginalValue, priorityTo = priority.CurrentValue }));
++        }
      }
- 

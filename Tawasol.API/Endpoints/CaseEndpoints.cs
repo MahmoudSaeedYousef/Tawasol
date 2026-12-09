@@ -14,6 +14,7 @@ using Tawasol.Application.Features.Cases.Commands.DeleteCase;
 using Tawasol.Application.Features.Cases.Commands.RejectCase;
 using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
 using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
+using Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
 using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
 using Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
 using Tawasol.Application.Features.Cases.Queries.GetCaseById;
@@ -37,6 +38,7 @@ public static class CaseEndpoints
                 [FromQuery] string? searchTerm,
                 [FromQuery] string? categoryFilter,
                 [FromQuery] bool? isUrgent,
+                [FromQuery] string? sortBy,
                 ISender mediator,
                 ClaimsPrincipal user,
                 [FromQuery] int pageNumber = 1,
@@ -60,7 +62,7 @@ public static class CaseEndpoints
                     : user.IsInRole(CaseAccess.ResearcherRole) ? CaseAccess.ResearcherRole
                     : null;
 
-                var query = new GetCasesQuery(caseStatuses,searchTerm, categoryFilter, isUrgent, new PaginationParams(pageNumber, pageSize), viewerId, viewerRole);
+                var query = new GetCasesQuery(caseStatuses, searchTerm, categoryFilter, isUrgent, new PaginationParams(pageNumber, pageSize), viewerId, viewerRole, null, sortBy);
                 var result = await mediator.Send(query);
 
                 // طلب حالات مش من ضمن صلاحياته: 403 صريح
@@ -87,6 +89,7 @@ public static class CaseEndpoints
                 [FromQuery] string? searchTerm,
                 [FromQuery] string? categoryFilter,
                 [FromQuery] bool? isUrgent,
+                [FromQuery] string? sortBy,
                 ISender mediator,
                 ClaimsPrincipal user,
                 [FromQuery] int pageNumber = 1,
@@ -111,7 +114,7 @@ public static class CaseEndpoints
                     : null;
 
                 var query = new GetCasesQuery(caseStatuses, searchTerm, categoryFilter, isUrgent,
-                    new PaginationParams(pageNumber, pageSize), viewerId, viewerRole, viewerId);
+                    new PaginationParams(pageNumber, pageSize), viewerId, viewerRole, viewerId, sortBy);
 
                 var result = await mediator.Send(query);
                 return Results.Ok(result);
@@ -321,6 +324,16 @@ public static class CaseEndpoints
                     return Results.Ok(result);
                 })
             .WithName("RequestFieldResearchCase");
+
+        // استعجال الحالة أو إلغاؤه من شاشة التفاصيل — الحكيم بس.
+        group.MapPatch("/{id:guid}/urgency", [Authorize(Roles = "Hakim")]
+                async (Guid id, [FromBody] SetCaseUrgencyRequestDto body, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var updatedBy = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(new SetCaseUrgencyCommand(id, body.IsUrgent, updatedBy));
+                    return Results.Ok(result);
+                })
+            .WithName("SetCaseUrgency");
     }
 
     // تحويل القضية للشكل العام: الحقول المسموح بها للزائر بس
@@ -337,5 +350,6 @@ public static class CaseEndpoints
         c.AttachmentUrls.ToList(),
         c.Items.Select(i => new CasePublicItemDto(
             i.Name, i.Description, i.Type,
-            i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status)).ToList());
+            i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status)).ToList(),
+        c.Deadline);
 }

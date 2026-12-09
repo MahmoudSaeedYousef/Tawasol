@@ -9,12 +9,20 @@ public class CaseResponseDto
     public string Description { get; set; } = string.Empty;
     public decimal TargetAmount { get; set; }
     public decimal CollectedAmount { get; set; }
+
+    /// <summary>0 أو null = عادية، 1-4 = مستعجلة (1 أعلى).</summary>
+    public int? Priority { get; set; }
+
+    /// <summary>نفس معنى Priority لكن كـ bool جاهز للموبايل.</summary>
+    public bool IsUrgent { get; set; }
+
     public string Status { get; set; } = string.Empty;
     public string CaseType { get; set; } = string.Empty;
     public string? RejectionReason { get; set; }
     public Dictionary<string, string> ExtraDetails { get; set; } = new();
     public Guid CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
+    public DateTime? Deadline { get; set; }
     public DateTime? LastModifiedAt { get; set; }
     public Guid? LastModifiedBy { get; set; }
     public Guid? ApprovedBy { get; set; } 
@@ -31,6 +39,9 @@ public class CaseResponseDto
     public List<CaseAttachmentDto> Attachments { get; set; } = [];
     public List<CaseItemDto> Items { get; set; } = [];
     public List<DonationDto> Donations { get; set; } = [];
+
+    // عدد المتبرعين المختلفين على الحالة (مش عدد التبرعات).
+    public int DonorsCount { get; set; }
 
     public List<ResearcherReportDto> VerificationReports { get; set; } = [];
 

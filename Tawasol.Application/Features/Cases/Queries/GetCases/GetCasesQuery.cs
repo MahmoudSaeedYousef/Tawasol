@@ -13,4 +13,5 @@ public record GetCasesQuery(
     PaginationParams Pagination,
     Guid? ViewerId = null,
     string? ViewerRole = null,
-    Guid? OwnerId = null) : IRequest<PagedResult<CaseResponseDto>>;
+    Guid? OwnerId = null,
+    string? SortBy = null) : IRequest<PagedResult<CaseResponseDto>>;

@@ -79,6 +79,10 @@ public static class DependencyInjection
         services.AddScoped<IDonationRepository, DonationRepository>();
         services.AddScoped<ICaseEventRepository, CaseEventRepository>();
         services.AddScoped<IPendingFileDeletionRepository, PendingFileDeletionRepository>();
+        services.AddScoped<IPointsTransactionRepository, PointsTransactionRepository>();
+
+        // مكان واحد لإضافة النقاط وتسجيل حركتها
+        services.AddScoped<IPointsService, PointsService>();
 
         // سجل أحداث الحالة: الفاعل من التوكن، والتجميع في نطاق الطلب
         services.AddHttpContextAccessor();

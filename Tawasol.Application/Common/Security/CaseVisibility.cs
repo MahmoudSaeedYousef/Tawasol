@@ -27,6 +27,10 @@ public static class CaseVisibility
 
     public static void Mask(CaseResponseDto dto)
     {
+        // ملاحظة الإقفال داخلية: للحكيم والباحث بس (ودي الدالة اللي بتتنادى
+        // لكل حد تاني)، فبتتشال من الرد نفسه.
+        dto.CompletionNote = null;
+
         if (dto.HideName)
         {
             dto.ExtraDetails = Without(dto.ExtraDetails, NameKey);

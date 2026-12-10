@@ -61,6 +61,9 @@ public class CaseResponseDto
     /// <summary>هل الحالة ظاهرة للناس. false = موقوفة عن النشر والحكيم بس اللي شايفها.</summary>
     public bool IsPublished { get; set; }
 
+    /// <summary>ملاحظة الإقفال اللي الحكيم كتبها. للحكيم والباحث بس.</summary>
+    public string? CompletionNote { get; set; }
+
     public List<ResearcherReportDto> VerificationReports { get; set; } = [];
 
 }

@@ -44,6 +44,10 @@ public class CaseConfiguration : IEntityTypeConfiguration<Case>
             .IsRequired()
             .HasMaxLength(50);
 
+        // ملاحظة الإقفال اللي الحكيم بيكتبها وهو بيقفل الحالة
+        builder.Property(c => c.CompletionNote)
+            .HasMaxLength(2000);
+
         // More robust Value Converter
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 

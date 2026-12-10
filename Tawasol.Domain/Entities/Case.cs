@@ -47,6 +47,9 @@ public class Case
     // وقت ما الحالة وصلت Fulfilled. بيتصفّر لو الحالة خرجت من Fulfilled.
     public DateTime? FulfilledAt { get; private set; }
 
+    // ملاحظة الإقفال اللي الحكيم بيكتبها وهو بيقفل الحالة (شاشة إقفال الحالة)
+    public string? CompletionNote { get; private set; }
+
 
     private readonly List<CaseAttachment> _attachments = [];
     public IReadOnlyCollection<CaseAttachment> Attachments => _attachments.AsReadOnly();
@@ -278,13 +281,22 @@ public class Case
         }
     }
 
-    public void CloseCase(Guid? actorId = null)
+    public void CloseCase(Guid? actorId = null, string? completionNote = null)
     {
         if (Status == CaseStatus.Closed) throw new DomainException("Case is already closed.");
+
+        // ملاحظة الإقفال بتتحقق قبل أي تعديل، عشان الحالة ما تتقفلش بملاحظة مرفوضة
+        var note = completionNote?.Trim();
+        if (!string.IsNullOrEmpty(note) && note.Length > 2000)
+            throw new DomainException("ملاحظة الإقفال طويلة جدًا (٢٠٠٠ حرف كحد أقصى).");
+
         if (Status == CaseStatus.Fulfilled) FulfilledAt = null;
         Status = CaseStatus.Closed;
         ClosedBy = actorId;
         ClosedAt = DateTime.UtcNow;
+
+        if (!string.IsNullOrEmpty(note))
+            CompletionNote = note;
     }
 
     // ضبط آخر ميعاد للحالة (من شاشة تعديل الحالة عند الحكيم).

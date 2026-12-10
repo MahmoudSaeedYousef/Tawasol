@@ -17,6 +17,7 @@ public class VerifyDonationCommandHandler(
     INotificationRepository notificationRepository,
     IFcmService fcmService,
     IUnitOfWork unitOfWork,
+    IPointsService pointsService,
     ICaseUpdateService caseUpdateService)
     : IRequestHandler<VerifyDonationCommand, Result<bool>>
 {
@@ -85,9 +86,15 @@ public class VerifyDonationCommandHandler(
             Notification? createdNotification = null;
             if (donor != null)
             {
-                // 1 نقطة لكل 10 جنيه تبرع
+                // 1 نقطة لكل 10 جنيه تبرع — من الخدمة الموحدة، والحركة بتتسجل
+                // في سجل النقاط مرتبطة بالتبرع
                 int points = (int)((donation.Amount ?? 0) / 10);
-                donor.AddPoints(points);
+                if (points > 0)
+                {
+                    await pointsService.AwardAsync(
+                        donor.Id, points, PointsTransactionReason.FinancialDonationVerified,
+                        PointsReferenceType.Donation, donation.Id, ct);
+                }
 
                 // تسجيل الإشعار في الأرشيف المحلي للتطبيق
                 var title = "تم تأكيد تبرعك بنجاح! 🎉";

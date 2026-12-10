@@ -28,6 +28,7 @@ public class ConfirmDeliveryCommandHandler(
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
     IFcmService fcmService,
+    IPointsService pointsService,
     ICaseUpdateService caseUpdateService,
     IOptions<LocationVerificationOptions> locationVerificationOptions,
     ISettingsService settingsService,
@@ -199,10 +200,12 @@ public class ConfirmDeliveryCommandHandler(
                 var donor = await userRepository.GetByIdAsync(pledge.DonorId, ct);
                 if (donor == null) continue;
 
-                // كمثال: 10 نقاط عن كل وحدة تم تسليمها
+                // 10 نقاط عن كل وحدة تم تسليمها — من الخدمة الموحدة، والحركة
+                // بتتسجل في سجل النقاط مرتبطة بالتعهد اللي اتسلم
                 int pointsToAward = take * 10;
-                donor.AddPoints(pointsToAward);
-                await userRepository.UpdateAsync(donor);
+                await pointsService.AwardAsync(
+                    donor.Id, pointsToAward, PointsTransactionReason.DeliveryConfirmed,
+                    PointsReferenceType.InKindDonation, pledge.Id, ct);
 
                 var title = "Delivery Confirmed!";
                 var message = $"شكراً لك! تم تسليم ({take}) من تبرعك لـ '{item.Name}' إلى مستحقيها بنجاح. لقد حصلت على {pointsToAward} نقطة أثر!";

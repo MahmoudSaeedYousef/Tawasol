@@ -27,6 +27,12 @@ public class PledgeInKindDonationCommandHandler(
         if (@case.Status != CaseStatus.Published)
             return Result<Guid>.Failure("لا يمكن التعهد إلا على حالة منشورة.");
 
+        // طلب معلق واحد بس لكل حالة: لو عنده تعهد لسه مستني المراجعة على أي بند من
+        // بنود الحالة دي، مينفعش يبعت تعهد جديد لحد ما يتقبل أو يترفض أو يتلغي.
+        if (await inKindDonationRepository.HasPendingPledgeOnCaseAsync(request.DonorId, request.CaseId, ct))
+            return Result<Guid>.Failure(
+                "عندك تعهد على الحالة دي لسه تحت المراجعة. استنى لحد ما يتم قبوله أو رفضه أو إلغاؤه قبل ما تبعت تعهد جديد.");
+
         if (request.Quantity <= 0)
             return Result<Guid>.Failure("يجب أن تكون كمية التعهد أكبر من الصفر.");
 
@@ -51,7 +57,8 @@ public class PledgeInKindDonationCommandHandler(
             request.CaseItemId,
             request.Condition,
             request.Quantity,
-            request.EvidencePhotoUrl
+            request.EvidencePhotoUrl,
+            request.IsAnonymous
         );
 
         await inKindDonationRepository.AddAsync(donation, ct);

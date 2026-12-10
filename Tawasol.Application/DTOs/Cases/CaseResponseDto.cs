@@ -52,6 +52,9 @@ public class CaseResponseDto
     /// <summary>بيانات التواصل (الرقم والعنوان) محجوبة عن المشاهد ده.</summary>
     public bool HideContact { get; set; }
 
+    /// <summary>هل الحالة ظاهرة للناس. false = موقوفة عن النشر والحكيم بس اللي شايفها.</summary>
+    public bool IsPublished { get; set; }
+
     public List<ResearcherReportDto> VerificationReports { get; set; } = [];
 
 }

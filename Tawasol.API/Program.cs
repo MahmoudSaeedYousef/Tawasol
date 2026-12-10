@@ -98,6 +98,9 @@ builder.Services.AddInfrastructure(builder.Configuration);
 // Delivery location verification settings (Delivery:LocationVerification)
 builder.Services.Configure<LocationVerificationOptions>(builder.Configuration.GetSection(LocationVerificationOptions.SectionName));
 
+// الحذف النهائي للحالات (DangerousOperations:CaseDeletion): مقفول افتراضياً، والتطوير بيفتحه
+builder.Services.Configure<CaseDeletionOptions>(builder.Configuration.GetSection(CaseDeletionOptions.SectionName));
+
 // حدود رفع الملفات (Uploads): أرقام واحدة للصور والملفات، وأي قيمة غلط توقف التطبيق عند البدء
 builder.Services.AddOptions<UploadsOptions>()
     .Bind(builder.Configuration.GetSection(UploadsOptions.SectionName))
@@ -208,6 +211,7 @@ builder.Services.AddControllers()
 builder.Services.AddScheduler();
 builder.Services.AddTransient<PledgeExpirationJob>();
 builder.Services.AddTransient<LogCleanupJob>();
+builder.Services.AddTransient<PendingFileCleanupJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
 
 var app = builder.Build();
@@ -276,12 +280,17 @@ app.UseMiddleware<MaintenanceModeMiddleware>();
 // Setup Coravel Job
 app.Services.UseScheduler(scheduler =>
 {
+    // كل ساعة: تذكير للمتبرع عند 24 ساعة، وتذكير أخير عند 44 ساعة، والإلغاء التلقائي بعد 48 ساعة
     scheduler.Schedule<PledgeExpirationJob>()
-             .Hourly(); // Runs every hour to check for 24h old pledges
+             .Hourly();
 
     // تنضيف جدول سجل الأخطاء مرة كل يوم (المساحة على السيرفر محدودة)
     scheduler.Schedule<LogCleanupJob>()
              .DailyAtHour(3);
+
+    // إعادة محاولة حذف الملفات اللي فشلت بعد حذف صفوفها من الداتابيز
+    scheduler.Schedule<PendingFileCleanupJob>()
+             .EveryThirtyMinutes();
 });
 
 // 4. Endpoint Mapping

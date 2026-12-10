@@ -301,6 +301,19 @@ public sealed class CaseEventInterceptor(
                 new { fromValue = target.OriginalValue, toValue = entity.TargetAmount }));
         }
 
+        // إيقاف النشر/إرجاعه: مش تغيير حالة، فله سطر لوحده في السجل.
+        var published = entry.Property(nameof(Case.IsPublished));
+        if (HasChanged(published))
+        {
+            events.Add(New(entity.Id,
+                entity.IsPublished ? CaseEventTypes.CasePublishRestored : CaseEventTypes.CasePublishSuspended,
+                entity.IsPublished
+                    ? "تمت إعادة نشر الحالة وأصبحت ظاهرة للناس."
+                    : "تم إيقاف نشر الحالة وإخفاؤها عن الناس.",
+                actorId, actorRole, null, null, CaseEventEntities.Case, entity.Id,
+                new { isPublished = entity.IsPublished }));
+        }
+
         // الأولوية: الحكيم بيحوّل الحالة لمستعجلة أو عادية من شاشة التفاصيل.
         var priority = entry.Property(nameof(Case.Priority));
         if (HasChanged(priority))

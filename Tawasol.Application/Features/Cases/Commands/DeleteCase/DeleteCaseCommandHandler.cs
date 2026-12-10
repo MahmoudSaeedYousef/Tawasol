@@ -1,86 +1,124 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Settings;
+using Tawasol.Application.DTOs.Cases;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
-using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Application.Features.Cases.Commands.DeleteCase;
 
-// حذف نهائي: الحالة وتبرعاتها المالية وتعهداتها العينية وبنودها وتقاريرها،
-// وبعد نجاح الحفظ بيتشال ملفاتها من التخزين.
+// حذف نهائي لأي حالة (مش بس المقفولة/المكتملة) مع كل ما يتعلق بها.
+// الترتيب مقصود: صفوف الداتابيز الأول في ترانزاكشن واحدة، وبعد الـ commit بس
+// الملفات بتدخل طابور حذف بيتنفذ فوراً، ولو فشل بيتعاد تلقائياً من الجوب.
 public class DeleteCaseCommandHandler(
     ICaseRepository caseRepository,
-    IDonationRepository donationRepository,
-    IInKindDonationRepository inKindDonationRepository,
-    IFileService fileService,
+    IPendingFileDeletionRepository pendingFileDeletionRepository,
+    IFileCleanupService fileCleanupService,
+    ICaseUpdateService caseUpdateService,
+    IOptions<CaseDeletionOptions> caseDeletionOptions,
     IUnitOfWork unitOfWork,
     ILogger<DeleteCaseCommandHandler> logger)
-    : IRequestHandler<DeleteCaseCommand, Result<bool>>
+    : IRequestHandler<DeleteCaseCommand, Result<DeleteCaseResponseDto>>
 {
-    public async Task<Result<bool>> Handle(DeleteCaseCommand request, CancellationToken ct)
+    public async Task<Result<DeleteCaseResponseDto>> Handle(DeleteCaseCommand request, CancellationToken ct)
     {
-        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
-        if (@case == null)
-            return Result<bool>.Failure("الحالة غير موجودة.");
-
-        // الحذف النهائي للحالات المكتملة بس
-        if (@case.Status != CaseStatus.Closed && @case.Status != CaseStatus.Fulfilled)
-            return Result<bool>.Failure("لا يمكن حذف الحالة إلا بعد إغلاقها أو اكتمالها.");
-
-        // كل مسارات الملفات المرتبطة، بتتجمع قبل أي حذف عشان تتشال من التخزين بعد نجاح الحفظ
-        var filePaths = new List<string>();
-        filePaths.AddRange(@case.Attachments.Select(a => a.FilePath));
-        filePaths.AddRange(@case.VerificationReports.SelectMany(r => r.Attachments).Select(a => a.FilePath));
-        filePaths.AddRange(@case.Donations
-            .Where(d => !string.IsNullOrWhiteSpace(d.ProofPictureUrl))
-            .Select(d => d.ProofPictureUrl!));
-
-        // التعهدات العينية مربوطة ببنود الحالة من غير FK، فبتتجاب بالبنود وبتتشال مع الحالة
-        var itemIds = @case.Items.Select(i => i.Id).ToList();
-        var inKindDonations = itemIds.Count == 0
-            ? new List<InKindDonation>()
-            : (await inKindDonationRepository.GetAllAsync(d => itemIds.Contains(d.CaseItemId), ct)).ToList();
-
-        foreach (var inKind in inKindDonations)
+        // حاجز أمان حقيقي: الحذف الدائم مقفول في الإنتاج افتراضياً، مش تحذير في الرد
+        if (!caseDeletionOptions.Value.Enabled)
         {
-            if (!string.IsNullOrWhiteSpace(inKind.EvidencePhotoUrl))
-                filePaths.Add(inKind.EvidencePhotoUrl!);
-            if (!string.IsNullOrWhiteSpace(inKind.DeliveryPhotoUrl))
-                filePaths.Add(inKind.DeliveryPhotoUrl!);
+            return Result<DeleteCaseResponseDto>.Failure(
+                "الحذف النهائي للحالات متقفل في البيئة دي. يفتح من إعداد DangerousOperations:CaseDeletion:Enabled.");
         }
 
-        // التبرعات المالية FK بـNO ACTION، فلازم تتشال قبل الحالة
-        foreach (var donation in @case.Donations.ToList())
-            donationRepository.Delete(donation);
+        CaseCascadeResult cascade;
 
-        if (inKindDonations.Count != 0)
-            inKindDonationRepository.DeleteRange(inKindDonations);
-
-        // الكاسكيد بيشيل البنود والمرفقات والتقارير
-        caseRepository.Delete(@case);
-        await unitOfWork.SaveChangesAsync(ct);
-
-        // بعد نجاح الحفظ فقط: مسح الملفات من التخزين. فشل ملف واحد مايوقفش الباقي.
-        foreach (var path in filePaths.Distinct())
+        await unitOfWork.BeginTransactionAsync(ct);
+        try
         {
-            try
+            // بيجيب مسارات الملفات ويحذف صفوف كل الجداول في نفس الترانزاكشن
+            var deleted = await caseRepository.DeleteCascadeAsync(request.CaseId, ct);
+            if (deleted == null)
             {
-                fileService.DeleteFile(path);
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<DeleteCaseResponseDto>.Failure("الحالة غير موجودة.");
             }
-            catch (Exception ex)
+
+            cascade = deleted;
+
+            // طابور الملفات بيتكتب مع نفس الحذف: لو الداتابيز رجعت، مفيش ملفات هتتشال،
+            // ولو الداتابيز نجحت، كل ملف ليه صف يعرفنا نرجع نمسحه لو المسح فشل.
+            var filePaths = cascade.FilePaths
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (filePaths.Count > 0)
             {
-                logger.LogWarning(ex, "تعذر حذف الملف {Path} بعد حذف الحالة {CaseId}", path, @case.Id);
+                await pendingFileDeletionRepository.AddRangeAsync(
+                    filePaths.Select(p => new PendingFileDeletion(p, request.CaseId)), ct);
             }
+
+            await unitOfWork.CommitTransactionAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            logger.LogError(ex, "فشل حذف الحالة {CaseId}، واترجعت كل التغييرات", request.CaseId);
+            return Result<DeleteCaseResponseDto>.Failure("فشل حذف الحالة، ولم يتغير أي شيء.");
         }
 
-        return Result<bool>.Success(true, "تم حذف الحالة وكل ما يتعلق بها نهائياً.");
+        var totalFiles = cascade.FilePaths
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+
+        // بعد الـ commit بس: الملفات. أي فشل هنا بيسيب الصفوف في الطابور للجوب.
+        var cleanup = new FileCleanupResult(0, 0);
+        try
+        {
+            cleanup = await fileCleanupService.ProcessPendingAsync(500, request.CaseId, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex,
+                "الصفوف اتشالت لكن تعذر تشغيل حذف ملفات الحالة {CaseId} الآن، وهيتعاد من الجوب", request.CaseId);
+        }
+
+        // أرقام القرية بتتغير بالحذف، فبنبلغ الشاشات المفتوحة
+        try
+        {
+            await caseUpdateService.NotifyVillageStatsUpdatedAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "تعذر بث تحديث أرقام القرية بعد حذف الحالة {CaseId}", request.CaseId);
+        }
+
+        var response = new DeleteCaseResponseDto
+        {
+            CaseId = request.CaseId,
+            Donations = cascade.Donations,
+            InKindPledges = cascade.InKindDonations,
+            Items = cascade.CaseItems,
+            Attachments = cascade.CaseAttachments,
+            VerificationReports = cascade.VerificationReports,
+            VerificationReportAttachments = cascade.VerificationReportAttachments,
+            TimelineEvents = cascade.CaseEvents,
+            Notifications = cascade.Notifications,
+            FilesDeleted = cleanup.Deleted,
+            FilesQueuedForRetry = Math.Max(0, totalFiles - cleanup.Deleted)
+        };
+
+        return Result<DeleteCaseResponseDto>.Success(response, "تم حذف الحالة وكل ما يتعلق بها نهائياً.");
     }
 }

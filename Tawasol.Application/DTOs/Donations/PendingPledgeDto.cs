@@ -13,6 +13,8 @@ public class PendingPledgeDto
     public string? EvidencePhotoUrl { get; set; }
     public Guid DonorId { get; set; }
     public string DonorName { get; set; } = string.Empty;
+    // الحكيم بيشوف الاسم الحقيقي دايماً، والعلم ده للعرض بس
+    public bool IsAnonymous { get; set; }
     public int ItemTargetAmount { get; set; }
     public int ItemPledgedAmount { get; set; }
     public int ItemRemainingAmount { get; set; }

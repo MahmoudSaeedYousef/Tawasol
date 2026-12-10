@@ -161,7 +161,7 @@ public class ConfirmDeliveryCommandHandler(
                 var message = $"شكراً لك! تم تسليم ({request.DeliveredQuantity}) من تبرعك لـ '{item.Name}' إلى مستحقيها بنجاح. لقد حصلت على {pointsToAward} نقطة أثر!";
 
                 Guid donorId = donor.Id;
-                var notification = new Notification(donorId, title, message);
+                var notification = new Notification(donorId, title, message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 

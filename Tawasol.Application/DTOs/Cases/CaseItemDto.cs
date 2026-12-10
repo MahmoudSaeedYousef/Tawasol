@@ -20,7 +20,10 @@ public class DonationDto
 {
     public Guid Id { get; set; }
     public Guid DonorId { get; set; }
+    // الاسم الجاهز للعرض: الحقيقي للحكيم ولصاحب التبرع، والنص البديل لغيرهما
     public string DonorName { get; set; } = string.Empty;
+    // هل المتبرع فعّل إخفاء هويته؟ (عشان الشاشة تعرض «تبرع جديد بـ» بالشكل الصح)
+    public bool IsAnonymous { get; set; }
     public DonationType Type { get; set; }
     public DonationStatus Status { get; set; }
     public decimal? Amount { get; set; }

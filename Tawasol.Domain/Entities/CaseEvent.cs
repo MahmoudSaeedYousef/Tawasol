@@ -66,6 +66,8 @@ public static class CaseEventTypes
     public const string CaseRejected = "CaseRejected";
     public const string CaseClosed = "CaseClosed";
     public const string CaseFulfilled = "CaseFulfilled";
+    public const string CasePublishSuspended = "CasePublishSuspended";
+    public const string CasePublishRestored = "CasePublishRestored";
     public const string ResearchRequested = "ResearchRequested";
     public const string ItemDelivered = "ItemDelivered";
     public const string TitleUpdated = "TitleUpdated";

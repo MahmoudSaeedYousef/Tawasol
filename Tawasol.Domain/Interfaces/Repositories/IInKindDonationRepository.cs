@@ -14,4 +14,8 @@ public interface IInKindDonationRepository
 
     // حذف نهائي لمجموعة تعهدات عينية (بيتستخدم عند حذف الحالة مع بنودها)
     void DeleteRange(IEnumerable<InKindDonation> donations);
+
+    // هل عند المتبرع تعهد عيني لسه مستني مراجعة على أي بند من بنود الحالة دي؟
+    // بيتستخدم لمنع التكرار: طلب معلق واحد لكل حالة.
+    Task<bool> HasPendingPledgeOnCaseAsync(Guid donorId, Guid caseId, CancellationToken ct = default);
 }

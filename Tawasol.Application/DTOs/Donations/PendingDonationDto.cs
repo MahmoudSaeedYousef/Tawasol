@@ -6,6 +6,8 @@ public class PendingDonationDto
     public Guid Id { get; set; }
     public Guid DonorId { get; set; }
     public string DonorName { get; set; } = string.Empty;
+    // الحكيم بيشوف الاسم الحقيقي دايماً، والعلم ده للعرض بس
+    public bool IsAnonymous { get; set; }
     public decimal Amount { get; set; }
     public Guid? CaseId { get; set; }
     public string? CaseTitle { get; set; }

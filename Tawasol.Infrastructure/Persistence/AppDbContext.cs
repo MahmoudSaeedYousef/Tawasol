@@ -20,6 +20,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<CaseEvent> CaseEvents => Set<CaseEvent>();
+    public DbSet<PendingFileDeletion> PendingFileDeletions => Set<PendingFileDeletion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

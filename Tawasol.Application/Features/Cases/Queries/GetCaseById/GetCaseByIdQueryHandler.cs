@@ -3,6 +3,7 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces.Repositories;
 
@@ -16,6 +17,10 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
         var @case = await caseRepository.GetByIdAsync(request.Id, ct);
         
         if (@case == null)
+            throw new NotFoundException("Case", request.Id);
+
+        // الحالة الموقوفة عن النشر مش موجودة لغير الحكيم (404 مش 403)
+        if (!@case.IsPublished && !CaseAccess.IsHakim(request.ViewerRole))
             throw new NotFoundException("Case", request.Id);
 
         // الحالة غير المنشورة متاحة للحكيم، وللباحث في نطاقه، ولصاحبها بس
@@ -39,9 +44,18 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
 
             foreach (var donation in response.Donations)
             {
-                donation.DonorName = donorsMap.TryGetValue(donation.DonorId, out var donorName)
-                    ? donorName
+                var donorName = donorsMap.TryGetValue(donation.DonorId, out var name)
+                    ? name
                     : string.Empty;
+
+                // الاسم الحقيقي للحكيم ولصاحب التبرع، والنص البديل لأي حد تاني
+                donation.DonorName = DonorVisibility.ResolveName(
+                    donation.IsAnonymous,
+                    donorName,
+                    donation.Type == DonationType.InKind,
+                    donation.DonorId,
+                    request.ViewerId,
+                    request.ViewerRole);
             }
         }
 

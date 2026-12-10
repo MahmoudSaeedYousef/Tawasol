@@ -45,7 +45,7 @@ public class ApproveCaseCommandHandler(
                 var message = $"الحالة التي قمت ببحثها ميدانياً '{@case.Title}' أصبحت متاحة الآن للتبرعات.";
                 
                 // حفظ الإشعار في قاعدة البيانات
-                var notification = new Notification(researcher.Id, title, message);
+                var notification = new Notification(researcher.Id, title, message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 

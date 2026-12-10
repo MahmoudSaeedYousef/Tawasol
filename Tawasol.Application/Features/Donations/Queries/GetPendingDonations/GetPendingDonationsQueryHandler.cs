@@ -34,6 +34,7 @@ public class GetPendingDonationsQueryHandler(
                 Id = donation.Id,
                 DonorId = donation.DonorId,
                 DonorName = donor?.FullName ?? "متبرع",
+                IsAnonymous = donation.IsAnonymous,
                 Amount = donation.Amount ?? 0,
                 CaseId = donation.CaseId,
                 CaseTitle = caseTitle,

@@ -27,6 +27,12 @@ public class DonateToFundCommandHandler(
             if (@case == null) return Result<Guid>.Failure("Case not found.");
             if (@case.Status != CaseStatus.Published)
                 return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");
+
+            // نفس قاعدة التبرع العادي: طلب معلق واحد بس لكل حالة.
+            // التبرع للصندوق من غير حالة (CaseId = null) مش داخل في الفحص.
+            if (await donationRepository.HasPendingDonationOnCaseAsync(request.DonorId, request.CaseId.Value, ct))
+                return Result<Guid>.Failure(
+                    "عندك تبرع على الحالة دي لسه تحت المراجعة. استنى لحد ما يتم تأكيده أو رفضه قبل ما تبعت تبرع جديد.");
         }
 
         // 1. جلب الـ Wallet
@@ -45,7 +51,8 @@ public class DonateToFundCommandHandler(
             : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
     
         // 4. بناء الـ Donation Entity
-        var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,caseId:request.CaseId, walletId: wallet.Id);
+        var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,caseId:request.CaseId, walletId: wallet.Id,
+            isAnonymous: request.IsAnonymous);
     
         // 5. 🚨 الحتة اللي كانت ناقصة: لازم تعمل Add للـ Donation الجديدة جوة الـ DB
         // تأكد إن عندك IDonationRepository محقون، أو ضيف الـ Donation علطول لو الـ Repository بيدعمها

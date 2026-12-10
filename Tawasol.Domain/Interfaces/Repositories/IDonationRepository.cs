@@ -15,4 +15,8 @@ public interface IDonationRepository
     // حذف نهائي لتبرع مالي (بيتستخدم عند حذف الحالة مع تبرعاتها)
     void Delete(Donation donation);
 
+    // هل عند المتبرع تبرع مالي لسه مستني مراجعة على الحالة دي؟
+    // بيتستخدم لمنع التكرار: طلب معلق واحد لكل حالة.
+    Task<bool> HasPendingDonationOnCaseAsync(Guid donorId, Guid caseId, CancellationToken ct = default);
+
 }

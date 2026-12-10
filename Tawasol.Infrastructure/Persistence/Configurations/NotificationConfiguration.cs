@@ -21,5 +21,9 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
             .WithMany()
             .HasForeignKey(n => n.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // الحذف النهائي للحالة بيمسح إشعاراتها. مفيش FK مقصود:
+        // الإشعار عمره ما يمنع حذف حالة، والحذف بيتم صريح في نفس الترانزاكشن.
+        builder.HasIndex(n => n.CaseId);
     }
 }

@@ -44,7 +44,10 @@ public static class DonationEndpoints
                 ? null
                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
-            var command = new DonateCommand(donorId, amount, caseId, fileModel);
+            // اختياري: افتراضياً الاسم ظاهر، ولو isAnonymous=true بيتحجب عن الناس
+            var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
+
+            var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -55,7 +58,7 @@ public static class DonationEndpoints
         group.MapPost("/pledge", [Authorize] async ([FromBody] PledgeRequestDto request, ClaimsPrincipal user, ISender mediator) =>
         {
             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-            var command = new PledgeInKindDonationCommand(donorId, request.CaseId, request.CaseItemId,request.Quantity, request.Condition, request.EvidencePhotoUrl);
+            var command = new PledgeInKindDonationCommand(donorId, request.CaseId, request.CaseItemId,request.Quantity, request.Condition, request.EvidencePhotoUrl, request.IsAnonymous);
             var result = await mediator.Send(command);
             return Results.Ok(result);
         })
@@ -90,7 +93,9 @@ public static class DonationEndpoints
                 ? null
                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
-            var command = new DonateToFundCommand(donorId,caseId, amount, category, fileModel);
+            var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
+
+            var command = new DonateToFundCommand(donorId,caseId, amount, category, fileModel, isAnonymous);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);

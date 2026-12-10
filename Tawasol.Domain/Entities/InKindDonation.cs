@@ -16,9 +16,18 @@ public class InKindDonation
     public bool LocationVerificationSkipped { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
+    // وقت ما اتبعت تذكير الـ 24 ساعة، ووقت ما اتبعت التذكير الأخير قبل الإلغاء.
+    // موجودين عشان كل تذكير يتبعت مرة واحدة بس مش مع كل تشغيل للجوب.
+    public DateTime? ReminderSentAt { get; private set; }
+    public DateTime? FinalReminderSentAt { get; private set; }
+
+    // المتعهد اختار يخفي هويته: الاسم بيتحجب عن الناس، والكمية بتفضل ظاهرة،
+    // والحكيم وصاحب التعهد بيشوفوا الاسم الحقيقي.
+    public bool IsAnonymous { get; private set; }
+
     private InKindDonation() { }
 
-    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null)
+    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null, bool isAnonymous = false)
     {
         Id = Guid.NewGuid();
         DonorId = donorId;
@@ -26,6 +35,7 @@ public class InKindDonation
         ItemCondition = itemCondition;
         Quantity = quantity;
         EvidencePhotoUrl = evidencePhotoUrl;
+        IsAnonymous = isAnonymous;
         Status = DonationStatus.Pending;
         CreatedAt = DateTime.UtcNow;
     }
@@ -44,6 +54,15 @@ public class InKindDonation
         DeliveryPhotoUrl = deliveryPhotoUrl;
         LocationVerificationSkipped = locationVerificationSkipped;
         Status = DonationStatus.Delivered;
+    }
+
+    // تعليم إن التذكير اتبعت (isFinal = التذكير الأخير قبل الإلغاء)
+    public void MarkReminderSent(bool isFinal)
+    {
+        if (isFinal)
+            FinalReminderSentAt = DateTime.UtcNow;
+        else
+            ReminderSentAt = DateTime.UtcNow;
     }
 
     public void Reject()

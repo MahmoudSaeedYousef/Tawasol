@@ -9,9 +9,12 @@ public class Notification
     public bool IsRead { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
+    // الحالة اللي الإشعار اتولد بسببها (لو فيه). بيتمسح معاها في الحذف النهائي.
+    public Guid? CaseId { get; private set; }
+
     private Notification() { }
 
-    public Notification(Guid userId, string title, string message)
+    public Notification(Guid userId, string title, string message, Guid? caseId = null)
     {
         Id = Guid.NewGuid();
         UserId = userId;
@@ -19,6 +22,7 @@ public class Notification
         Message = message;
         IsRead = false;
         CreatedAt = DateTime.UtcNow;
+        CaseId = caseId;
     }
 
     public void MarkAsRead()

@@ -44,6 +44,7 @@ public class GetPendingPledgesQueryHandler(
                 EvidencePhotoUrl = pledge.EvidencePhotoUrl,
                 DonorId = pledge.DonorId,
                 DonorName = donor?.FullName ?? "متبرع",
+                IsAnonymous = pledge.IsAnonymous,
                 ItemTargetAmount = item?.TargetAmount ?? 0,
                 ItemPledgedAmount = item?.PledgedAmount ?? 0,
                 ItemRemainingAmount = item?.RemainingAmount ?? 0,

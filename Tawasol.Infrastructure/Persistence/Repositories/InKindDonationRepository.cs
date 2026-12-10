@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using System.Linq.Expressions;
 using Tawasol.Domain.Entities; // تأكد من مسار الـ Entity عندك
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories; // مسار الـ Interface
 
 namespace Tawasol.Infrastructure.Persistence.Repositories;
@@ -71,6 +72,17 @@ public class InKindDonationRepository : IInKindDonationRepository
             .OrderByDescending(d => d.CreatedAt)
             .ToListAsync(ct);
         return pledges;
+    }
+
+    public Task<bool> HasPendingPledgeOnCaseAsync(Guid donorId, Guid caseId, CancellationToken ct = default)
+    {
+        // التعهد العيني مربوط بالبند مش بالحالة، فبنوصل للحالة عن طريق البنود.
+        // المعلق بس هو اللي بيمنع تعهد جديد: المقبول والمسلّم والمرفوض والملغي بيسمحوا.
+        return _context.InKindDonations.AnyAsync(
+            d => d.DonorId == donorId
+                 && d.Status == DonationStatus.Pending
+                 && _context.CaseItems.Any(i => i.Id == d.CaseItemId && i.CaseId == caseId),
+            ct);
     }
 
     public void DeleteRange(IEnumerable<InKindDonation> donations)

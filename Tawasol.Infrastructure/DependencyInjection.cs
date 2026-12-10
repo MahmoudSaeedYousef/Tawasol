@@ -69,6 +69,7 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         
         services.AddScoped<IFileService, LocalFileService>();
+        services.AddScoped<IFileCleanupService, PendingFileCleanupService>();
         services.AddScoped<IFileAccessService, FileAccessService>();
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<IFcmService, FcmService>();
@@ -77,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<ISettingsService, SettingsService>();
         services.AddScoped<IDonationRepository, DonationRepository>();
         services.AddScoped<ICaseEventRepository, CaseEventRepository>();
+        services.AddScoped<IPendingFileDeletionRepository, PendingFileDeletionRepository>();
 
         // سجل أحداث الحالة: الفاعل من التوكن، والتجميع في نطاق الطلب
         services.AddHttpContextAccessor();

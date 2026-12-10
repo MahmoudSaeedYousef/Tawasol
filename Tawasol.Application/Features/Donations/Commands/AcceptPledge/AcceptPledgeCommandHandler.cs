@@ -52,7 +52,7 @@ public class AcceptPledgeCommandHandler(
                 var title = "تم قبول تعهدك";
                 var message = $"تم قبول تعهدك بـ ({pledge.Quantity}) من «{item.Name}». شكراً لك، وهنتواصل معاك لترتيب التسليم.";
 
-                var notification = new Notification(donor.Id, title, message);
+                var notification = new Notification(donor.Id, title, message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 

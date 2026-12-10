@@ -15,6 +15,7 @@ using Tawasol.Application.Features.Cases.Commands.RejectCase;
 using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
 using Tawasol.Application.Features.Cases.Commands.ReplaceCaseAttachmentImage;
 using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
+using Tawasol.Application.Features.Cases.Commands.SetCasePublish;
 using Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
 using Tawasol.Application.Features.Cases.Commands.SetCaseVisibility;
 using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
@@ -197,7 +198,8 @@ public static class CaseEndpoints
                 })
             .WithName("RemoveCaseAttachment");
 
-        // حذف نهائي لحالة مكتملة (Closed/Fulfilled) مع تبرعاتها وصورها: للحكيم فقط
+        // حذف نهائي لأي حالة مع تبرعاتها وتعهداتها ومرفقاتها: للحكيم فقط،
+        // ومقفول افتراضياً في الإنتاج بإعداد DangerousOperations:CaseDeletion:Enabled
         group.MapDelete("/{id:guid}", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator) =>
             {
                 var result = await mediator.Send(new DeleteCaseCommand(id));
@@ -336,6 +338,17 @@ public static class CaseEndpoints
                     return Results.Ok(result);
                 })
             .WithName("SetCaseUrgency");
+
+        // إيقاف نشر الحالة أو إرجاعه — الحكيم بس. الحالة بتفضل Published،
+        // والعمود IsPublished هو اللي بيخليها تختفي من القوايم العامة.
+        group.MapPatch("/{id:guid}/publish", [Authorize(Roles = "Hakim")]
+                async (Guid id, [FromBody] SetCasePublishRequestDto body, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var updatedBy = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(new SetCasePublishCommand(id, body.IsPublished, updatedBy));
+                    return Results.Ok(result);
+                })
+            .WithName("SetCasePublish");
 
         // لوحة «اللي يظهر للناس»: حجب اسم المستفيد و/أو بيانات التواصل — الحكيم بس.
         group.MapPatch("/{id:guid}/visibility", [Authorize(Roles = "Hakim")]

@@ -25,6 +25,11 @@ public class DonateCommandHandler(
             if (@case == null) return Result<Guid>.Failure("Case not found.");
             if (@case.Status != CaseStatus.Published)
                 return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");
+
+            // طلب معلق واحد بس لكل حالة: الفحص هنا في الباك اند مش في الموبايل بس
+            if (await donationRepository.HasPendingDonationOnCaseAsync(request.DonorId, request.CaseId.Value, ct))
+                return Result<Guid>.Failure(
+                    "عندك تبرع على الحالة دي لسه تحت المراجعة. استنى لحد ما يتم تأكيده أو رفضه قبل ما تبعت تبرع جديد.");
         }
 
         // الصورة اختيارية: بنحفظ بس لو اتبعتت
@@ -32,7 +37,8 @@ public class DonateCommandHandler(
             ? null
             : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
         
-        var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId);
+        var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId,
+            isAnonymous: request.IsAnonymous);
         
         await donationRepository.AddAsync(donation, ct);
         await unitOfWork.SaveChangesAsync(ct);

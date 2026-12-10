@@ -37,6 +37,7 @@ public class CaseMappingProfile : Profile
             .ForMember(dest => dest.ClosedBy, opt => opt.MapFrom(src => src.ClosedBy))
             .ForMember(dest => dest.ClosedAt, opt => opt.MapFrom(src => src.ClosedAt))
             .ForMember(dest => dest.FulfilledAt, opt => opt.MapFrom(src => src.FulfilledAt))
+            .ForMember(dest => dest.IsPublished, opt => opt.MapFrom(src => src.IsPublished))
             .ForMember(dest => dest.DonorsCount, opt => opt.Ignore())
             .ForMember(dest => dest.Items, opt => opt.MapFrom(src => src.Items))
             .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations.OrderByDescending(d => d.CreatedAt)))

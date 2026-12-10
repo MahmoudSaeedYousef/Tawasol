@@ -68,7 +68,15 @@ public class GetCasesQueryHandler(
                     var donorName = usersMap.TryGetValue(donationDto.DonorId, out var name) 
                         ? name 
                         : "فاعل خير";
-                    donationDto.DonorName = donorName;
+
+                    // نفس قاعدة التفاصيل: الحقيقي للحكيم ولصاحب التبرع، والبديل لغيرهما
+                    donationDto.DonorName = DonorVisibility.ResolveName(
+                        donationDto.IsAnonymous,
+                        donorName,
+                        donationDto.Type == DonationType.InKind,
+                        donationDto.DonorId,
+                        request.ViewerId,
+                        request.ViewerRole);
                     return donationDto;
                 }).ToList();
             }

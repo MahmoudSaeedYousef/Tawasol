@@ -85,7 +85,7 @@ public class VerifyDonationCommandHandler(
                 var title = "تم تأكيد تبرعك بنجاح! 🎉";
                 var message = $"شكراً لك! تم استلام تبرعك بقيمة {donation.Amount} جنيه، وإضافة {points} نقطة أثر إلى حسابك.";
                 
-                var notification = new Notification(donor.Id, title, message);
+                var notification = new Notification(donor.Id, title, message, donation.CaseId);
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 

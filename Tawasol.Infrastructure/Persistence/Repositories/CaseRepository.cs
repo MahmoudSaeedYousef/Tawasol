@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
+using Tawasol.Domain.ValueObjects;
 using Tawasol.Infrastructure.Persistence;
 
 namespace Tawasol.Infrastructure.Persistence.Repositories;
@@ -40,11 +41,14 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
 
     public async Task<(int receivedItemCount, int fulfilledCasesCount, decimal totalDonationAmount)> GetVillageStatsAsync( CancellationToken cancellationToken)
     {
-        // المكتملة = Fulfilled. الحالة المقفولة قبل ما تكتمل مش مكتملة.
-        var fulfilledCasesCount = await Context.Cases.AsNoTracking().Where(c => c.Status == CaseStatus.Fulfilled)
+        // المكتملة = Fulfilled، والموقوفة عن النشر مش داخلة في أرقام القرية.
+        var fulfilledCasesCount = await Context.Cases.AsNoTracking()
+            .Where(c => c.Status == CaseStatus.Fulfilled && c.IsPublished)
             .CountAsync(cancellationToken);
 
-        var receivedItemCount= await Context.CaseItems.AsNoTracking().Where(c => c.Status == CaseItemStatus.Delivered)
+        var receivedItemCount= await Context.CaseItems.AsNoTracking()
+            .Where(c => c.Status == CaseItemStatus.Delivered
+                        && Context.Cases.Any(x => x.Id == c.CaseId && x.IsPublished))
             .CountAsync(cancellationToken);
 
         var totalAmount =  await Context.Donations.AsNoTracking()
@@ -53,6 +57,120 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
 
         
         return (receivedItemCount,fulfilledCasesCount,totalAmount??0);
+    }
+
+    // حذف الحالة وكل ما يتعلق بها. المسارات بتتجمع قبل أي حذف، والصفوف بتتشال
+    // من الأوراق للجذر عشان مفيش foreign key يمنع. لازم يتنفّذ جوه ترانزاكشن.
+    public async Task<CaseCascadeResult?> DeleteCascadeAsync(Guid caseId, CancellationToken ct = default)
+    {
+        var exists = await Context.Cases.AsNoTracking().AnyAsync(c => c.Id == caseId, ct);
+        if (!exists)
+            return null;
+
+        var itemIds = await Context.CaseItems.AsNoTracking()
+            .Where(i => i.CaseId == caseId)
+            .Select(i => i.Id)
+            .ToListAsync(ct);
+
+        var reportIds = await Context.VerificationReports.AsNoTracking()
+            .Where(r => r.CaseId == caseId)
+            .Select(r => r.Id)
+            .ToListAsync(ct);
+
+        // 1) كل الملفات المرتبطة، قبل أي حذف: الرول باك في SQL مش بيرجع ملفات اتشالت
+        var filePaths = new List<string>();
+
+        filePaths.AddRange(await Context.Set<CaseAttachment>().AsNoTracking()
+            .Where(a => a.CaseId == caseId)
+            .Select(a => a.FilePath)
+            .ToListAsync(ct));
+
+        if (reportIds.Count > 0)
+        {
+            filePaths.AddRange(await Context.Set<VerificationReportAttachment>().AsNoTracking()
+                .Where(a => reportIds.Contains(a.VerificationReportId))
+                .Select(a => a.FilePath)
+                .ToListAsync(ct));
+        }
+
+        filePaths.AddRange(await Context.Donations.AsNoTracking()
+            .Where(d => d.CaseId == caseId
+                        || (d.CaseItemId != null && itemIds.Contains(d.CaseItemId.Value)))
+            .Where(d => d.ProofPictureUrl != null)
+            .Select(d => d.ProofPictureUrl!)
+            .ToListAsync(ct));
+
+        if (itemIds.Count > 0)
+        {
+            var pledgePhotos = await Context.InKindDonations.AsNoTracking()
+                .Where(d => itemIds.Contains(d.CaseItemId))
+                .Select(d => new { d.EvidencePhotoUrl, d.DeliveryPhotoUrl })
+                .ToListAsync(ct);
+
+            foreach (var photo in pledgePhotos)
+            {
+                if (!string.IsNullOrWhiteSpace(photo.EvidencePhotoUrl))
+                    filePaths.Add(photo.EvidencePhotoUrl!);
+                if (!string.IsNullOrWhiteSpace(photo.DeliveryPhotoUrl))
+                    filePaths.Add(photo.DeliveryPhotoUrl!);
+            }
+        }
+
+        // 2) الحذف: التبرعات الأول (FK بـ NO ACTION)، وبعدها التعهدات العينية
+        // (مربوطة بالبند من غير FK)، والإشعارات، والتقارير ومرفقاتها، ومرفقات الحالة،
+        // والأحداث، والبنود. كلهم قبل الجذر.
+        var donations = await Context.Donations
+            .Where(d => d.CaseId == caseId)
+            .ExecuteDeleteAsync(ct);
+
+        if (itemIds.Count > 0)
+        {
+            donations += await Context.Donations
+                .Where(d => d.CaseItemId != null && itemIds.Contains(d.CaseItemId.Value))
+                .ExecuteDeleteAsync(ct);
+        }
+
+        var inKindDonations = itemIds.Count == 0
+            ? 0
+            : await Context.InKindDonations
+                .Where(d => itemIds.Contains(d.CaseItemId))
+                .ExecuteDeleteAsync(ct);
+
+        var notifications = await Context.Notifications
+            .Where(n => n.CaseId == caseId)
+            .ExecuteDeleteAsync(ct);
+
+        var reportAttachments = reportIds.Count == 0
+            ? 0
+            : await Context.Set<VerificationReportAttachment>()
+                .Where(a => reportIds.Contains(a.VerificationReportId))
+                .ExecuteDeleteAsync(ct);
+
+        var reports = reportIds.Count == 0
+            ? 0
+            : await Context.VerificationReports
+                .Where(r => r.CaseId == caseId)
+                .ExecuteDeleteAsync(ct);
+
+        var attachments = await Context.Set<CaseAttachment>()
+            .Where(a => a.CaseId == caseId)
+            .ExecuteDeleteAsync(ct);
+
+        var events = await Context.CaseEvents
+            .Where(e => e.CaseId == caseId)
+            .ExecuteDeleteAsync(ct);
+
+        var items = await Context.CaseItems
+            .Where(i => i.CaseId == caseId)
+            .ExecuteDeleteAsync(ct);
+
+        // الجذر بيتشال من الـ ChangeTracker (Remove) مش بـ ExecuteDelete،
+        // فالحذف بيتم مع الحفظ اللي جوه الـ commit بتاع نفس الترانزاكشن.
+        var caseToDelete = await Context.Cases.FirstAsync(c => c.Id == caseId, ct);
+        Context.Cases.Remove(caseToDelete);
+
+        return new CaseCascadeResult(filePaths, donations, inKindDonations, items, attachments,
+            reports, reportAttachments, events, notifications);
     }
 
     public async Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(
@@ -96,10 +214,12 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             var researchStatuses = CaseAccess.ResearchStatuses.ToList();
             var isResearcher = CaseAccess.IsResearcher(viewerRole);
 
+            // الحالة الموقوفة عن النشر مش بتظهر لحد غير الحكيم
             query = query.Where(c =>
-                publicStatuses.Contains(c.Status)
-                || c.CreatedBy == viewerId
-                || (isResearcher && researchStatuses.Contains(c.Status)));
+                c.IsPublished
+                && (publicStatuses.Contains(c.Status)
+                    || c.CreatedBy == viewerId
+                    || (isResearcher && researchStatuses.Contains(c.Status))));
         }
     
         if (isUrgent.HasValue && isUrgent.Value)

@@ -1,5 +1,6 @@
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Domain.Interfaces.Repositories;
 
@@ -22,5 +23,10 @@ public interface ICaseRepository
     Task AddAsync(Case @case, CancellationToken ct = default);
     void Update(Case @case);
     void Delete(Case @case);
+
+    // حذف الحالة وكل ما يتعلق بها (تبرعات، تعهدات عينية، بنود، مرفقات، تقارير،
+    // أحداث، إشعارات) وبيرجّع مسارات الملفات وعدد الصفوف اللي اتشالت.
+    // لازم يتنفّذ جوه ترانزاكشن، وبيرجع null لو الحالة مش موجودة.
+    Task<CaseCascadeResult?> DeleteCascadeAsync(Guid caseId, CancellationToken ct = default);
     Task<(int receivedItemCount,int fulfilledCasesCount,decimal totalDonationAmount)> GetVillageStatsAsync(CancellationToken cancellationToken);
 }

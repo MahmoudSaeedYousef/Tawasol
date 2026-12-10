@@ -28,6 +28,10 @@ public class Case
     public bool HideName { get; private set; }
     public bool HideContact { get; private set; }
 
+    // إيقاف النشر مش حالة جديدة: الحالة بتفضل Published، والعمود ده بس بيقول
+    // هل هي ظاهرة للناس ولا لأ. الافتراضي ظاهرة (والحالات القديمة كلها كده).
+    public bool IsPublished { get; private set; } = true;
+
     // Location
     public Location? Location { get; private set; }
 
@@ -242,6 +246,15 @@ public class Case
     {
         HideName = hideName;
         HideContact = hideContact;
+    }
+
+    // إيقاف النشر أو إرجاعه. الإيقاف لحالة منشورة بس، والـ Status مبيتغيرش.
+    public void SetPublishState(bool isPublished)
+    {
+        if (!isPublished && Status != CaseStatus.Published)
+            throw new DomainException("Only published cases can be hidden from publishing.");
+
+        IsPublished = isPublished;
     }
 
     // استبدال ملف مرفق بنسخة جديدة (الصورة المطموسة)، وبيرجع المسار القديم

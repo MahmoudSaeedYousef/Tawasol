@@ -52,7 +52,7 @@ public class RejectPledgeCommandHandler(
             var title = "تم رفض تعهدك";
             var message = $"تم رفض تعهدك بـ ({pledge.Quantity}) من «{itemName}». لو حابب تعرف السبب كلّم فريق واصل.";
 
-            var notification = new Notification(donor.Id, title, message);
+            var notification = new Notification(donor.Id, title, message, item?.CaseId);
             await notificationRepository.AddAsync(notification, ct);
             createdNotification = notification;
 

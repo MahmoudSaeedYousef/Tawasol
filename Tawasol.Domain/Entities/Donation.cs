@@ -19,9 +19,13 @@ public class Donation
     public string? ProofPictureUrl { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
+    // المتبرع اختار يخفي هويته: الاسم بيتحجب عن الناس، والمبلغ بيفضل ظاهر،
+    // والحكيم وصاحب التبرع بيشوفوا الاسم الحقيقي.
+    public bool IsAnonymous { get; private set; }
+
     private Donation() { }
     // التبرع المالي: نفس تعيينات CreateFinancial بالظبط، من غير فحوصات (الفحص مسؤولية الـ factory)
-    public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null)
+    public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false)
     {
         Id = Guid.NewGuid();
         DonorId = donorId;
@@ -31,11 +35,12 @@ public class Donation
         CaseId = caseId;
         WalletId = walletId;
         ProofPictureUrl = proofPictureUrl;
+        IsAnonymous = isAnonymous;
         CreatedAt = DateTime.UtcNow;
     }
 
     // Financial Donation Factory
-    public static Donation CreateFinancial(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null)
+    public static Donation CreateFinancial(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false)
     {
         if (amount <= 0) throw new DomainException("Donation amount must be positive.");
         if (caseId == null && walletId == null) throw new DomainException("Financial donation must target a case or a wallet.");
@@ -50,6 +55,7 @@ public class Donation
             CaseId = caseId,
             WalletId = walletId,
             ProofPictureUrl = proofPictureUrl,
+            IsAnonymous = isAnonymous,
             CreatedAt = DateTime.UtcNow
         };
     }

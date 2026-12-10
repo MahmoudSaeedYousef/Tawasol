@@ -261,10 +261,17 @@ public sealed class CaseEventInterceptor(
         {
             var from = status.OriginalValue?.ToString();
             var to = entity.Status.ToString();
-            var (eventType, summary) = DescribeStatusChange(from, to, entity.RejectionReason);
+            var (eventType, summary) = DescribeStatusChange(from, to, entity.RejectionReason, entity.AllItemsDelivered);
+
+            // وقت الاكتمال بيتحفظ في بيانات الحدث، عشان السجل يعرضه من غير ما يقرا الحالة نفسها
+            object? statusData = null;
+            if (!string.IsNullOrWhiteSpace(entity.RejectionReason))
+                statusData = new { reason = entity.RejectionReason };
+            else if (to == "Fulfilled")
+                statusData = new { fulfilledAt = entity.FulfilledAt };
+
             events.Add(New(entity.Id, eventType, summary,
-                actorId, actorRole, from, to, CaseEventEntities.Case, entity.Id,
-                string.IsNullOrWhiteSpace(entity.RejectionReason) ? null : new { reason = entity.RejectionReason }));
+                actorId, actorRole, from, to, CaseEventEntities.Case, entity.Id, statusData));
         }
 
         var title = entry.Property(nameof(Case.Title));
@@ -368,7 +375,7 @@ public sealed class CaseEventInterceptor(
             data is null ? null : JsonSerializer.Serialize(data, JsonOptions));
 
     // الحدث بياخد اسمه من الانتقال نفسه، عشان السجل يبقى مقروء مش كله «تغيّرت الحالة»
-    private static (string Type, string Summary) DescribeStatusChange(string? from, string? to, string? reason) =>
+    private static (string Type, string Summary) DescribeStatusChange(string? from, string? to, string? reason, bool allItemsDelivered = false) =>
         to switch
         {
             "Published" => (CaseEventTypes.CasePublished,
@@ -380,7 +387,9 @@ public sealed class CaseEventInterceptor(
             "Closed" => (CaseEventTypes.CaseClosed,
                 $"تم إغلاق الحالة (كانت {StatusLabel(from)})."),
             "Fulfilled" => (CaseEventTypes.CaseFulfilled,
-                $"اكتمل تحصيل مبلغ الحالة (كانت {StatusLabel(from)})."),
+                allItemsDelivered
+                    ? $"اكتملت الحالة بتسليم كل بنودها (كانت {StatusLabel(from)})."
+                    : $"اكتملت الحالة بوصول التحصيل للهدف (كانت {StatusLabel(from)})."),
             "NeedsResearch" => (CaseEventTypes.ResearchRequested,
                 $"تم طلب بحث ميداني للحالة (كانت {StatusLabel(from)})."),
             _ => (CaseEventTypes.StatusChanged,

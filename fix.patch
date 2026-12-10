@@ -1,89 +1,246 @@
-/* =====================================================================
-   B65 - سكربت بيانات: الحالات المقفولة اللي اكتملت تتحوّل لـ Fulfilled
-   =====================================================================
-   ليه؟
-   قبل B65، التحويل لـ Fulfilled كان بينادي CloseCase في السطر اللي بعده،
-   فالحالة كانت بتتخزن Closed ومفيش ولا حالة Fulfilled في الداتابيز.
-   بعد B65 التحويل بقى بيثبت Fulfilled وبيسجّل FulfilledAt.
-
-   اللي بيعمله السكربت:
-   الحالات المخزّنة Closed واللي اكتملت فعلاً بتتحوّل Fulfilled،
-   و FulfilledAt بياخد قيمة ClosedAt (نفس لحظة الاكتمال القديمة).
-
-   معيار الاكتمال (نفس قاعدة الـ Domain بعد B65):
-   التحصيل وصل الهدف، أو كل بنود الحالة اتسلّمت (وبند واحد على الأقل).
-
-   قبل ما تشغّله:
-   - الـ migration بتاعة B65 لازم تكون اتطبقت (عمود Cases.FulfilledAt).
-   - خد باك أب للداتابيز.
-   - القسم ١ قراءة بس. شغّله الأول واقرا الأرقام، وبعدين القسم ٢.
-   - آمن لو اتشغّل أكتر من مرة: بعد أول مرة مفيش صفوف Closed مطابقة.
-
-   مفاتيح الأرقام:
-   - CaseItems.Status: 0 = Available / 1 = Pledged / 2 = Delivered
-   - Cases.Status نص: N'Closed' / N'Fulfilled'
-   ===================================================================== */
-
-/* ---------------------------------------------------------------------
-   ١) تقرير قبل التنفيذ (قراءة بس)
-   Eligible = 1 يعني الصف هيتحوّل في القسم ٢
-   --------------------------------------------------------------------- */
-SELECT
-    c.[Id]                                                              AS [CaseId],
-    c.[Title],
-    c.[CaseType],
-    c.[CollectedAmount],
-    c.[TargetAmount],
-    c.[ClosedAt],
-    (SELECT COUNT(*) FROM [CaseItems] i WHERE i.[CaseId] = c.[Id])      AS [ItemsCount],
-    (SELECT COUNT(*) FROM [CaseItems] i
-      WHERE i.[CaseId] = c.[Id] AND i.[Status] = 2)                     AS [DeliveredItems],
-    CASE WHEN
-        c.[CollectedAmount] >= c.[TargetAmount]
-        OR (
-            EXISTS (SELECT 1 FROM [CaseItems] i WHERE i.[CaseId] = c.[Id])
-            AND NOT EXISTS (SELECT 1 FROM [CaseItems] i
-                            WHERE i.[CaseId] = c.[Id] AND i.[Status] <> 2)
-        )
-    THEN 1 ELSE 0 END                                                   AS [Eligible]
-FROM [Cases] c
-WHERE c.[Status] = N'Closed'
-ORDER BY [Eligible] DESC, c.[ClosedAt];
-
-/* ---------------------------------------------------------------------
-   ٢) التنفيذ
-   --------------------------------------------------------------------- */
-BEGIN TRANSACTION;
-
-UPDATE c
-SET c.[Status]      = N'Fulfilled',
-    c.[FulfilledAt] = COALESCE(c.[ClosedAt], SYSUTCDATETIME())
-FROM [Cases] c
-WHERE c.[Status] = N'Closed'
-  AND (
-        c.[CollectedAmount] >= c.[TargetAmount]
-        OR (
-            EXISTS (SELECT 1 FROM [CaseItems] i WHERE i.[CaseId] = c.[Id])
-            AND NOT EXISTS (SELECT 1 FROM [CaseItems] i
-                            WHERE i.[CaseId] = c.[Id] AND i.[Status] <> 2)
-        )
-      );
-
-SELECT @@ROWCOUNT AS [UpdatedRows];
-
-COMMIT TRANSACTION;
-
-/* ---------------------------------------------------------------------
-   ٣) تحقق بعد التنفيذ
-   --------------------------------------------------------------------- */
-SELECT
-    c.[Status],
-    COUNT(*) AS [CasesCount]
-FROM [Cases] c
-WHERE c.[Status] IN (N'Closed', N'Fulfilled')
-GROUP BY c.[Status];
-
--- لازم ترجع صفر: حالات Fulfilled من غير وقت اكتمال
-SELECT COUNT(*) AS [FulfilledWithoutFulfilledAt]
-FROM [Cases] c
-WHERE c.[Status] = N'Fulfilled' AND c.[FulfilledAt] IS NULL;
+diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
+index 43b01a9..0a2ff28 100644
+--- a/Tawasol.API/Endpoints/CaseEndpoints.cs
++++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
+@@ -380,5 +380,6 @@ public static class CaseEndpoints
+             i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status)).ToList(),
+         c.Deadline,
+         c.HideName,
+-        c.HideContact);
++        c.HideContact,
++        c.FulfilledAt);
+ }
+diff --git a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
+index b232416..b80e3aa 100644
+--- a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
++++ b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
+@@ -25,4 +25,5 @@ public record CasePublicDto(
+     List<CasePublicItemDto> Items,
+     DateTime? Deadline = null,
+     bool HideName = false,
+-    bool HideContact = false);
++    bool HideContact = false,
++    DateTime? FulfilledAt = null);
+diff --git a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
+index 6335beb..7ec0d6e 100644
+--- a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
++++ b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
+@@ -33,6 +33,9 @@ public class CaseResponseDto
+     
+     public string CreatorName { get; set; } = string.Empty;
+     public DateTime? ClosedAt { get; set; }
++
++    /// <summary>وقت اكتمال الحالة. بيتملى لما الحالة تبقى Fulfilled، وبيتصفّر لو خرجت منها.</summary>
++    public DateTime? FulfilledAt { get; set; }
+     public Guid? DeletedBy { get; set; }
+     public DateTime? DeletedAt { get; set; }
+     public List<string> AttachmentUrls { get; set; } = [];
+diff --git a/Tawasol.Application/Features/Cases/Queries/GetVillageStats/GetVillageStatsQueryHandler.cs b/Tawasol.Application/Features/Cases/Queries/GetVillageStats/GetVillageStatsQueryHandler.cs
+index 8cfe75f..b9ef058 100644
+--- a/Tawasol.Application/Features/Cases/Queries/GetVillageStats/GetVillageStatsQueryHandler.cs
++++ b/Tawasol.Application/Features/Cases/Queries/GetVillageStats/GetVillageStatsQueryHandler.cs
+@@ -19,7 +19,8 @@ namespace Tawasol.Application.Features.Cases.Queries.GetVillageStats
+             var stats = new VillageStatsResponseDto
+             {
+                 TotalDeliveredItems = deliveredItems.receivedItemCount,
+-                TotalClosedCases = deliveredItems.closedCasesCount,
++                // الاسم متسايب زي ما هو عشان الموبايل بيقراه، والقيمة بقت عدد الحالات المكتملة (Fulfilled)
++                TotalClosedCases = deliveredItems.fulfilledCasesCount,
+                 TotalDonationAmount = deliveredItems.totalDonationAmount
+             };
+ 
+diff --git a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
+index d7b2183..c2e503f 100644
+--- a/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/ConfirmDelivery/ConfirmDeliveryCommandHandler.cs
+@@ -192,10 +192,11 @@ public class ConfirmDeliveryCommandHandler(
+             await caseUpdateService.NotifyDeliveryConfirmedAsync(
+                 @case.Id, item.Id, request.DeliveredQuantity, donation.DonorId);
+ 
+-            // إغلاق الحالة (لو حصل) ثم إحصائيات القرية
++            // اكتمال الحالة (لو حصل) ثم إحصائيات القرية
+             if (allItemsDelivered)
+             {
+-                await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
++                await caseUpdateService.NotifyCaseFulfilledAsync(
++                    @case.Id, @case.FulfilledAt ?? DateTime.UtcNow);
+             }
+ 
+             await caseUpdateService.NotifyVillageStatsUpdatedAsync();
+diff --git a/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
+index ad5a3c9..5b29ac6 100644
+--- a/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
+@@ -38,11 +38,17 @@ public class VerifyDonationCommandHandler(
+ 
+             // 3. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)
+             decimal collectedAmount = 0;
++            Case? fulfilledCase = null;
+             if (donation.CaseId.HasValue)
+             {
+                 var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
++                var wasFulfilled = @case?.Status == CaseStatus.Fulfilled;
+                 @case?.AddContribution(donation.Amount ?? 0);
+                 collectedAmount = @case?.CollectedAmount ?? 0;
++
++                // التحصيل لما يوصل الهدف بيخلّي الحالة Fulfilled، والحدث بيتبعت بعد الـ commit
++                if (@case is not null && !wasFulfilled && @case.Status == CaseStatus.Fulfilled)
++                    fulfilledCase = @case;
+             }
+ 
+             // 4. إيداع الأموال في المحفظة/الصندوق المناسب
+@@ -104,6 +110,14 @@ public class VerifyDonationCommandHandler(
+             await caseUpdateService.NotifyDonationVerifiedAsync(
+                 donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId,
+                 donor?.FullName);
++
++            // الحالة اللي اكتملت بالتحصيل: نفس حدث الاكتمال اللي بيتبعت من التسليم
++            if (fulfilledCase is not null)
++            {
++                await caseUpdateService.NotifyCaseFulfilledAsync(
++                    fulfilledCase.Id, fulfilledCase.FulfilledAt ?? DateTime.UtcNow);
++            }
++
+             await caseUpdateService.NotifyVillageStatsUpdatedAsync();
+ 
+             return Result<bool>.Success(true, "Donation verified, ledger entry recorded, and funds allocated successfully.");
+diff --git a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+index 3489d4b..41e3711 100644
+--- a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
++++ b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+@@ -8,7 +8,8 @@ namespace Tawasol.Application.Interfaces.Services
+     {
+         // القناة الوحيدة للبث: غلاف + مجموعات مستهدفة
+         Task PublishAsync(CaseEventEnvelope envelope, params string[] groups);
+-        Task NotifyCaseClosedAsync(Guid caseId);
++        // الحالة اللي اكتملت (بنودها اتسلمت أو التحصيل وصل الهدف) — الحدث بيقول Fulfilled مش Closed
++        Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt);
+         Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId);
+         Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId);
+         // اسم المتبرع واسم البند والكمية: بيتبعتوا للحكيم وللمتبرع نفسه بس،
+diff --git a/Tawasol.Application/Mappings/CaseMappingProfile.cs b/Tawasol.Application/Mappings/CaseMappingProfile.cs
+index b67504c..6693fe8 100644
+--- a/Tawasol.Application/Mappings/CaseMappingProfile.cs
++++ b/Tawasol.Application/Mappings/CaseMappingProfile.cs
+@@ -36,6 +36,7 @@ public class CaseMappingProfile : Profile
+             .ForMember(dest => dest.RejectedAt, opt => opt.MapFrom(src => src.RejectedAt))
+             .ForMember(dest => dest.ClosedBy, opt => opt.MapFrom(src => src.ClosedBy))
+             .ForMember(dest => dest.ClosedAt, opt => opt.MapFrom(src => src.ClosedAt))
++            .ForMember(dest => dest.FulfilledAt, opt => opt.MapFrom(src => src.FulfilledAt))
+             .ForMember(dest => dest.DonorsCount, opt => opt.Ignore())
+             .ForMember(dest => dest.Items, opt => opt.MapFrom(src => src.Items))
+             .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations.OrderByDescending(d => d.CreatedAt)))
+diff --git a/Tawasol.Domain/Interfaces/Repositories/ICaseRepository.cs b/Tawasol.Domain/Interfaces/Repositories/ICaseRepository.cs
+index 466898b..2c37715 100644
+--- a/Tawasol.Domain/Interfaces/Repositories/ICaseRepository.cs
++++ b/Tawasol.Domain/Interfaces/Repositories/ICaseRepository.cs
+@@ -22,5 +22,5 @@ public interface ICaseRepository
+     Task AddAsync(Case @case, CancellationToken ct = default);
+     void Update(Case @case);
+     void Delete(Case @case);
+-    Task<(int receivedItemCount,int closedCasesCount,decimal totalDonationAmount)> GetVillageStatsAsync(CancellationToken cancellationToken);
++    Task<(int receivedItemCount,int fulfilledCasesCount,decimal totalDonationAmount)> GetVillageStatsAsync(CancellationToken cancellationToken);
+ }
+diff --git a/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs b/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
+index be72e19..c6f331f 100644
+--- a/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
++++ b/Tawasol.Infrastructure/Persistence/CaseEventInterceptor.cs
+@@ -261,10 +261,17 @@ public sealed class CaseEventInterceptor(
+         {
+             var from = status.OriginalValue?.ToString();
+             var to = entity.Status.ToString();
+-            var (eventType, summary) = DescribeStatusChange(from, to, entity.RejectionReason);
++            var (eventType, summary) = DescribeStatusChange(from, to, entity.RejectionReason, entity.AllItemsDelivered);
++
++            // وقت الاكتمال بيتحفظ في بيانات الحدث، عشان السجل يعرضه من غير ما يقرا الحالة نفسها
++            object? statusData = null;
++            if (!string.IsNullOrWhiteSpace(entity.RejectionReason))
++                statusData = new { reason = entity.RejectionReason };
++            else if (to == "Fulfilled")
++                statusData = new { fulfilledAt = entity.FulfilledAt };
++
+             events.Add(New(entity.Id, eventType, summary,
+-                actorId, actorRole, from, to, CaseEventEntities.Case, entity.Id,
+-                string.IsNullOrWhiteSpace(entity.RejectionReason) ? null : new { reason = entity.RejectionReason }));
++                actorId, actorRole, from, to, CaseEventEntities.Case, entity.Id, statusData));
+         }
+ 
+         var title = entry.Property(nameof(Case.Title));
+@@ -368,7 +375,7 @@ public sealed class CaseEventInterceptor(
+             data is null ? null : JsonSerializer.Serialize(data, JsonOptions));
+ 
+     // الحدث بياخد اسمه من الانتقال نفسه، عشان السجل يبقى مقروء مش كله «تغيّرت الحالة»
+-    private static (string Type, string Summary) DescribeStatusChange(string? from, string? to, string? reason) =>
++    private static (string Type, string Summary) DescribeStatusChange(string? from, string? to, string? reason, bool allItemsDelivered = false) =>
+         to switch
+         {
+             "Published" => (CaseEventTypes.CasePublished,
+@@ -380,7 +387,9 @@ public sealed class CaseEventInterceptor(
+             "Closed" => (CaseEventTypes.CaseClosed,
+                 $"تم إغلاق الحالة (كانت {StatusLabel(from)})."),
+             "Fulfilled" => (CaseEventTypes.CaseFulfilled,
+-                $"اكتمل تحصيل مبلغ الحالة (كانت {StatusLabel(from)})."),
++                allItemsDelivered
++                    ? $"اكتملت الحالة بتسليم كل بنودها (كانت {StatusLabel(from)})."
++                    : $"اكتملت الحالة بوصول التحصيل للهدف (كانت {StatusLabel(from)})."),
+             "NeedsResearch" => (CaseEventTypes.ResearchRequested,
+                 $"تم طلب بحث ميداني للحالة (كانت {StatusLabel(from)})."),
+             _ => (CaseEventTypes.StatusChanged,
+diff --git a/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
+index ecb9e6d..386d659 100644
+--- a/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
++++ b/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
+@@ -38,10 +38,10 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
+             .FirstOrDefaultAsync(c => c.Id == id, ct);
+     }
+ 
+-    public async Task<(int receivedItemCount, int closedCasesCount, decimal totalDonationAmount)> GetVillageStatsAsync( CancellationToken cancellationToken)
++    public async Task<(int receivedItemCount, int fulfilledCasesCount, decimal totalDonationAmount)> GetVillageStatsAsync( CancellationToken cancellationToken)
+     {
+-        
+-        var closedCasesCount = await Context.Cases.AsNoTracking().Where(c => c.Status == CaseStatus.Closed)
++        // المكتملة = Fulfilled. الحالة المقفولة قبل ما تكتمل مش مكتملة.
++        var fulfilledCasesCount = await Context.Cases.AsNoTracking().Where(c => c.Status == CaseStatus.Fulfilled)
+             .CountAsync(cancellationToken);
+ 
+         var receivedItemCount= await Context.CaseItems.AsNoTracking().Where(c => c.Status == CaseItemStatus.Delivered)
+@@ -52,7 +52,7 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
+             .SumAsync(b => b.Amount, cancellationToken: cancellationToken);
+ 
+         
+-        return (receivedItemCount,closedCasesCount,totalAmount??0);
++        return (receivedItemCount,fulfilledCasesCount,totalAmount??0);
+     }
+ 
+     public async Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(
+@@ -125,7 +125,10 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
+             ? query.OrderBy(c => c.Priority)
+             : string.Equals(sortBy, "deadline", StringComparison.OrdinalIgnoreCase)
+                 ? query.OrderBy(c => c.Deadline == null).ThenBy(c => c.Deadline)
+-                : query.OrderByDescending(c => c.CreatedAt);
++                : string.Equals(sortBy, "fulfilledAt", StringComparison.OrdinalIgnoreCase)
++                    // المكتملة بترتيب وقت الاكتمال (الأحدث الأول)، واللي من غير وقت في الآخر
++                    ? query.OrderBy(c => c.FulfilledAt == null).ThenByDescending(c => c.FulfilledAt)
++                    : query.OrderByDescending(c => c.CreatedAt);
+ 
+         var cases = await ordered
+             .Skip((pageNumber - 1) * pageSize)
+diff --git a/Tawasol.Infrastructure/Services/CaseUpdateService.cs b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+index 3c7390e..a6e2616 100644
+--- a/Tawasol.Infrastructure/Services/CaseUpdateService.cs
++++ b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+@@ -31,10 +31,11 @@ namespace Tawasol.Infrastructure.Services
+                 await _hubContext.Clients.All.ReceiveCaseEvent(envelope);
+         }
+ 
+-        public Task NotifyCaseClosedAsync(Guid caseId) =>
++        // معاه وقت الاكتمال، عشان شاشة «مكتملة» ترتب بيه من غير ما تقرا الحالة نفسها
++        public Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt) =>
+             PublishAsync(
+-                new CaseEventEnvelope("CaseClosed", caseId, DateTime.UtcNow, EnvelopeVersion,
+-                    new { CaseId = caseId, Status = "Closed" }),
++                new CaseEventEnvelope("CaseFulfilled", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, Status = "Fulfilled", FulfilledAt = fulfilledAt }),
+                 RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
+ 
+         public Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId) =>

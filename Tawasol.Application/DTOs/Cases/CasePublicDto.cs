@@ -25,4 +25,5 @@ public record CasePublicDto(
     List<CasePublicItemDto> Items,
     DateTime? Deadline = null,
     bool HideName = false,
-    bool HideContact = false);
+    bool HideContact = false,
+    DateTime? FulfilledAt = null);

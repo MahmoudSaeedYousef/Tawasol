@@ -8,7 +8,8 @@ namespace Tawasol.Application.Interfaces.Services
     {
         // القناة الوحيدة للبث: غلاف + مجموعات مستهدفة
         Task PublishAsync(CaseEventEnvelope envelope, params string[] groups);
-        Task NotifyCaseClosedAsync(Guid caseId);
+        // الحالة اللي اكتملت (بنودها اتسلمت أو التحصيل وصل الهدف) — الحدث بيقول Fulfilled مش Closed
+        Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt);
         Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId);
         Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId);
         // اسم المتبرع واسم البند والكمية: بيتبعتوا للحكيم وللمتبرع نفسه بس،

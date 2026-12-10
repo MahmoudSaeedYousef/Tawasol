@@ -192,10 +192,11 @@ public class ConfirmDeliveryCommandHandler(
             await caseUpdateService.NotifyDeliveryConfirmedAsync(
                 @case.Id, item.Id, request.DeliveredQuantity, donation.DonorId);
 
-            // إغلاق الحالة (لو حصل) ثم إحصائيات القرية
+            // اكتمال الحالة (لو حصل) ثم إحصائيات القرية
             if (allItemsDelivered)
             {
-                await caseUpdateService.NotifyCaseClosedAsync(@case.Id);
+                await caseUpdateService.NotifyCaseFulfilledAsync(
+                    @case.Id, @case.FulfilledAt ?? DateTime.UtcNow);
             }
 
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();

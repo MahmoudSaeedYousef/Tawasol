@@ -33,6 +33,9 @@ public class CaseResponseDto
     
     public string CreatorName { get; set; } = string.Empty;
     public DateTime? ClosedAt { get; set; }
+
+    /// <summary>وقت اكتمال الحالة. بيتملى لما الحالة تبقى Fulfilled، وبيتصفّر لو خرجت منها.</summary>
+    public DateTime? FulfilledAt { get; set; }
     public Guid? DeletedBy { get; set; }
     public DateTime? DeletedAt { get; set; }
     public List<string> AttachmentUrls { get; set; } = [];

@@ -38,10 +38,10 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             .FirstOrDefaultAsync(c => c.Id == id, ct);
     }
 
-    public async Task<(int receivedItemCount, int closedCasesCount, decimal totalDonationAmount)> GetVillageStatsAsync( CancellationToken cancellationToken)
+    public async Task<(int receivedItemCount, int fulfilledCasesCount, decimal totalDonationAmount)> GetVillageStatsAsync( CancellationToken cancellationToken)
     {
-        
-        var closedCasesCount = await Context.Cases.AsNoTracking().Where(c => c.Status == CaseStatus.Closed)
+        // المكتملة = Fulfilled. الحالة المقفولة قبل ما تكتمل مش مكتملة.
+        var fulfilledCasesCount = await Context.Cases.AsNoTracking().Where(c => c.Status == CaseStatus.Fulfilled)
             .CountAsync(cancellationToken);
 
         var receivedItemCount= await Context.CaseItems.AsNoTracking().Where(c => c.Status == CaseItemStatus.Delivered)
@@ -52,7 +52,7 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             .SumAsync(b => b.Amount, cancellationToken: cancellationToken);
 
         
-        return (receivedItemCount,closedCasesCount,totalAmount??0);
+        return (receivedItemCount,fulfilledCasesCount,totalAmount??0);
     }
 
     public async Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(
@@ -125,7 +125,10 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             ? query.OrderBy(c => c.Priority)
             : string.Equals(sortBy, "deadline", StringComparison.OrdinalIgnoreCase)
                 ? query.OrderBy(c => c.Deadline == null).ThenBy(c => c.Deadline)
-                : query.OrderByDescending(c => c.CreatedAt);
+                : string.Equals(sortBy, "fulfilledAt", StringComparison.OrdinalIgnoreCase)
+                    // المكتملة بترتيب وقت الاكتمال (الأحدث الأول)، واللي من غير وقت في الآخر
+                    ? query.OrderBy(c => c.FulfilledAt == null).ThenByDescending(c => c.FulfilledAt)
+                    : query.OrderByDescending(c => c.CreatedAt);
 
         var cases = await ordered
             .Skip((pageNumber - 1) * pageSize)

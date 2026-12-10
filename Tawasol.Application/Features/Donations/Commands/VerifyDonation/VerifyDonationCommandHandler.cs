@@ -38,11 +38,17 @@ public class VerifyDonationCommandHandler(
 
             // 3. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)
             decimal collectedAmount = 0;
+            Case? fulfilledCase = null;
             if (donation.CaseId.HasValue)
             {
                 var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
+                var wasFulfilled = @case?.Status == CaseStatus.Fulfilled;
                 @case?.AddContribution(donation.Amount ?? 0);
                 collectedAmount = @case?.CollectedAmount ?? 0;
+
+                // التحصيل لما يوصل الهدف بيخلّي الحالة Fulfilled، والحدث بيتبعت بعد الـ commit
+                if (@case is not null && !wasFulfilled && @case.Status == CaseStatus.Fulfilled)
+                    fulfilledCase = @case;
             }
 
             // 4. إيداع الأموال في المحفظة/الصندوق المناسب
@@ -104,6 +110,14 @@ public class VerifyDonationCommandHandler(
             await caseUpdateService.NotifyDonationVerifiedAsync(
                 donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId,
                 donor?.FullName);
+
+            // الحالة اللي اكتملت بالتحصيل: نفس حدث الاكتمال اللي بيتبعت من التسليم
+            if (fulfilledCase is not null)
+            {
+                await caseUpdateService.NotifyCaseFulfilledAsync(
+                    fulfilledCase.Id, fulfilledCase.FulfilledAt ?? DateTime.UtcNow);
+            }
+
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();
 
             return Result<bool>.Success(true, "Donation verified, ledger entry recorded, and funds allocated successfully.");

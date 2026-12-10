@@ -22,5 +22,5 @@ public interface ICaseRepository
     Task AddAsync(Case @case, CancellationToken ct = default);
     void Update(Case @case);
     void Delete(Case @case);
-    Task<(int receivedItemCount,int closedCasesCount,decimal totalDonationAmount)> GetVillageStatsAsync(CancellationToken cancellationToken);
+    Task<(int receivedItemCount,int fulfilledCasesCount,decimal totalDonationAmount)> GetVillageStatsAsync(CancellationToken cancellationToken);
 }

@@ -380,5 +380,6 @@ public static class CaseEndpoints
             i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status)).ToList(),
         c.Deadline,
         c.HideName,
-        c.HideContact);
+        c.HideContact,
+        c.FulfilledAt);
 }

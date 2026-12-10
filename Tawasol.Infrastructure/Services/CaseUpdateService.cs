@@ -31,10 +31,11 @@ namespace Tawasol.Infrastructure.Services
                 await _hubContext.Clients.All.ReceiveCaseEvent(envelope);
         }
 
-        public Task NotifyCaseClosedAsync(Guid caseId) =>
+        // معاه وقت الاكتمال، عشان شاشة «مكتملة» ترتب بيه من غير ما تقرا الحالة نفسها
+        public Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt) =>
             PublishAsync(
-                new CaseEventEnvelope("CaseClosed", caseId, DateTime.UtcNow, EnvelopeVersion,
-                    new { CaseId = caseId, Status = "Closed" }),
+                new CaseEventEnvelope("CaseFulfilled", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, Status = "Fulfilled", FulfilledAt = fulfilledAt }),
                 RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
 
         public Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId) =>

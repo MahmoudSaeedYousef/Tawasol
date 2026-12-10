@@ -19,7 +19,8 @@ namespace Tawasol.Application.Features.Cases.Queries.GetVillageStats
             var stats = new VillageStatsResponseDto
             {
                 TotalDeliveredItems = deliveredItems.receivedItemCount,
-                TotalClosedCases = deliveredItems.closedCasesCount,
+                // الاسم متسايب زي ما هو عشان الموبايل بيقراه، والقيمة بقت عدد الحالات المكتملة (Fulfilled)
+                TotalClosedCases = deliveredItems.fulfilledCasesCount,
                 TotalDonationAmount = deliveredItems.totalDonationAmount
             };
 

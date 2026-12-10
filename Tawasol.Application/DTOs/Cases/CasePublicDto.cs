@@ -26,4 +26,5 @@ public record CasePublicDto(
     DateTime? Deadline = null,
     bool HideName = false,
     bool HideContact = false,
-    DateTime? FulfilledAt = null);
+    DateTime? FulfilledAt = null,
+    string? DefaultImageUrl = null);

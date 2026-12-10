@@ -9,19 +9,29 @@ namespace Tawasol.Application.Interfaces.Services
         // القناة الوحيدة للبث: غلاف + مجموعات مستهدفة
         Task PublishAsync(CaseEventEnvelope envelope, params string[] groups);
         // الحالة اللي اكتملت (بنودها اتسلمت أو التحصيل وصل الهدف) — الحدث بيقول Fulfilled مش Closed
-        Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt);
-        Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId);
-        Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid donorId);
+        Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt, string? title = null);
+        // تعهد عيني جديد: الاسم الحقيقي للحكيم وللمتعهد، والاسم البديل (لو مخفي)
+        // لمجموعة الحالة، ومعاهم اسم البند والكمية عشان الشريط الطاير.
+        Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false);
+        // PledgeId واسم البند والكمية للكل، وDonorId للحكيم وللمتعهد نفسه بس.
+        Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? itemName = null, int quantity = 0);
         // اسم المتبرع واسم البند والكمية: بيتبعتوا للحكيم وللمتبرع نفسه بس،
         // ومش بيروحوا لمجموعة الحالة.
         Task NotifyPledgeAcceptedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0);
-        Task NotifyPledgeRejectedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId);
+        // رفض التعهد: DonorId والسبب للحكيم وللمتعهد نفسه، ومجموعة الحالة بتاخد
+        // السبب من غير أي معرّف للشخص (نفس تقسيم DonationRejected).
+        // اسم البند والكمية مع السبب: بيتنفعوا في النسختين، مفيش فيهم بيانات شخصية.
+        Task NotifyPledgeRejectedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? reason = null, string? itemName = null, int quantity = 0);
         Task NotifyVillageStatsUpdatedAsync();
         Task NotifyCaseCreatedAsync(Guid caseId, string title, string status, string caseType, Guid createdBy);
         Task NotifyCaseUpdatedAsync(Guid caseId, string title, string? description);
         Task NotifyCaseAttachmentAddedAsync(Guid caseId, Guid attachmentId, string url, string fileName, string contentType, DateTime uploadDate);
         Task NotifyCaseAttachmentRemovedAsync(Guid caseId, Guid attachmentId);
-        Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null);
+        // ترتيب صور الحالة اتغير: الترتيب الجديد بمعرّفات المرفقات
+        Task NotifyCaseAttachmentsReorderedAsync(Guid caseId, IReadOnlyList<Guid> attachmentIds);
+        // الصورة الافتراضية اللي بتظهر للحالة من برا اتغيرت
+        Task NotifyCaseDefaultImageChangedAsync(Guid caseId, Guid attachmentId, string? defaultImageUrl);
+        Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null, string? title = null);
 
         // لحظة نشر الحالة: بتروح لكل المستخدمين المسجّلين، ومفيش فيها أي بيانات
         // شخصية، عشان كل الناس تعرف إن فيه حالة جديدة نزلت.
@@ -29,11 +39,12 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyCaseReportSubmittedAsync(Guid caseId, Guid reportId, bool isUrgent, int photoCount, DateTime createdAt);
         Task NotifyCaseResearchRequestedAsync(Guid caseId, Guid requestedBy);
         // اسم المتبرع زي التعهد: للحكيم وللمتبرع بس.
-        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId, string? donorName = null);
-        Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId);
+        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId, string? donorName = null, string? caseTitle = null);
+        Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId, decimal amount = 0);
         Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId);
         Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId);
-        Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId);
+        // اسم البند للشريط الطاير، و DonorId بيفضل للحكيم وللمتبرع بس.
+        Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId, string? itemName = null);
         Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message);
     }
 }

@@ -85,6 +85,12 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             .Select(a => a.FilePath)
             .ToListAsync(ct));
 
+        // الصورة الأصلية قبل الطمس ملف حقيقي على الديسك كمان، فبيتمسح مع الحالة
+        filePaths.AddRange(await Context.Set<CaseAttachment>().AsNoTracking()
+            .Where(a => a.CaseId == caseId && a.OriginalFilePath != null)
+            .Select(a => a.OriginalFilePath!)
+            .ToListAsync(ct));
+
         if (reportIds.Count > 0)
         {
             filePaths.AddRange(await Context.Set<VerificationReportAttachment>().AsNoTracking()

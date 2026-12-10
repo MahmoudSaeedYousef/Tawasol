@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
@@ -13,6 +15,8 @@ using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Features.Cases.Commands.DeleteCase;
 using Tawasol.Application.Features.Cases.Commands.RejectCase;
 using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
+using Tawasol.Application.Features.Cases.Commands.ReorderCaseAttachments;
+using Tawasol.Application.Features.Cases.Commands.SetDefaultCaseAttachment;
 using Tawasol.Application.Features.Cases.Commands.ReplaceCaseAttachmentImage;
 using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
 using Tawasol.Application.Features.Cases.Commands.SetCasePublish;
@@ -26,6 +30,8 @@ using Tawasol.Application.Features.Cases.Queries.GetCases;
 using Tawasol.Application.Features.Cases.Queries.GetResearcherTasks;
 using Tawasol.Application.Features.Cases.Queries.GetVillageStats;
 using Tawasol.Domain.Enums;
+using Tawasol.Domain.Interfaces.Repositories;
+using Tawasol.Infrastructure.Services;
 
 namespace Tawasol.API.Endpoints;
 
@@ -374,7 +380,68 @@ public static class CaseEndpoints
                 })
             .DisableAntiforgery()
             .WithName("ReplaceCaseAttachmentImage");
+
+        // الصورة الأصلية قبل الطمس — الحكيم بس. الملف بيتقدّم كـ stream من نفس
+        // التخزين، والمسار مبيطلعش في أي رد، فمفيش رابط للأصل يتنقل لحد تاني.
+        group.MapGet("/{id:guid}/attachments/{attachmentId:guid}/original", [Authorize(Roles = "Hakim")]
+                async (Guid id, Guid attachmentId, ICaseRepository caseRepository, IConfiguration config,
+                    IWebHostEnvironment env, CancellationToken ct) =>
+                {
+                    var @case = await caseRepository.GetByIdAsync(id, ct);
+                    var attachment = @case?.Attachments.FirstOrDefault(a => a.Id == attachmentId);
+
+                    if (attachment == null || !attachment.HasOriginal)
+                        return Results.NotFound();
+
+                    var relative = attachment.OriginalFilePath!.TrimStart('/');
+                    if (relative.StartsWith("uploads/", StringComparison.OrdinalIgnoreCase))
+                        relative = relative.Substring("uploads/".Length);
+
+                    var root = UploadStorage.GetRoot(config, env.ContentRootPath);
+                    var fullPath = UploadStorage.Resolve(root, relative);
+
+                    if (fullPath == null || !File.Exists(fullPath))
+                        return Results.NotFound();
+
+                    var contentType = OriginalContentTypes.GetValueOrDefault(
+                        Path.GetExtension(fullPath), "application/octet-stream");
+
+                    return Results.File(fullPath, contentType, attachment.OriginalFileName, enableRangeProcessing: true);
+                })
+            .WithName("GetCaseOriginalAttachment");
+
+        // ترتيب صور الحالة بالترتيب اللي الحكيم عايزه — الحكيم بس.
+        // بياخد كل معرّفات الصور بالترتيب الجديد، والترتيب بيتحفظ على الصور نفسها.
+        group.MapPut("/{id:guid}/attachments/order", [Authorize(Roles = "Hakim")]
+                async (Guid id, [FromBody] ReorderCaseAttachmentsRequestDto body, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(
+                        new ReorderCaseAttachmentsCommand(id, body.AttachmentIds, actorId));
+                    return Results.Ok(result);
+                })
+            .WithName("ReorderCaseAttachments");
+
+        // تعيين الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم) — الحكيم بس.
+        group.MapPatch("/{id:guid}/attachments/{attachmentId:guid}/default", [Authorize(Roles = "Hakim")]
+                async (Guid id, Guid attachmentId, ClaimsPrincipal user, ISender mediator) =>
+                {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(
+                        new SetDefaultCaseAttachmentCommand(id, attachmentId, actorId));
+                    return Results.Ok(result);
+                })
+            .WithName("SetDefaultCaseAttachment");
     }
+
+    // أنواع الملفات اللي ممكن يكون فيها الأصل المحفوظ
+    private static readonly Dictionary<string, string> OriginalContentTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".png"] = "image/png",
+        [".pdf"] = "application/pdf"
+    };
 
     // تحويل القضية للشكل العام: الحقول المسموح بها للزائر بس
     private static CasePublicDto ToPublic(CaseResponseDto c) => new(
@@ -394,5 +461,6 @@ public static class CaseEndpoints
         c.Deadline,
         c.HideName,
         c.HideContact,
-        c.FulfilledAt);
+        c.FulfilledAt,
+        DefaultImageUrl: c.DefaultImageUrl);
 }

@@ -14,7 +14,9 @@ public class CaseMappingProfile : Profile
         
         CreateMap<CaseAttachment, CaseAttachmentDto>()
             .ForMember(dest => dest.Url, opt => opt.MapFrom(src => src.FilePath))
-            .ForMember(dest => dest.ContentType, opt => opt.MapFrom(src => src.FileType));
+            .ForMember(dest => dest.ContentType, opt => opt.MapFrom(src => src.FileType))
+            .ForMember(dest => dest.HasOriginal, opt => opt.MapFrom(src => src.HasOriginal))
+            .ForMember(dest => dest.IsDefault, opt => opt.MapFrom(src => src.IsDefault));
 
         CreateMap<CaseItem, CaseItemDto>()
             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
@@ -22,9 +24,16 @@ public class CaseMappingProfile : Profile
 
         // ⚡ مابينج واحد متكامل ومقفل بالمسطرة
         CreateMap<Case, CaseResponseDto>()
+            // ترتيب الصور اللي الحكيم ظبطه، والجديد بيتحط آخر القايمة
             .ForMember(dest => dest.AttachmentUrls, opt => 
-                opt.MapFrom(src => src.Attachments.Select(a => a.FilePath).ToList()))
-            .ForMember(dest => dest.Attachments, opt => opt.MapFrom(src => src.Attachments))
+                opt.MapFrom(src => src.Attachments
+                    .OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate)
+                    .Select(a => a.FilePath).ToList()))
+            .ForMember(dest => dest.Attachments, opt => opt.MapFrom(src => src.Attachments
+                .OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate)))
+            .ForMember(dest => dest.DefaultImageUrl, opt => opt.MapFrom(src => src.ResolveDefaultAttachment() == null
+                ? null
+                : src.ResolveDefaultAttachment()!.FilePath))
             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
             // Priority بيتعمل بالاسم، وIsUrgent محسوب من نفس النطاق اللي الفلتر بيقراه.
             .ForMember(dest => dest.IsUrgent, opt => opt.MapFrom(src => src.Priority > 0 && src.Priority < 5))

@@ -190,13 +190,13 @@ public class ConfirmDeliveryCommandHandler(
             }
 
             await caseUpdateService.NotifyDeliveryConfirmedAsync(
-                @case.Id, item.Id, request.DeliveredQuantity, donation.DonorId);
+                @case.Id, item.Id, request.DeliveredQuantity, donation.DonorId, item.Name);
 
             // اكتمال الحالة (لو حصل) ثم إحصائيات القرية
             if (allItemsDelivered)
             {
                 await caseUpdateService.NotifyCaseFulfilledAsync(
-                    @case.Id, @case.FulfilledAt ?? DateTime.UtcNow);
+                    @case.Id, @case.FulfilledAt ?? DateTime.UtcNow, @case.Title);
             }
 
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();

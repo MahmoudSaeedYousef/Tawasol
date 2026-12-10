@@ -19,16 +19,17 @@ public class RemoveCaseAttachmentCommandHandler(
         if (@case == null)
             return Result<bool>.Failure("Case not found.");
 
-        var filePath = @case.RemoveAttachment(request.AttachmentId);
-        if (filePath == null)
+        var filePaths = @case.RemoveAttachment(request.AttachmentId);
+        if (filePaths == null)
             return Result<bool>.Failure("Attachment not found.");
 
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseAttachmentRemovedAsync(@case.Id, request.AttachmentId);
 
-        // بعد نجاح الحفظ فقط: نحذف الملف من التخزين
-        fileService.DeleteFile(filePath);
+        // بعد نجاح الحفظ فقط: نحذف الملف من التخزين — الصورة نفسها والأصل قبل الطمس لو موجود
+        foreach (var filePath in filePaths)
+            fileService.DeleteFile(filePath);
 
         return Result<bool>.Success(true, "Attachment removed successfully.");
     }

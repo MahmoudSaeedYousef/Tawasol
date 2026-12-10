@@ -27,7 +27,7 @@ public class RequestResearchCaseCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
-            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy);
+            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy, title: @case.Title);
         await caseUpdateService.NotifyCaseResearchRequestedAsync(@case.Id, request.UpdatedBy);
         return Result<bool>.Success(true, "Case assigned to research successfully.");
     }

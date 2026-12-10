@@ -21,6 +21,13 @@ public class FileAccessService(AppDbContext context) : IFileAccessService
         // الحكيم بيشوف كل الملفات
         if (CaseAccess.IsHakim(role)) return true;
 
+        // الصور الأصلية (قبل الطمس) للحكيم بس، ومفيش أي مسار تاني بيرجّعها.
+        // الفحص ده قبل أي قاعدة تانية عشان حتى لو المسار اتسرب لحد، يترفض.
+        var isOriginal = await context.Set<CaseAttachment>().AsNoTracking()
+            .AnyAsync(a => a.OriginalFilePath == stored, ct);
+
+        if (isOriginal) return false;
+
         // مرفقات الحالة: نفس قواعد رؤية الحالة
         var caseId = await context.Set<CaseAttachment>().AsNoTracking()
             .Where(a => a.FilePath == stored)

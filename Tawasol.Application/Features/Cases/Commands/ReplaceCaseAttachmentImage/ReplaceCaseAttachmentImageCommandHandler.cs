@@ -44,10 +44,10 @@ public class ReplaceCaseAttachmentImageCommandHandler(
         // بيتغيّر والكاش مش هيفضل يعرض الصورة القديمة.
         var newPath = await fileService.SaveFileAsync(request.File.Stream, request.File.FileName, "cases", ct);
 
-        var oldPath = @case.ReplaceAttachment(
-            request.AttachmentId, request.File.FileName, newPath, request.File.ContentType);
+        var replaced = @case.TryReplaceAttachment(
+            request.AttachmentId, request.File.FileName, newPath, request.File.ContentType, out var pathToDelete);
 
-        if (oldPath == null)
+        if (!replaced)
         {
             // مستحيل عملياً بعد الفحص فوق، بس بنمسح الملف الجديد عشان مايفضلش يتيم.
             fileService.DeleteFile(newPath);
@@ -65,8 +65,11 @@ public class ReplaceCaseAttachmentImageCommandHandler(
             attachment.FileType,
             attachment.UploadDate);
 
-        // بعد نجاح الحفظ فقط: الأصل بيتمسح من التخزين، فالمطموسة هي الباقية.
-        fileService.DeleteFile(oldPath);
+        // بعد نجاح الحفظ فقط: الأصل الأول بيتحفظ على السيرفر كمرجع للحكيم،
+        // فاللي بيتمسح هنا هو النسخة المطموسة القديمة (لو الحكيم طمس تاني)،
+        // ومفيش حاجة بتتمسح أول مرة.
+        if (!string.IsNullOrEmpty(pathToDelete))
+            fileService.DeleteFile(pathToDelete);
 
         return Result<string>.Success(newPath, "تم استبدال الصورة بالنسخة المطموسة.");
     }

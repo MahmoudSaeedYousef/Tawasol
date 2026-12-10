@@ -71,7 +71,11 @@ public class RejectPledgeCommandHandler(
 
         if (@case != null && item != null)
         {
-            await caseUpdateService.NotifyPledgeRejectedAsync(@case.Id, item.Id, pledge.Id, pledge.DonorId);
+            // السبب بيتبعت null دلوقتي لأن مسار الرفض مش بياخد سبب من الحكيم
+            // (نفس مسار رفض التبرع). الحقل جاهز في الحدث ولو اتضاف سبب هيتبعت زي ما هو.
+            await caseUpdateService.NotifyPledgeRejectedAsync(
+                @case.Id, item.Id, pledge.Id, pledge.DonorId,
+                reason: null, itemName: item.Name, quantity: pledge.Quantity);
         }
 
         return Result<bool>.Success(true, "تم رفض التعهد.");

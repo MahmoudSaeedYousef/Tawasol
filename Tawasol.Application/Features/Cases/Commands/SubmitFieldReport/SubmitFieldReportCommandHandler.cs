@@ -76,7 +76,7 @@ public class SubmitFieldReportCommandHandler(
             await caseUpdateService.NotifyCaseReportSubmittedAsync(
                 @case.Id, report.Id, report.IsUrgent, report.Attachments.Count, report.CreatedAt);
             await caseUpdateService.NotifyCaseStatusChangedAsync(
-                @case.Id, previousStatus, @case.Status.ToString(), request.ResearcherId);
+                @case.Id, previousStatus, @case.Status.ToString(), request.ResearcherId, title: @case.Title);
 
             return Result<bool>.Success(true, "Field report submitted successfully.");
         }

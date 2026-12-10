@@ -25,7 +25,7 @@ public class CloseCaseCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
-            @case.Id, previousStatus, @case.Status.ToString(), request.ClosedBy);
+            @case.Id, previousStatus, @case.Status.ToString(), request.ClosedBy, title: @case.Title);
 
         // عدد الحالات المغلقة اتغير، فالإحصائيات بتتحدث كمان
         await caseUpdateService.NotifyVillageStatsUpdatedAsync();

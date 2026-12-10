@@ -40,6 +40,12 @@ public class CaseResponseDto
     public DateTime? DeletedAt { get; set; }
     public List<string> AttachmentUrls { get; set; } = [];
     public List<CaseAttachmentDto> Attachments { get; set; } = [];
+
+    /// <summary>
+    /// الصورة اللي بتظهر للحالة من برا (الكروت والقوايم): اللي الحكيم اختارها،
+    /// ولو مفيش اختيار بترجع أول صورة.
+    /// </summary>
+    public string? DefaultImageUrl { get; set; }
     public List<CaseItemDto> Items { get; set; } = [];
     public List<DonationDto> Donations { get; set; } = [];
 
@@ -66,6 +72,15 @@ public class CaseAttachmentDto
     public string FileName { get; set; } = string.Empty;
     public string ContentType { get; set; } = string.Empty;
     public DateTime UploadDate { get; set; }
+
+    /// <summary>الصورة الافتراضية اللي بتظهر للحالة من برا.</summary>
+    public bool IsDefault { get; set; }
+
+    /// <summary>
+    /// فيه نسخة أصلية محفوظة قبل الطمس. علم بس — مسار الأصل مبيتبعتش في أي
+    /// رد، والحكيم بس هو اللي بيجيبها من endpoint مخصص.
+    /// </summary>
+    public bool HasOriginal { get; set; }
 }
 
 public class ResearcherReportDto

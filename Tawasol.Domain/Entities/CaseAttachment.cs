@@ -9,7 +9,41 @@ public class CaseAttachment
     public string FileType { get; private set; }
     public DateTime UploadDate { get; private set; }
 
+    // الصورة الأصلية قبل الطمس. بتتحفظ مرة واحدة (أول أصل)، ومسارها مبيطلعش
+    // في أي DTO ولا أي حدث: الحكيم بس هو اللي بيقراها من endpoint مخصص.
+    public string? OriginalFilePath { get; private set; }
+    public string? OriginalFileName { get; private set; }
+    public string? OriginalFileType { get; private set; }
+
+    public bool HasOriginal => !string.IsNullOrEmpty(OriginalFilePath);
+
+    // ترتيب الصورة جوه صور الحالة (0 = الأول). الحكيم هو اللي بيرتبها.
+    public int SortOrder { get; private set; }
+
+    // الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم). صورة واحدة بس.
+    public bool IsDefault { get; private set; }
+
+    public bool IsImage => !string.IsNullOrEmpty(FileType)
+        && FileType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+
+    internal void SetSortOrder(int sortOrder) => SortOrder = sortOrder;
+
+    internal void SetDefault(bool isDefault) => IsDefault = isDefault;
+
     private CaseAttachment() { }
+
+    // بيحفظ الملف القديم كأصل لو لسه مفيش أصل محفوظ، وبيرجع true لو اتحفظ.
+    // لو فيه أصل محفوظ قبل كده بيرجع false، وساعتها القديم نسخة مطموسة قديمة
+    // ولازم تتمسح من التخزين.
+    public bool KeepAsOriginal(string fileName, string filePath, string fileType)
+    {
+        if (HasOriginal) return false;
+
+        OriginalFileName = fileName;
+        OriginalFilePath = filePath;
+        OriginalFileType = fileType;
+        return true;
+    }
 
     // استبدال الملف اللي المرفق بيشاور عليه (نسخة مطموسة مثلاً).
     public void ReplaceFile(string fileName, string filePath, string fileType)

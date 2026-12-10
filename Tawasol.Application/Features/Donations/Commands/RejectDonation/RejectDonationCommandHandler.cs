@@ -30,7 +30,9 @@ public class RejectDonationCommandHandler(
 
         await unitOfWork.SaveChangesAsync(ct);
 
-        await caseUpdateService.NotifyDonationRejectedAsync(donation.CaseId, donation.Id, null, donation.DonorId);
+        // المبلغ بيتبعت مع الحدث عشان الشريط الطاير يكتب «تبرعك بـ500 اترفض»
+        await caseUpdateService.NotifyDonationRejectedAsync(
+            donation.CaseId, donation.Id, null, donation.DonorId, donation.Amount ?? 0);
 
         return Result<bool>.Success(true, "Donation rejected.");
     }

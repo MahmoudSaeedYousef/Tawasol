@@ -11,6 +11,7 @@ namespace Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 public class PledgeInKindDonationCommandHandler(
     ICaseRepository caseRepository,
     IInKindDonationRepository inKindDonationRepository,
+    IUserRepository userRepository,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService)
     : IRequestHandler<PledgeInKindDonationCommand, Result<Guid>>
@@ -66,8 +67,20 @@ public class PledgeInKindDonationCommandHandler(
         // حفظ التغييرات في سياق واحد مجمع (AppDbContext الموحد)
         await unitOfWork.SaveChangesAsync(ct);
 
-        // إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس)
-        await caseUpdateService.NotifyPledgeCreatedAsync(request.CaseId, request.CaseItemId, request.DonorId);
+        // إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس).
+        // مع الحدث اسم المتعهد واسم البند والكمية، عشان الشريط الطاير يعرضهم
+        // من غير طلب تاني. الاسم الحقيقي بيروح للحكيم وللمتعهد نفسه بس،
+        // ومجموعة الحالة بتاخد الاسم البديل لو التعهد مخفي.
+        var donor = await userRepository.GetByIdAsync(request.DonorId, ct);
+
+        await caseUpdateService.NotifyPledgeCreatedAsync(
+            request.CaseId,
+            request.CaseItemId,
+            request.DonorId,
+            donor?.FullName,
+            item.Name,
+            request.Quantity,
+            request.IsAnonymous);
 
         return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد، وهو مستني قبول الحكيم.");
     }

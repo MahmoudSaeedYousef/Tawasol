@@ -25,7 +25,7 @@ public class RejectCaseCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
-            @case.Id, previousStatus, @case.Status.ToString(), request.RejectedBy, request.Reason);
+            @case.Id, previousStatus, @case.Status.ToString(), request.RejectedBy, request.Reason, @case.Title);
         return Result<bool>.Success(true, "Case rejected successfully.");
     }
 }

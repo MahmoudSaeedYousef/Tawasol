@@ -94,18 +94,67 @@ public class Case
 
     public void AddAttachment(string fileName, string filePath, string fileType)
     {
-        _attachments.Add(new CaseAttachment(Id, fileName, filePath, fileType));
+        var attachment = new CaseAttachment(Id, fileName, filePath, fileType);
+
+        // المرفق الجديد بيتحط آخر القايمة، والترتيب بيتثبت مع الحفظ
+        attachment.SetSortOrder(_attachments.Count);
+        _attachments.Add(attachment);
     }
 
-    // يحذف مرفقاً واحداً ويعيد مساره المحفوظ (لتُحذف الصورة من التخزين)، أو null لو المرفق مش تابع للحالة دي
-    public string? RemoveAttachment(Guid attachmentId)
+    // ترتيب صور الحالة: القايمة لازم تكون كل صور الحالة مرة واحدة بالظبط،
+    // وبنحفظ الترتيب كأرقام متسلسلة عشان يتحفظ مع الحالة ويتقرا في كل الردود.
+    public void ReorderAttachments(IReadOnlyList<Guid> orderedIds)
+    {
+        if (orderedIds == null
+            || orderedIds.Count != _attachments.Count
+            || orderedIds.Distinct().Count() != orderedIds.Count
+            || _attachments.Any(a => !orderedIds.Contains(a.Id)))
+        {
+            throw new DomainException("ترتيب الصور لازم يشمل كل صور الحالة مرة واحدة، من غير تكرار أو نقص.");
+        }
+
+        for (var index = 0; index < orderedIds.Count; index++)
+            _attachments.First(a => a.Id == orderedIds[index]).SetSortOrder(index);
+    }
+
+    // الصورة الافتراضية اللي بتظهر للحالة من برا: صورة واحدة بس في الحالة،
+    // والاختيار على الصور بس مش على ملفات الـ PDF.
+    public void SetDefaultAttachment(Guid attachmentId)
+    {
+        var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
+        if (attachment == null)
+            throw new DomainException("المرفق مش تابع للحالة دي.");
+
+        if (!attachment.IsImage)
+            throw new DomainException("الصورة الافتراضية لازم تكون صورة، مش ملف PDF.");
+
+        foreach (var other in _attachments)
+            other.SetDefault(other.Id == attachmentId);
+    }
+
+    // الصورة اللي بتظهر من برا: اللي الحكيم اختارها، ولو لسه مختارش بترجع أول
+    // صورة (وبعدها أول مرفق) — نفس سلوك الكروت قبل ما يتضاف الاختيار.
+    // دالة مش property عشان EF ما يعتبرهاش navigation على الكيان.
+    public CaseAttachment? ResolveDefaultAttachment() =>
+        _attachments.FirstOrDefault(a => a.IsDefault)
+        ?? _attachments.Where(a => a.IsImage).OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault()
+        ?? _attachments.OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault();
+
+    // يحذف مرفقاً واحداً ويرجع مساراته المحفوظة (الصورة نفسها، والأصل قبل الطمس
+    // لو موجود) عشان تتحذف من التخزين، أو null لو المرفق مش تابع للحالة دي
+    public IReadOnlyList<string>? RemoveAttachment(Guid attachmentId)
     {
         var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
         if (attachment == null)
             return null;
 
         _attachments.Remove(attachment);
-        return attachment.FilePath;
+
+        var paths = new List<string> { attachment.FilePath };
+        if (!string.IsNullOrEmpty(attachment.OriginalFilePath))
+            paths.Add(attachment.OriginalFilePath!);
+
+        return paths;
     }
 
     public void AddContribution(decimal amount)
@@ -257,17 +306,27 @@ public class Case
         IsPublished = isPublished;
     }
 
-    // استبدال ملف مرفق بنسخة جديدة (الصورة المطموسة)، وبيرجع المسار القديم
-    // عشان يتحذف من التخزين بعد نجاح الحفظ.
-    public string? ReplaceAttachment(Guid attachmentId, string fileName, string filePath, string fileType)
+    // استبدال ملف مرفق بالنسخة المطموسة. الأصل الأول بيتحفظ كمرجع للحكيم،
+    // وباقي الاستبدالات بتمسح النسخة المطموسة القديمة. pathToDelete هو المسار
+    // اللي لازم يتمسح من التخزين بعد نجاح الحفظ (null = مفيش حاجة تتمسح،
+    // لأن المسار القديم اتحفظ كأصل). بيرجع false لو المرفق مش موجود.
+    public bool TryReplaceAttachment(Guid attachmentId, string fileName, string filePath, string fileType, out string? pathToDelete)
     {
+        pathToDelete = null;
+
         var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
         if (attachment == null)
-            return null;
+            return false;
 
         var oldPath = attachment.FilePath;
+        var keptAsOriginal = attachment.KeepAsOriginal(attachment.FileName, oldPath, attachment.FileType);
+
         attachment.ReplaceFile(fileName, filePath, fileType);
-        return oldPath;
+
+        if (!keptAsOriginal)
+            pathToDelete = oldPath;
+
+        return true;
     }
 
     public void UpdateExtraDetails(Dictionary<string, string> details)

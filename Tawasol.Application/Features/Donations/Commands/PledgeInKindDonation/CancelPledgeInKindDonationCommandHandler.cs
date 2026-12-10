@@ -57,7 +57,8 @@ public class CancelPledgeInKindDonationCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         // إشعار إلغاء (مش تعهد جديد) بعد نجاح الحفظ
-        await caseUpdateService.NotifyPledgeCancelledAsync(request.CaseId, request.CaseItemId, donation.DonorId);
+        await caseUpdateService.NotifyPledgeCancelledAsync(
+            request.CaseId, request.CaseItemId, donation.Id, donation.DonorId, item.Name, donation.Quantity);
 
         return Result<Guid>.Success(donation.Id, "تم إلغاء التعهد بنجاح.");
     }

@@ -39,9 +39,12 @@ public class VerifyDonationCommandHandler(
             // 3. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)
             decimal collectedAmount = 0;
             Case? fulfilledCase = null;
+            // عنوان الحالة بيتبعت مع حدث التبرع عشان الشريط الطاير
+            string? caseTitle = null;
             if (donation.CaseId.HasValue)
             {
                 var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
+                caseTitle = @case?.Title;
                 var wasFulfilled = @case?.Status == CaseStatus.Fulfilled;
                 @case?.AddContribution(donation.Amount ?? 0);
                 collectedAmount = @case?.CollectedAmount ?? 0;
@@ -109,13 +112,13 @@ public class VerifyDonationCommandHandler(
 
             await caseUpdateService.NotifyDonationVerifiedAsync(
                 donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId,
-                donor?.FullName);
+                donor?.FullName, caseTitle);
 
             // الحالة اللي اكتملت بالتحصيل: نفس حدث الاكتمال اللي بيتبعت من التسليم
             if (fulfilledCase is not null)
             {
                 await caseUpdateService.NotifyCaseFulfilledAsync(
-                    fulfilledCase.Id, fulfilledCase.FulfilledAt ?? DateTime.UtcNow);
+                    fulfilledCase.Id, fulfilledCase.FulfilledAt ?? DateTime.UtcNow, fulfilledCase.Title);
             }
 
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();

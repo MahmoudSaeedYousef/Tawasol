@@ -33,7 +33,7 @@ public class ChangeCaseStatusCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
-            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy);
+            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy, title: @case.Title);
 
         // نفس مسار الاعتماد لما الحالة بتتحوّل لـ Published من هنا
         if (@case.Status == CaseStatus.Published)

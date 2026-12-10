@@ -1,373 +1,252 @@
-# B71 - خيار إخفاء اسم المتبرع والمتعهد
-# الأساس: a3fe73a على pre-test بعد تطبيق B67 ثم B68 ثم B69 ثم B70
-# التطبيق: git apply B67.patch ثم B68.patch ثم B69.patch ثم B70.patch ثم B71.patch
+# B77 - الصورة الافتراضية للحالة (تظهر في الكروت والقوايم)
+# الأساس: B76 (فوق B75 على السلسلة من a5c20b5)
+# التطبيق: بعد B76 — git apply B77.patch
 #
-diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
-index e62e465..b965d7e 100644
---- a/Tawasol.API/Endpoints/DonationEndpoints.cs
-+++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
-@@ -44,7 +44,10 @@ public static class DonationEndpoints
-                 ? null
-                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
- 
--            var command = new DonateCommand(donorId, amount, caseId, fileModel);
-+            // اختياري: افتراضياً الاسم ظاهر، ولو isAnonymous=true بيتحجب عن الناس
-+            var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
+diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
+index 57a6f59..be86bfe 100644
+--- a/Tawasol.API/Endpoints/CaseEndpoints.cs
++++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
+@@ -16,6 +16,7 @@ using Tawasol.Application.Features.Cases.Commands.DeleteCase;
+ using Tawasol.Application.Features.Cases.Commands.RejectCase;
+ using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
+ using Tawasol.Application.Features.Cases.Commands.ReorderCaseAttachments;
++using Tawasol.Application.Features.Cases.Commands.SetDefaultCaseAttachment;
+ using Tawasol.Application.Features.Cases.Commands.ReplaceCaseAttachmentImage;
+ using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
+ using Tawasol.Application.Features.Cases.Commands.SetCasePublish;
+@@ -420,6 +421,17 @@ public static class CaseEndpoints
+                     return Results.Ok(result);
+                 })
+             .WithName("ReorderCaseAttachments");
 +
-+            var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous);
-             
-             var result = await mediator.Send(command);
-             return Results.Ok(result);
-@@ -55,7 +58,7 @@ public static class DonationEndpoints
-         group.MapPost("/pledge", [Authorize] async ([FromBody] PledgeRequestDto request, ClaimsPrincipal user, ISender mediator) =>
-         {
-             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
--            var command = new PledgeInKindDonationCommand(donorId, request.CaseId, request.CaseItemId,request.Quantity, request.Condition, request.EvidencePhotoUrl);
-+            var command = new PledgeInKindDonationCommand(donorId, request.CaseId, request.CaseItemId,request.Quantity, request.Condition, request.EvidencePhotoUrl, request.IsAnonymous);
-             var result = await mediator.Send(command);
-             return Results.Ok(result);
-         })
-@@ -90,7 +93,9 @@ public static class DonationEndpoints
-                 ? null
-                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
++        // تعيين الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم) — الحكيم بس.
++        group.MapPatch("/{id:guid}/attachments/{attachmentId:guid}/default", [Authorize(Roles = "Hakim")]
++                async (Guid id, Guid attachmentId, ClaimsPrincipal user, ISender mediator) =>
++                {
++                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++                    var result = await mediator.Send(
++                        new SetDefaultCaseAttachmentCommand(id, attachmentId, actorId));
++                    return Results.Ok(result);
++                })
++            .WithName("SetDefaultCaseAttachment");
+     }
  
--            var command = new DonateToFundCommand(donorId,caseId, amount, category, fileModel);
-+            var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
+     // أنواع الملفات اللي ممكن يكون فيها الأصل المحفوظ
+@@ -449,5 +461,6 @@ public static class CaseEndpoints
+         c.Deadline,
+         c.HideName,
+         c.HideContact,
+-        c.FulfilledAt);
++        c.FulfilledAt,
++        DefaultImageUrl: c.DefaultImageUrl);
+ }
+diff --git a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
+index b80e3aa..eba0a63 100644
+--- a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
++++ b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
+@@ -26,4 +26,5 @@ public record CasePublicDto(
+     DateTime? Deadline = null,
+     bool HideName = false,
+     bool HideContact = false,
+-    DateTime? FulfilledAt = null);
++    DateTime? FulfilledAt = null,
++    string? DefaultImageUrl = null);
+diff --git a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
+index b7997ad..92d7a66 100644
+--- a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
++++ b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
+@@ -40,6 +40,12 @@ public class CaseResponseDto
+     public DateTime? DeletedAt { get; set; }
+     public List<string> AttachmentUrls { get; set; } = [];
+     public List<CaseAttachmentDto> Attachments { get; set; } = [];
 +
-+            var command = new DonateToFundCommand(donorId,caseId, amount, category, fileModel, isAnonymous);
-             
-             var result = await mediator.Send(command);
-             return Results.Ok(result);
-diff --git a/Tawasol.Application/Common/Security/DonorVisibility.cs b/Tawasol.Application/Common/Security/DonorVisibility.cs
++    /// <summary>
++    /// الصورة اللي بتظهر للحالة من برا (الكروت والقوايم): اللي الحكيم اختارها،
++    /// ولو مفيش اختيار بترجع أول صورة.
++    /// </summary>
++    public string? DefaultImageUrl { get; set; }
+     public List<CaseItemDto> Items { get; set; } = [];
+     public List<DonationDto> Donations { get; set; } = [];
+ 
+@@ -67,6 +73,9 @@ public class CaseAttachmentDto
+     public string ContentType { get; set; } = string.Empty;
+     public DateTime UploadDate { get; set; }
+ 
++    /// <summary>الصورة الافتراضية اللي بتظهر للحالة من برا.</summary>
++    public bool IsDefault { get; set; }
++
+     /// <summary>
+     /// فيه نسخة أصلية محفوظة قبل الطمس. علم بس — مسار الأصل مبيتبعتش في أي
+     /// رد، والحكيم بس هو اللي بيجيبها من endpoint مخصص.
+diff --git a/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommand.cs b/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommand.cs
 new file mode 100644
-index 0000000..b5fc12e
+index 0000000..899aa0f
 --- /dev/null
-+++ b/Tawasol.Application/Common/Security/DonorVisibility.cs
-@@ -0,0 +1,38 @@
-+namespace Tawasol.Application.Common.Security;
++++ b/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommand.cs
+@@ -0,0 +1,13 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
 +
-+// اسم المتبرع أو المتعهد: الافتراضي ظاهر، والمتبرع هو اللي بيفعّل إخفاء هويته.
-+// الحكيم وصاحب التبرع بيشوفوا الاسم الحقيقي دايماً، وأي حد تاني بياخد النص البديل.
-+// المبلغ والكمية بيفضلوا ظاهرين في الحالتين.
-+public static class DonorVisibility
++namespace Tawasol.Application.Features.Cases.Commands.SetDefaultCaseAttachment;
++
++/// <summary>
++/// تعيين الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم).
++/// صورة واحدة بس في الحالة، وبتتحط على الصور مش على ملفات الـ PDF.
++/// </summary>
++public record SetDefaultCaseAttachmentCommand(
++    Guid CaseId,
++    Guid AttachmentId,
++    Guid ActorId) : IRequest<Result<bool>>;
+diff --git a/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommandHandler.cs
+new file mode 100644
+index 0000000..e3a419b
+--- /dev/null
++++ b/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommandHandler.cs
+@@ -0,0 +1,40 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Exceptions;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++
++namespace Tawasol.Application.Features.Cases.Commands.SetDefaultCaseAttachment;
++
++public class SetDefaultCaseAttachmentCommandHandler(
++    ICaseRepository caseRepository,
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService)
++    : IRequestHandler<SetDefaultCaseAttachmentCommand, Result<bool>>
 +{
-+    // النص اللي بياخده اللي مش مصرح له بدل الاسم
-+    public const string AnonymousDonationLabel = "تبرع جديد بـ";
-+    public const string AnonymousPledgeLabel = "تعهد جديد بـ";
-+
-+    // الاسم الحقيقي: للحكيم، ولصاحب التبرع نفسه، ولأي تبرع مش مخفي
-+    public static bool SeesRealName(bool isAnonymous, Guid donorId, Guid? viewerId, string? viewerRole)
++    public async Task<Result<bool>> Handle(SetDefaultCaseAttachmentCommand request, CancellationToken ct)
 +    {
-+        if (!isAnonymous)
-+            return true;
++        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
++        if (@case == null)
++            return Result<bool>.Failure("Case not found.");
 +
-+        if (CaseAccess.IsHakim(viewerRole))
-+            return true;
++        try
++        {
++            // بيشيل الافتراضية من أي صورة تانية ويحطها على الصورة دي
++            @case.SetDefaultAttachment(request.AttachmentId);
++        }
++        catch (DomainException ex)
++        {
++            return Result<bool>.Failure(ex.Message);
++        }
 +
-+        return viewerId.HasValue && viewerId.Value == donorId;
-+    }
++        await unitOfWork.SaveChangesAsync(ct);
 +
-+    // الاسم الجاهز للعرض: الحقيقي أو النص البديل حسب النوع (مالي / عيني)
-+    public static string ResolveName(
-+        bool isAnonymous,
-+        string? donorName,
-+        bool isInKind,
-+        Guid donorId,
-+        Guid? viewerId,
-+        string? viewerRole)
-+    {
-+        if (SeesRealName(isAnonymous, donorId, viewerId, viewerRole))
-+            return donorName ?? string.Empty;
++        // الرابط الجديد بيمشي للمجموعة عشان الكروت المفتوحة تبدّل صورتها
++        await caseUpdateService.NotifyCaseDefaultImageChangedAsync(
++            @case.Id, request.AttachmentId, @case.ResolveDefaultAttachment()?.FilePath);
 +
-+        return isInKind ? AnonymousPledgeLabel : AnonymousDonationLabel;
++        return Result<bool>.Success(true, "تم تعيين الصورة الافتراضية.");
 +    }
 +}
-diff --git a/Tawasol.Application/DTOs/Cases/CaseItemDto.cs b/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
-index 02759fe..205c9b0 100644
---- a/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
-+++ b/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
-@@ -20,7 +20,10 @@ public class DonationDto
- {
-     public Guid Id { get; set; }
-     public Guid DonorId { get; set; }
-+    // الاسم الجاهز للعرض: الحقيقي للحكيم ولصاحب التبرع، والنص البديل لغيرهما
-     public string DonorName { get; set; } = string.Empty;
-+    // هل المتبرع فعّل إخفاء هويته؟ (عشان الشاشة تعرض «تبرع جديد بـ» بالشكل الصح)
-+    public bool IsAnonymous { get; set; }
-     public DonationType Type { get; set; }
-     public DonationStatus Status { get; set; }
-     public decimal? Amount { get; set; }
-diff --git a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
-index b0e5923..0187a6c 100644
---- a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
-@@ -6,6 +6,8 @@ public class PendingDonationDto
-     public Guid Id { get; set; }
-     public Guid DonorId { get; set; }
-     public string DonorName { get; set; } = string.Empty;
-+    // الحكيم بيشوف الاسم الحقيقي دايماً، والعلم ده للعرض بس
-+    public bool IsAnonymous { get; set; }
-     public decimal Amount { get; set; }
-     public Guid? CaseId { get; set; }
-     public string? CaseTitle { get; set; }
-diff --git a/Tawasol.Application/DTOs/Donations/PendingPledgeDto.cs b/Tawasol.Application/DTOs/Donations/PendingPledgeDto.cs
-index d719924..c9dfbd0 100644
---- a/Tawasol.Application/DTOs/Donations/PendingPledgeDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/PendingPledgeDto.cs
-@@ -13,6 +13,8 @@ public class PendingPledgeDto
-     public string? EvidencePhotoUrl { get; set; }
-     public Guid DonorId { get; set; }
-     public string DonorName { get; set; } = string.Empty;
-+    // الحكيم بيشوف الاسم الحقيقي دايماً، والعلم ده للعرض بس
-+    public bool IsAnonymous { get; set; }
-     public int ItemTargetAmount { get; set; }
-     public int ItemPledgedAmount { get; set; }
-     public int ItemRemainingAmount { get; set; }
-diff --git a/Tawasol.Application/DTOs/Donations/PledgeRequestDto.cs b/Tawasol.Application/DTOs/Donations/PledgeRequestDto.cs
-index 379b2af..8378706 100644
---- a/Tawasol.Application/DTOs/Donations/PledgeRequestDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/PledgeRequestDto.cs
-@@ -5,4 +5,7 @@ namespace Tawasol.Application.DTOs.Donations;
- public record PledgeRequestDto(Guid CaseId, Guid CaseItemId, ItemCondition Condition, string? EvidencePhotoUrl)
- {
-     public int Quantity { get; set; } = 0;
-+
-+    // اختياري: افتراضياً الاسم ظاهر، ولو true بيتحجب عن الناس
-+    public bool IsAnonymous { get; set; } = false;
- }
-diff --git a/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs b/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-index 29424ba..509dc1b 100644
---- a/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-@@ -3,6 +3,7 @@ using MediatR;
- using Tawasol.Application.Common.Models;
- using Tawasol.Application.Common.Security;
- using Tawasol.Application.DTOs.Cases;
-+using Tawasol.Domain.Enums;
- using Tawasol.Domain.Exceptions;
- using Tawasol.Domain.Interfaces.Repositories;
+diff --git a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+index 811701b..de78dd2 100644
+--- a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
++++ b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+@@ -29,6 +29,8 @@ namespace Tawasol.Application.Interfaces.Services
+         Task NotifyCaseAttachmentRemovedAsync(Guid caseId, Guid attachmentId);
+         // ترتيب صور الحالة اتغير: الترتيب الجديد بمعرّفات المرفقات
+         Task NotifyCaseAttachmentsReorderedAsync(Guid caseId, IReadOnlyList<Guid> attachmentIds);
++        // الصورة الافتراضية اللي بتظهر للحالة من برا اتغيرت
++        Task NotifyCaseDefaultImageChangedAsync(Guid caseId, Guid attachmentId, string? defaultImageUrl);
+         Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null, string? title = null);
  
-@@ -43,9 +44,18 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
+         // لحظة نشر الحالة: بتروح لكل المستخدمين المسجّلين، ومفيش فيها أي بيانات
+diff --git a/Tawasol.Application/Mappings/CaseMappingProfile.cs b/Tawasol.Application/Mappings/CaseMappingProfile.cs
+index 1dec377..77c0448 100644
+--- a/Tawasol.Application/Mappings/CaseMappingProfile.cs
++++ b/Tawasol.Application/Mappings/CaseMappingProfile.cs
+@@ -15,7 +15,8 @@ public class CaseMappingProfile : Profile
+         CreateMap<CaseAttachment, CaseAttachmentDto>()
+             .ForMember(dest => dest.Url, opt => opt.MapFrom(src => src.FilePath))
+             .ForMember(dest => dest.ContentType, opt => opt.MapFrom(src => src.FileType))
+-            .ForMember(dest => dest.HasOriginal, opt => opt.MapFrom(src => src.HasOriginal));
++            .ForMember(dest => dest.HasOriginal, opt => opt.MapFrom(src => src.HasOriginal))
++            .ForMember(dest => dest.IsDefault, opt => opt.MapFrom(src => src.IsDefault));
  
-             foreach (var donation in response.Donations)
-             {
--                donation.DonorName = donorsMap.TryGetValue(donation.DonorId, out var donorName)
--                    ? donorName
-+                var donorName = donorsMap.TryGetValue(donation.DonorId, out var name)
-+                    ? name
-                     : string.Empty;
-+
-+                // الاسم الحقيقي للحكيم ولصاحب التبرع، والنص البديل لأي حد تاني
-+                donation.DonorName = DonorVisibility.ResolveName(
-+                    donation.IsAnonymous,
-+                    donorName,
-+                    donation.Type == DonationType.InKind,
-+                    donation.DonorId,
-+                    request.ViewerId,
-+                    request.ViewerRole);
-             }
-         }
- 
-diff --git a/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs b/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
-index 26843b4..ebd3fcb 100644
---- a/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
-@@ -68,7 +68,15 @@ public class GetCasesQueryHandler(
-                     var donorName = usersMap.TryGetValue(donationDto.DonorId, out var name) 
-                         ? name 
-                         : "فاعل خير";
--                    donationDto.DonorName = donorName;
-+
-+                    // نفس قاعدة التفاصيل: الحقيقي للحكيم ولصاحب التبرع، والبديل لغيرهما
-+                    donationDto.DonorName = DonorVisibility.ResolveName(
-+                        donationDto.IsAnonymous,
-+                        donorName,
-+                        donationDto.Type == DonationType.InKind,
-+                        donationDto.DonorId,
-+                        request.ViewerId,
-+                        request.ViewerRole);
-                     return donationDto;
-                 }).ToList();
-             }
-diff --git a/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommand.cs b/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommand.cs
-index 14aa48b..5b649cd 100644
---- a/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommand.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommand.cs
-@@ -8,4 +8,5 @@ public record DonateCommand(
-     Guid DonorId,
-     decimal Amount,
-     Guid? CaseId,
--    FileModel? ProofImage) : IRequest<Result<Guid>>;
-+    FileModel? ProofImage,
-+    bool IsAnonymous = false) : IRequest<Result<Guid>>;
-diff --git a/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommandHandler.cs
-index 9631140..a31db2e 100644
---- a/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/Donate/DonateCommandHandler.cs
-@@ -37,7 +37,8 @@ public class DonateCommandHandler(
-             ? null
-             : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
-         
--        var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId);
-+        var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId,
-+            isAnonymous: request.IsAnonymous);
-         
-         await donationRepository.AddAsync(donation, ct);
-         await unitOfWork.SaveChangesAsync(ct);
-diff --git a/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommand.cs b/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommand.cs
-index f9607d0..2a57051 100644
---- a/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommand.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommand.cs
-@@ -10,4 +10,5 @@ public record DonateToFundCommand(
-     Guid? CaseId,
-     decimal Amount,
-     WalletCategory Category,
--    FileModel? ProofImage) : IRequest<Result<Guid>>;
-+    FileModel? ProofImage,
-+    bool IsAnonymous = false) : IRequest<Result<Guid>>;
-diff --git a/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
-index 666997e..e0dc338 100644
---- a/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/DonateToFund/DonateToFundCommandHandler.cs
-@@ -51,7 +51,8 @@ public class DonateToFundCommandHandler(
-             : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
-     
-         // 4. بناء الـ Donation Entity
--        var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,caseId:request.CaseId, walletId: wallet.Id);
-+        var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,caseId:request.CaseId, walletId: wallet.Id,
-+            isAnonymous: request.IsAnonymous);
-     
-         // 5. 🚨 الحتة اللي كانت ناقصة: لازم تعمل Add للـ Donation الجديدة جوة الـ DB
-         // تأكد إن عندك IDonationRepository محقون، أو ضيف الـ Donation علطول لو الـ Repository بيدعمها
-diff --git a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommand.cs b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommand.cs
-index a8d0b95..e4193df 100644
---- a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommand.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommand.cs
-@@ -10,5 +10,6 @@ public record PledgeInKindDonationCommand(
-     Guid CaseItemId,
-     int Quantity, // 🚀 القطعة الناقصة: الكمية اللي المتبرع اختار يتعهد بيها
-     ItemCondition Condition,
--    string? EvidencePhotoUrl = null
-+    string? EvidencePhotoUrl = null,
-+    bool IsAnonymous = false
- ) : IRequest<Result<Guid>>;
-diff --git a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-index 553cd01..d218122 100644
---- a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-@@ -57,7 +57,8 @@ public class PledgeInKindDonationCommandHandler(
-             request.CaseItemId,
-             request.Condition,
-             request.Quantity,
--            request.EvidencePhotoUrl
-+            request.EvidencePhotoUrl,
-+            request.IsAnonymous
-         );
- 
-         await inKindDonationRepository.AddAsync(donation, ct);
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
-index 90c323e..425f8c4 100644
---- a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
-@@ -34,6 +34,7 @@ public class GetPendingDonationsQueryHandler(
-                 Id = donation.Id,
-                 DonorId = donation.DonorId,
-                 DonorName = donor?.FullName ?? "متبرع",
-+                IsAnonymous = donation.IsAnonymous,
-                 Amount = donation.Amount ?? 0,
-                 CaseId = donation.CaseId,
-                 CaseTitle = caseTitle,
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetPendingPledges/GetPendingPledgesQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetPendingPledges/GetPendingPledgesQueryHandler.cs
-index 4b07b79..87c2ddb 100644
---- a/Tawasol.Application/Features/Donations/Queries/GetPendingPledges/GetPendingPledgesQueryHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Queries/GetPendingPledges/GetPendingPledgesQueryHandler.cs
-@@ -44,6 +44,7 @@ public class GetPendingPledgesQueryHandler(
-                 EvidencePhotoUrl = pledge.EvidencePhotoUrl,
-                 DonorId = pledge.DonorId,
-                 DonorName = donor?.FullName ?? "متبرع",
-+                IsAnonymous = pledge.IsAnonymous,
-                 ItemTargetAmount = item?.TargetAmount ?? 0,
-                 ItemPledgedAmount = item?.PledgedAmount ?? 0,
-                 ItemRemainingAmount = item?.RemainingAmount ?? 0,
-diff --git a/Tawasol.Domain/Entities/Donation.cs b/Tawasol.Domain/Entities/Donation.cs
-index c5ef979..6e7b2c6 100644
---- a/Tawasol.Domain/Entities/Donation.cs
-+++ b/Tawasol.Domain/Entities/Donation.cs
-@@ -19,9 +19,13 @@ public class Donation
-     public string? ProofPictureUrl { get; private set; }
-     public DateTime CreatedAt { get; private set; }
- 
-+    // المتبرع اختار يخفي هويته: الاسم بيتحجب عن الناس، والمبلغ بيفضل ظاهر،
-+    // والحكيم وصاحب التبرع بيشوفوا الاسم الحقيقي.
-+    public bool IsAnonymous { get; private set; }
-+
-     private Donation() { }
-     // التبرع المالي: نفس تعيينات CreateFinancial بالظبط، من غير فحوصات (الفحص مسؤولية الـ factory)
--    public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null)
-+    public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false)
-     {
-         Id = Guid.NewGuid();
-         DonorId = donorId;
-@@ -31,11 +35,12 @@ public class Donation
-         CaseId = caseId;
-         WalletId = walletId;
-         ProofPictureUrl = proofPictureUrl;
-+        IsAnonymous = isAnonymous;
-         CreatedAt = DateTime.UtcNow;
+         CreateMap<CaseItem, CaseItemDto>()
+             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
+@@ -30,6 +31,9 @@ public class CaseMappingProfile : Profile
+                     .Select(a => a.FilePath).ToList()))
+             .ForMember(dest => dest.Attachments, opt => opt.MapFrom(src => src.Attachments
+                 .OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate)))
++            .ForMember(dest => dest.DefaultImageUrl, opt => opt.MapFrom(src => src.ResolveDefaultAttachment() == null
++                ? null
++                : src.ResolveDefaultAttachment()!.FilePath))
+             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
+             // Priority بيتعمل بالاسم، وIsUrgent محسوب من نفس النطاق اللي الفلتر بيقراه.
+             .ForMember(dest => dest.IsUrgent, opt => opt.MapFrom(src => src.Priority > 0 && src.Priority < 5))
+diff --git a/Tawasol.Domain/Entities/Case.cs b/Tawasol.Domain/Entities/Case.cs
+index d93fde3..536464b 100644
+--- a/Tawasol.Domain/Entities/Case.cs
++++ b/Tawasol.Domain/Entities/Case.cs
+@@ -117,6 +117,29 @@ public class Case
+             _attachments.First(a => a.Id == orderedIds[index]).SetSortOrder(index);
      }
  
-     // Financial Donation Factory
--    public static Donation CreateFinancial(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null)
-+    public static Donation CreateFinancial(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false)
-     {
-         if (amount <= 0) throw new DomainException("Donation amount must be positive.");
-         if (caseId == null && walletId == null) throw new DomainException("Financial donation must target a case or a wallet.");
-@@ -50,6 +55,7 @@ public class Donation
-             CaseId = caseId,
-             WalletId = walletId,
-             ProofPictureUrl = proofPictureUrl,
-+            IsAnonymous = isAnonymous,
-             CreatedAt = DateTime.UtcNow
-         };
-     }
-diff --git a/Tawasol.Domain/Entities/InKindDonation.cs b/Tawasol.Domain/Entities/InKindDonation.cs
-index 9c70f6b..878fce9 100644
---- a/Tawasol.Domain/Entities/InKindDonation.cs
-+++ b/Tawasol.Domain/Entities/InKindDonation.cs
-@@ -21,9 +21,13 @@ public class InKindDonation
-     public DateTime? ReminderSentAt { get; private set; }
-     public DateTime? FinalReminderSentAt { get; private set; }
- 
-+    // المتعهد اختار يخفي هويته: الاسم بيتحجب عن الناس، والكمية بتفضل ظاهرة،
-+    // والحكيم وصاحب التعهد بيشوفوا الاسم الحقيقي.
-+    public bool IsAnonymous { get; private set; }
++    // الصورة الافتراضية اللي بتظهر للحالة من برا: صورة واحدة بس في الحالة،
++    // والاختيار على الصور بس مش على ملفات الـ PDF.
++    public void SetDefaultAttachment(Guid attachmentId)
++    {
++        var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
++        if (attachment == null)
++            throw new DomainException("المرفق مش تابع للحالة دي.");
 +
-     private InKindDonation() { }
++        if (!attachment.IsImage)
++            throw new DomainException("الصورة الافتراضية لازم تكون صورة، مش ملف PDF.");
++
++        foreach (var other in _attachments)
++            other.SetDefault(other.Id == attachmentId);
++    }
++
++    // الصورة اللي بتظهر من برا: اللي الحكيم اختارها، ولو لسه مختارش بترجع أول
++    // صورة (وبعدها أول مرفق) — نفس سلوك الكروت قبل ما يتضاف الاختيار.
++    // دالة مش property عشان EF ما يعتبرهاش navigation على الكيان.
++    public CaseAttachment? ResolveDefaultAttachment() =>
++        _attachments.FirstOrDefault(a => a.IsDefault)
++        ?? _attachments.Where(a => a.IsImage).OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault()
++        ?? _attachments.OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault();
++
+     // يحذف مرفقاً واحداً ويرجع مساراته المحفوظة (الصورة نفسها، والأصل قبل الطمس
+     // لو موجود) عشان تتحذف من التخزين، أو null لو المرفق مش تابع للحالة دي
+     public IReadOnlyList<string>? RemoveAttachment(Guid attachmentId)
+diff --git a/Tawasol.Domain/Entities/CaseAttachment.cs b/Tawasol.Domain/Entities/CaseAttachment.cs
+index 0efcb5d..6ca6710 100644
+--- a/Tawasol.Domain/Entities/CaseAttachment.cs
++++ b/Tawasol.Domain/Entities/CaseAttachment.cs
+@@ -20,8 +20,16 @@ public class CaseAttachment
+     // ترتيب الصورة جوه صور الحالة (0 = الأول). الحكيم هو اللي بيرتبها.
+     public int SortOrder { get; private set; }
  
--    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null)
-+    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null, bool isAnonymous = false)
-     {
-         Id = Guid.NewGuid();
-         DonorId = donorId;
-@@ -31,6 +35,7 @@ public class InKindDonation
-         ItemCondition = itemCondition;
-         Quantity = quantity;
-         EvidencePhotoUrl = evidencePhotoUrl;
-+        IsAnonymous = isAnonymous;
-         Status = DonationStatus.Pending;
-         CreatedAt = DateTime.UtcNow;
-     }
-diff --git a/Tawasol.Infrastructure/Migrations/20261210190000_AddDonationAnonymity.Designer.cs b/Tawasol.Infrastructure/Migrations/20261210190000_AddDonationAnonymity.Designer.cs
++    // الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم). صورة واحدة بس.
++    public bool IsDefault { get; private set; }
++
++    public bool IsImage => !string.IsNullOrEmpty(FileType)
++        && FileType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
++
+     internal void SetSortOrder(int sortOrder) => SortOrder = sortOrder;
+ 
++    internal void SetDefault(bool isDefault) => IsDefault = isDefault;
++
+     private CaseAttachment() { }
+ 
+     // بيحفظ الملف القديم كأصل لو لسه مفيش أصل محفوظ، وبيرجع true لو اتحفظ.
+diff --git a/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.Designer.cs b/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.Designer.cs
 new file mode 100644
-index 0000000..04428b2
+index 0000000..4f94acf
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Migrations/20261210190000_AddDonationAnonymity.Designer.cs
-@@ -0,0 +1,969 @@
-+// <auto-generated />
++++ b/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.Designer.cs
+@@ -0,0 +1,988 @@
++﻿// <auto-generated />
 +using System;
 +using Microsoft.EntityFrameworkCore;
 +using Microsoft.EntityFrameworkCore.Infrastructure;
 +using Microsoft.EntityFrameworkCore.Metadata;
++using Microsoft.EntityFrameworkCore.Migrations;
 +using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 +using Tawasol.Infrastructure.Persistence;
 +
@@ -376,8 +255,8 @@ index 0000000..04428b2
 +namespace Tawasol.Infrastructure.Migrations
 +{
 +    [DbContext(typeof(AppDbContext))]
-+    [Migration("20261210190000_AddDonationAnonymity")]
-+    partial class AddDonationAnonymity
++    [Migration("20261210220000_AddCaseAttachmentDefaultImage")]
++    partial class AddCaseAttachmentDefaultImage
 +    {
 +        /// <inheritdoc />
 +        protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -656,6 +535,24 @@ index 0000000..04428b2
 +
 +                    b.Property<DateTime>("UploadDate")
 +                        .HasColumnType("datetime2");
++
++                    b.Property<string>("OriginalFileName")
++                        .HasMaxLength(255)
++                        .HasColumnType("nvarchar(255)");
++
++                    b.Property<string>("OriginalFilePath")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("OriginalFileType")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<int>("SortOrder")
++                        .HasColumnType("int");
++
++                    b.Property<bool>("IsDefault")
++                        .HasColumnType("bit");
 +
 +                    b.HasKey("Id");
 +
@@ -1332,12 +1229,12 @@ index 0000000..04428b2
 +        }
 +    }
 +}
-diff --git a/Tawasol.Infrastructure/Migrations/20261210190000_AddDonationAnonymity.cs b/Tawasol.Infrastructure/Migrations/20261210190000_AddDonationAnonymity.cs
+diff --git a/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.cs b/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.cs
 new file mode 100644
-index 0000000..59b0edc
+index 0000000..50aa7be
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Migrations/20261210190000_AddDonationAnonymity.cs
-@@ -0,0 +1,42 @@
++++ b/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.cs
+@@ -0,0 +1,32 @@
 +using Microsoft.EntityFrameworkCore.Migrations;
 +
 +#nullable disable
@@ -1345,23 +1242,17 @@ index 0000000..59b0edc
 +namespace Tawasol.Infrastructure.Migrations
 +{
 +    /// <inheritdoc />
-+    public partial class AddDonationAnonymity : Migration
++    public partial class AddCaseAttachmentDefaultImage : Migration
 +    {
 +        /// <inheritdoc />
 +        protected override void Up(MigrationBuilder migrationBuilder)
 +        {
-+            // خيار إخفاء هوية المتبرع: افتراضياً false (الاسم ظاهر)،
-+            // وكل الصفوف الموجودة بتفضل ظاهرة زي ما هي.
++            // الصورة الافتراضية اللي بتظهر للحالة من برا. كل المرفقات الموجودة
++            // بتاخد false، والكارت بيرجع لأول صورة زي ما كان قبل كده لحد ما
++            // الحكيم يختار صورة.
 +            migrationBuilder.AddColumn<bool>(
-+                name: "IsAnonymous",
-+                table: "Donations",
-+                type: "bit",
-+                nullable: false,
-+                defaultValue: false);
-+
-+            migrationBuilder.AddColumn<bool>(
-+                name: "IsAnonymous",
-+                table: "InKindDonations",
++                name: "IsDefault",
++                table: "CaseAttachment",
 +                type: "bit",
 +                nullable: false,
 +                defaultValue: false);
@@ -1371,36 +1262,41 @@ index 0000000..59b0edc
 +        protected override void Down(MigrationBuilder migrationBuilder)
 +        {
 +            migrationBuilder.DropColumn(
-+                name: "IsAnonymous",
-+                table: "Donations");
-+
-+            migrationBuilder.DropColumn(
-+                name: "IsAnonymous",
-+                table: "InKindDonations");
++                name: "IsDefault",
++                table: "CaseAttachment");
 +        }
 +    }
 +}
 diff --git a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-index 0fc64ef..e14e928 100644
+index 0715599..ec604e1 100644
 --- a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
 +++ b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-@@ -415,6 +415,9 @@ namespace Tawasol.Infrastructure.Migrations
-                     b.Property<Guid>("DonorId")
-                         .HasColumnType("uniqueidentifier");
- 
-+                    b.Property<bool>("IsAnonymous")
-+                        .HasColumnType("bit");
-+
-                     b.Property<string>("ProofPictureUrl")
-                         .HasColumnType("nvarchar(max)");
- 
-@@ -462,6 +465,9 @@ namespace Tawasol.Infrastructure.Migrations
-                     b.Property<DateTime?>("FinalReminderSentAt")
-                         .HasColumnType("datetime2");
- 
-+                    b.Property<bool>("IsAnonymous")
-+                        .HasColumnType("bit");
-+
-                     b.Property<int>("ItemCondition")
+@@ -305,6 +305,9 @@ namespace Tawasol.Infrastructure.Migrations
+                     b.Property<int>("SortOrder")
                          .HasColumnType("int");
  
++                    b.Property<bool>("IsDefault")
++                        .HasColumnType("bit");
++
+                     b.HasKey("Id");
+ 
+                     b.HasIndex("CaseId");
+diff --git a/Tawasol.Infrastructure/Services/CaseUpdateService.cs b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+index c547a5b..e6a9de4 100644
+--- a/Tawasol.Infrastructure/Services/CaseUpdateService.cs
++++ b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+@@ -199,6 +199,14 @@ namespace Tawasol.Infrastructure.Services
+                     }),
+                 RealtimeGroups.Case(caseId));
+ 
++        // الصورة الافتراضية اتغيرت: الرابط الجديد بيمشي للمجموعة عشان الكروت
++        // المفتوحة تبدّل صورتها من غير ما تعيد الجلب.
++        public Task NotifyCaseDefaultImageChangedAsync(Guid caseId, Guid attachmentId, string? defaultImageUrl) =>
++            PublishAsync(
++                new CaseEventEnvelope("CaseDefaultImageChanged", caseId, DateTime.UtcNow, EnvelopeVersion,
++                    new { CaseId = caseId, AttachmentId = attachmentId, DefaultImageUrl = defaultImageUrl }),
++                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"));
++
+         // ترتيب الصور: مجموعة الحالة بترجع تجيب الترتيب الجديد، والحكيم بيشوف
+         // نفس الحدث عشان شاشته تتحدث من غير ما يعيد الجلب.
+         public Task NotifyCaseAttachmentsReorderedAsync(Guid caseId, IReadOnlyList<Guid> attachmentIds) =>

@@ -217,6 +217,9 @@ namespace Tawasol.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("FulfilledAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<bool>("HideContact")
                         .HasColumnType("bit");
 

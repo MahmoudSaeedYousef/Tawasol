@@ -137,13 +137,13 @@ public class ConfirmDeliveryCommandHandler(
                 await userRepository.UpdateAsync(researcher);
             }
 
-            // 🚀 التعديل 4: فحص إغلاق الحالة بناءً على تسليم كميات العناصر بالكامل
+            // 🚀 التعديل 4: فحص اكتمال الحالة بناءً على تسليم كميات العناصر بالكامل
             var allItems = await caseItemRepository.GetAllAsync(i => i.CaseId == @case.Id, ct);
             bool allItemsDelivered = allItems.All(i => i.Status == CaseItemStatus.Delivered);
 
             if (allItemsDelivered)
             {
-                @case.TransitionTo(CaseStatus.Closed, actorId: null);
+                @case.TransitionTo(CaseStatus.Fulfilled, actorId: null);
                 caseRepository.Update(@case);
             }
 

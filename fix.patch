@@ -1,364 +1,89 @@
-diff --git a/Tawasol.API/Endpoints/SettingsEndpoints.cs b/Tawasol.API/Endpoints/SettingsEndpoints.cs
-new file mode 100644
-index 0000000..c581f7f
---- /dev/null
-+++ b/Tawasol.API/Endpoints/SettingsEndpoints.cs
-@@ -0,0 +1,33 @@
-+using Microsoft.Extensions.Options;
-+using Tawasol.Application.Common.Models;
-+using Tawasol.Application.Common.Settings;
-+
-+namespace Tawasol.API.Endpoints;
-+
-+// حدود الرفع كما يراها العميل: أرقام بس، عشان الموبايل يضغط على نفس السقف اللي السيرفر بيرفض عنده
-+public record UploadLimitsDto(
-+    long ImageTargetBytes,
-+    long ImageMaxBytes,
-+    long DocumentMaxBytes,
-+    int MaxFilesPerRequest);
-+
-+public static class SettingsEndpoints
-+{
-+    public static void MapSettingsEndpoints(this IEndpointRouteBuilder app)
-+    {
-+        var group = app.MapGroup("/api/settings");
-+
-+        // بلا auth: العميل محتاج الأرقام قبل أي رفع، ومفيش فيها أي بيانات مستخدم
-+        group.MapGet("/uploads", (IOptions<UploadsOptions> uploadsOptions) =>
-+        {
-+            var options = uploadsOptions.Value;
-+            return Results.Ok(Result<UploadLimitsDto>.Success(new UploadLimitsDto(
-+                options.ImageTargetBytes,
-+                options.ImageMaxBytes,
-+                options.DocumentMaxBytes,
-+                options.MaxFilesPerRequest)));
-+        })
-+        .AllowAnonymous()
-+        .WithName("GetUploadLimits");
-+    }
-+}
-diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
-index f8bfdca..9dd186a 100644
---- a/Tawasol.API/Program.cs
-+++ b/Tawasol.API/Program.cs
-@@ -98,6 +98,21 @@ builder.Services.AddInfrastructure(builder.Configuration);
- // Delivery location verification settings (Delivery:LocationVerification)
- builder.Services.Configure<LocationVerificationOptions>(builder.Configuration.GetSection(LocationVerificationOptions.SectionName));
- 
-+// حدود رفع الملفات (Uploads): أرقام واحدة للصور والملفات، وأي قيمة غلط توقف التطبيق عند البدء
-+builder.Services.AddOptions<UploadsOptions>()
-+    .Bind(builder.Configuration.GetSection(UploadsOptions.SectionName))
-+    .Validate(o => o.ImageTargetBytes > 0, "Uploads:ImageTargetBytes لازم يكون أكبر من صفر.")
-+    .Validate(o => o.ImageMaxBytes > 0, "Uploads:ImageMaxBytes لازم يكون أكبر من صفر.")
-+    .Validate(o => o.DocumentMaxBytes > 0, "Uploads:DocumentMaxBytes لازم يكون أكبر من صفر.")
-+    .Validate(o => o.MaxFilesPerRequest > 0, "Uploads:MaxFilesPerRequest لازم يكون أكبر من صفر.")
-+    .Validate(o => o.ImageTargetBytes <= o.ImageMaxBytes,
-+        "Uploads:ImageTargetBytes لازم يكون أصغر من أو يساوي Uploads:ImageMaxBytes.")
-+    .Validate(o => o.ImageMaxBytes <= UploadsOptions.AbsoluteMaxBytes,
-+        "Uploads:ImageMaxBytes أكبر من الحد المعقول (50 ميجا).")
-+    .Validate(o => o.DocumentMaxBytes <= UploadsOptions.AbsoluteMaxBytes,
-+        "Uploads:DocumentMaxBytes أكبر من الحد المعقول (50 ميجا).")
-+    .ValidateOnStart();
-+
- // Auth Registration
- // سر JWT لا يُحفظ في المستودع: يأتي من User Secrets (Development) أو متغير البيئة Jwt__Secret
- var jwtSecret = builder.Configuration["Jwt:Secret"];
-@@ -277,6 +292,7 @@ app.MapDonationEndpoints();
- app.MapUserEndpoints();
- app.MapAdminEndpoints();
- app.MapFileEndpoints();
-+app.MapSettingsEndpoints();
- app.MapNotificationEndpoints();
- app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
- app.MapGet("/ping", () => "pong");
-diff --git a/Tawasol.API/appsettings.json b/Tawasol.API/appsettings.json
-index d83c63c..29fd02e 100644
---- a/Tawasol.API/appsettings.json
-+++ b/Tawasol.API/appsettings.json
-@@ -27,6 +27,12 @@
-     "ErrorLogsRestrictToPhones": false,
-     "ErrorLogsPhones": [ "+201033187700" ]
-   },
-+  "Uploads": {
-+    "ImageTargetBytes": 307200,
-+    "ImageMaxBytes": 1228800,
-+    "DocumentMaxBytes": 5242880,
-+    "MaxFilesPerRequest": 10
-+  },
-   "ErrorLog": {
-     "Enabled": true,
-     "TableName": "Logs",
-diff --git a/Tawasol.Application/Common/Settings/UploadsOptions.cs b/Tawasol.Application/Common/Settings/UploadsOptions.cs
-new file mode 100644
-index 0000000..47a9fcf
---- /dev/null
-+++ b/Tawasol.Application/Common/Settings/UploadsOptions.cs
-@@ -0,0 +1,52 @@
-+using System.Globalization;
-+
-+namespace Tawasol.Application.Common.Settings;
-+
-+/// <summary>
-+/// حدود رفع الملفات، ومكان واحد للأرقام اللي كانت متكررة في كل handler.
-+/// القسم في appsettings: Uploads
-+/// </summary>
-+public class UploadsOptions
-+{
-+    public const string SectionName = "Uploads";
-+
-+    // سقف أعلى للقيم المقبولة، عشان غلطة في appsettings متبقاش سبب لقبول ملفات ضخمة
-+    public const long AbsoluteMaxBytes = 50L * 1024 * 1024;
-+
-+    // الحجم اللي الموبايل بيحاول يوصله للصورة. الافتراضي: 300 كيلو
-+    public long ImageTargetBytes { get; set; } = 300L * 1024;
-+
-+    // أقصى حجم مقبول للصورة على السيرفر. الافتراضي: 1.2 ميجا
-+    public long ImageMaxBytes { get; set; } = 1200L * 1024;
-+
-+    // أقصى حجم مقبول لملف مش صورة (PDF). الافتراضي: 5 ميجا
-+    public long DocumentMaxBytes { get; set; } = 5L * 1024 * 1024;
-+
-+    // أقصى عدد ملفات في الطلب الواحد. الافتراضي: 10
-+    public int MaxFilesPerRequest { get; set; } = 10;
-+
-+    private static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png" };
-+
-+    public static bool IsImage(string extension) =>
-+        ImageExtensions.Contains(extension.ToLowerInvariant());
-+
-+    // حد الملف حسب نوعه: الصور على ImageMaxBytes والباقي على DocumentMaxBytes
-+    public long MaxBytesFor(string extension) =>
-+        IsImage(extension) ? ImageMaxBytes : DocumentMaxBytes;
-+
-+    // نص الحد للرسائل، بأرقام لاتينية: 300 كيلو، 1.2 ميجا، 5 ميجا
-+    public static string Describe(long bytes)
-+    {
-+        const long oneMb = 1024L * 1024;
-+        if (bytes >= oneMb)
-+            return (bytes / (double)oneMb).ToString("0.#", CultureInfo.InvariantCulture) + " ميجا";
-+
-+        return Math.Max(1, bytes / 1024).ToString(CultureInfo.InvariantCulture) + " كيلو";
-+    }
-+
-+    // رسالة موحدة لما ملف يعدي الحد المسموح
-+    public static string TooLargeMessage(string extension, long limit) =>
-+        IsImage(extension)
-+            ? $"أقصى حجم للصورة {Describe(limit)}."
-+            : $"أقصى حجم للملف {Describe(limit)}.";
-+}
-diff --git a/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
-index 0b8aa1d..9658123 100644
---- a/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Commands/AddCaseAttachments/AddCaseAttachmentsCommandHandler.cs
-@@ -1,5 +1,7 @@
- using MediatR;
-+using Microsoft.Extensions.Options;
- using Tawasol.Application.Common.Models;
-+using Tawasol.Application.Common.Settings;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Domain.Entities;
- using Tawasol.Domain.Interfaces;
-@@ -11,9 +13,13 @@ public class AddCaseAttachmentsCommandHandler(
-     ICaseRepository caseRepository,
-     IUnitOfWork unitOfWork,
-     IFileService fileService,
--    ICaseUpdateService caseUpdateService)
-+    ICaseUpdateService caseUpdateService,
-+    IOptions<UploadsOptions> uploadsOptions)
-     : IRequestHandler<AddCaseAttachmentsCommand, Result<bool>>
- {
-+    // حدود الرفع من إعدادات Uploads، ومكانها واحد بدل ثوابت مكررة في كل handler
-+    private readonly UploadsOptions _uploads = uploadsOptions.Value;
-+
-     public async Task<Result<bool>> Handle(AddCaseAttachmentsCommand request, CancellationToken ct)
-     {
-         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
-@@ -61,11 +67,10 @@ public class AddCaseAttachmentsCommandHandler(
- 
-     // حدود الرفع: نفس حدود التخزين (LocalFileService) بس بتتفحص بدري،
-     // قبل ما أي ملف يتكتب، والرسالة بترجع للعميل بالعربي.
--    private const int MaxFilesPerRequest = 10;
--    private const long MaxFileSizeBytes = 5 * 1024 * 1024;
-+    // العدد والحجم من UploadsOptions، والامتدادات هي نفسها المسموحة في التخزين.
-     private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png", ".pdf" };
- 
--    private static bool TryValidate(List<FileModel> files, out string? error)
-+    private bool TryValidate(List<FileModel> files, out string? error)
-     {
-         error = null;
- 
-@@ -75,9 +80,9 @@ public class AddCaseAttachmentsCommandHandler(
-             return false;
-         }
- 
--        if (files.Count > MaxFilesPerRequest)
-+        if (files.Count > _uploads.MaxFilesPerRequest)
-         {
--            error = $"أقصى عدد ملفات في المرة الواحدة {MaxFilesPerRequest}.";
-+            error = $"أقصى عدد ملفات في المرة الواحدة {_uploads.MaxFilesPerRequest}.";
-             return false;
-         }
- 
-@@ -101,9 +106,10 @@ public class AddCaseAttachmentsCommandHandler(
-                 return false;
-             }
- 
--            if (file.Stream.CanSeek && file.Stream.Length > MaxFileSizeBytes)
-+            var limit = _uploads.MaxBytesFor(extension);
-+            if (file.Stream.CanSeek && file.Stream.Length > limit)
-             {
--                error = "حجم الملف أكبر من 5 ميجا.";
-+                error = UploadsOptions.TooLargeMessage(extension, limit);
-                 return false;
-             }
-         }
-diff --git a/Tawasol.Application/Features/Cases/Commands/ReplaceCaseAttachmentImage/ReplaceCaseAttachmentImageCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/ReplaceCaseAttachmentImage/ReplaceCaseAttachmentImageCommandHandler.cs
-index cbb8086..a03d468 100644
---- a/Tawasol.Application/Features/Cases/Commands/ReplaceCaseAttachmentImage/ReplaceCaseAttachmentImageCommandHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Commands/ReplaceCaseAttachmentImage/ReplaceCaseAttachmentImageCommandHandler.cs
-@@ -1,5 +1,7 @@
- using MediatR;
-+using Microsoft.Extensions.Options;
- using Tawasol.Application.Common.Models;
-+using Tawasol.Application.Common.Settings;
- using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Domain.Interfaces;
-@@ -11,11 +13,13 @@ public class ReplaceCaseAttachmentImageCommandHandler(
-     ICaseRepository caseRepository,
-     IUnitOfWork unitOfWork,
-     IFileService fileService,
--    ICaseUpdateService caseUpdateService)
-+    ICaseUpdateService caseUpdateService,
-+    IOptions<UploadsOptions> uploadsOptions)
-     : IRequestHandler<ReplaceCaseAttachmentImageCommand, Result<string>>
- {
-     // نفس حدود الرفع في إضافة المرفقات، بس الصور فقط.
--    private const long MaxFileSizeBytes = 5 * 1024 * 1024;
-+    // الحجم من Uploads:ImageMaxBytes، والامتدادات هي المسموحة للصور.
-+    private readonly UploadsOptions _uploads = uploadsOptions.Value;
-     private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png" };
- 
-     public async Task<Result<string>> Handle(ReplaceCaseAttachmentImageCommand request, CancellationToken ct)
-@@ -67,7 +71,7 @@ public class ReplaceCaseAttachmentImageCommandHandler(
-         return Result<string>.Success(newPath, "تم استبدال الصورة بالنسخة المطموسة.");
-     }
- 
--    private static bool TryValidate(FileModel file, out string? error)
-+    private bool TryValidate(FileModel file, out string? error)
-     {
-         error = null;
- 
-@@ -91,9 +95,10 @@ public class ReplaceCaseAttachmentImageCommandHandler(
-             return false;
-         }
- 
--        if (file.Stream.CanSeek && file.Stream.Length > MaxFileSizeBytes)
-+        var limit = _uploads.MaxBytesFor(extension);
-+        if (file.Stream.CanSeek && file.Stream.Length > limit)
-         {
--            error = "حجم الصورة أكبر من 5 ميجا.";
-+            error = UploadsOptions.TooLargeMessage(extension, limit);
-             return false;
-         }
- 
-diff --git a/Tawasol.Application/Features/Cases/Commands/SubmitFieldReport/SubmitFieldReportCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/SubmitFieldReport/SubmitFieldReportCommandHandler.cs
-index 64b9cc5..6a3dc65 100644
---- a/Tawasol.Application/Features/Cases/Commands/SubmitFieldReport/SubmitFieldReportCommandHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Commands/SubmitFieldReport/SubmitFieldReportCommandHandler.cs
-@@ -1,6 +1,8 @@
- using MediatR;
- using Microsoft.EntityFrameworkCore;
-+using Microsoft.Extensions.Options;
- using Tawasol.Application.Common.Models;
-+using Tawasol.Application.Common.Settings;
- using Tawasol.Application.Common.Security;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Domain.Entities;
-@@ -16,9 +18,13 @@ public class SubmitFieldReportCommandHandler(
-     ICaseRepository caseRepository,
-     IUnitOfWork unitOfWork,
-     IFileService fileService,
--    ICaseUpdateService caseUpdateService)
-+    ICaseUpdateService caseUpdateService,
-+    IOptions<UploadsOptions> uploadsOptions)
-     : IRequestHandler<SubmitFieldReportCommand, Result<bool>>
- {
-+    // حد الصور من إعدادات Uploads، عشان الفحص يحصل قبل أي كتابة على الديسك
-+    private readonly UploadsOptions _uploads = uploadsOptions.Value;
-+
-     public async Task<Result<bool>> Handle(SubmitFieldReportCommand request, CancellationToken ct)
-     {
-         try
-@@ -40,6 +46,12 @@ public class SubmitFieldReportCommandHandler(
- 
-                 foreach (var photo in request.Photos)
-                 {
-+                    // نفس حد الصور في إعدادات Uploads، بس قبل الحفظ مش بعده
-+                    var photoExtension = Path.GetExtension(photo.FileName).ToLowerInvariant();
-+                    var photoLimit = _uploads.MaxBytesFor(photoExtension);
-+                    if (photo.Length > photoLimit)
-+                        return Result<bool>.Failure(UploadsOptions.TooLargeMessage(photoExtension, photoLimit));
-+
-                     var filePath = await fileService.SaveFileAsync(photo, "research-reports"); 
-                     // var filePath = await fileService.SaveFileAsync(photo, "research-reports"); 
-                     report.AddAttachment(filePath); 
-diff --git a/Tawasol.Infrastructure/Services/LocalFileService.cs b/Tawasol.Infrastructure/Services/LocalFileService.cs
-index 343b2e5..4972c9d 100644
---- a/Tawasol.Infrastructure/Services/LocalFileService.cs
-+++ b/Tawasol.Infrastructure/Services/LocalFileService.cs
-@@ -1,6 +1,8 @@
- using Microsoft.AspNetCore.Hosting;
- using Microsoft.AspNetCore.Http;
- using Microsoft.Extensions.Configuration;
-+using Microsoft.Extensions.Options;
-+using Tawasol.Application.Common.Settings;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Domain.Exceptions;
- 
-@@ -11,12 +13,16 @@ public class LocalFileService : IFileService
-     private readonly IWebHostEnvironment _environment;
-     private readonly IConfiguration _configuration;
-     private readonly string[] _allowedExtensions = { ".jpg", ".jpeg", ".png", ".pdf" };
--    private const long MaxFileSize = 5 * 1024 * 1024; // 5MB
-+    private readonly UploadsOptions _uploads;
- 
--    public LocalFileService(IWebHostEnvironment environment, IConfiguration configuration)
-+    public LocalFileService(
-+        IWebHostEnvironment environment,
-+        IConfiguration configuration,
-+        IOptions<UploadsOptions> uploadsOptions)
-     {
-         _environment = environment;
-         _configuration = configuration;
-+        _uploads = uploadsOptions.Value;
-     }
- 
-     // الملفات تُخزَّن خارج wwwroot (انظر UploadStorage)، وتُقدَّم من نقطة محمية. الرابط المحفوظ في الداتابيز يبقى /uploads/...
-@@ -45,9 +51,11 @@ public class LocalFileService : IFileService
-         if (!_allowedExtensions.Contains(extension))
-             throw new DomainException($"Invalid file extension: {extension}");
- 
--        // Attempt to check length if seekable, otherwise proceed (validation happened at API level)
--        if (fileStream.CanSeek && fileStream.Length > MaxFileSize)
--            throw new DomainException("File size exceeds limit (5MB).");
-+        // الحد بيجي من إعدادات Uploads: الصور على ImageMaxBytes والـ pdf على DocumentMaxBytes.
-+        // الحجم مش معروف دايماً للـ stream، فالفحص بيتم لو الـ stream قابل للـ seek.
-+        var limit = _uploads.MaxBytesFor(extension);
-+        if (fileStream.CanSeek && fileStream.Length > limit)
-+            throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
- 
-         if (fileStream.CanSeek && !HasValidSignature(fileStream, extension))
-             throw new DomainException("File content does not match its extension.");
-@@ -79,8 +87,9 @@ public class LocalFileService : IFileService
-             if (!_allowedExtensions.Contains(extension))
-                 throw new DomainException($"Invalid file extension: {extension}");
- 
--            if (file.Length > MaxFileSize)
--                throw new DomainException("File size exceeds limit (5MB).");
-+            var limit = _uploads.MaxBytesFor(extension);
-+            if (file.Length > limit)
-+                throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
- 
-             await using (var checkStream = file.OpenReadStream())
-             {
+/* =====================================================================
+   B65 - سكربت بيانات: الحالات المقفولة اللي اكتملت تتحوّل لـ Fulfilled
+   =====================================================================
+   ليه؟
+   قبل B65، التحويل لـ Fulfilled كان بينادي CloseCase في السطر اللي بعده،
+   فالحالة كانت بتتخزن Closed ومفيش ولا حالة Fulfilled في الداتابيز.
+   بعد B65 التحويل بقى بيثبت Fulfilled وبيسجّل FulfilledAt.
+
+   اللي بيعمله السكربت:
+   الحالات المخزّنة Closed واللي اكتملت فعلاً بتتحوّل Fulfilled،
+   و FulfilledAt بياخد قيمة ClosedAt (نفس لحظة الاكتمال القديمة).
+
+   معيار الاكتمال (نفس قاعدة الـ Domain بعد B65):
+   التحصيل وصل الهدف، أو كل بنود الحالة اتسلّمت (وبند واحد على الأقل).
+
+   قبل ما تشغّله:
+   - الـ migration بتاعة B65 لازم تكون اتطبقت (عمود Cases.FulfilledAt).
+   - خد باك أب للداتابيز.
+   - القسم ١ قراءة بس. شغّله الأول واقرا الأرقام، وبعدين القسم ٢.
+   - آمن لو اتشغّل أكتر من مرة: بعد أول مرة مفيش صفوف Closed مطابقة.
+
+   مفاتيح الأرقام:
+   - CaseItems.Status: 0 = Available / 1 = Pledged / 2 = Delivered
+   - Cases.Status نص: N'Closed' / N'Fulfilled'
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   ١) تقرير قبل التنفيذ (قراءة بس)
+   Eligible = 1 يعني الصف هيتحوّل في القسم ٢
+   --------------------------------------------------------------------- */
+SELECT
+    c.[Id]                                                              AS [CaseId],
+    c.[Title],
+    c.[CaseType],
+    c.[CollectedAmount],
+    c.[TargetAmount],
+    c.[ClosedAt],
+    (SELECT COUNT(*) FROM [CaseItems] i WHERE i.[CaseId] = c.[Id])      AS [ItemsCount],
+    (SELECT COUNT(*) FROM [CaseItems] i
+      WHERE i.[CaseId] = c.[Id] AND i.[Status] = 2)                     AS [DeliveredItems],
+    CASE WHEN
+        c.[CollectedAmount] >= c.[TargetAmount]
+        OR (
+            EXISTS (SELECT 1 FROM [CaseItems] i WHERE i.[CaseId] = c.[Id])
+            AND NOT EXISTS (SELECT 1 FROM [CaseItems] i
+                            WHERE i.[CaseId] = c.[Id] AND i.[Status] <> 2)
+        )
+    THEN 1 ELSE 0 END                                                   AS [Eligible]
+FROM [Cases] c
+WHERE c.[Status] = N'Closed'
+ORDER BY [Eligible] DESC, c.[ClosedAt];
+
+/* ---------------------------------------------------------------------
+   ٢) التنفيذ
+   --------------------------------------------------------------------- */
+BEGIN TRANSACTION;
+
+UPDATE c
+SET c.[Status]      = N'Fulfilled',
+    c.[FulfilledAt] = COALESCE(c.[ClosedAt], SYSUTCDATETIME())
+FROM [Cases] c
+WHERE c.[Status] = N'Closed'
+  AND (
+        c.[CollectedAmount] >= c.[TargetAmount]
+        OR (
+            EXISTS (SELECT 1 FROM [CaseItems] i WHERE i.[CaseId] = c.[Id])
+            AND NOT EXISTS (SELECT 1 FROM [CaseItems] i
+                            WHERE i.[CaseId] = c.[Id] AND i.[Status] <> 2)
+        )
+      );
+
+SELECT @@ROWCOUNT AS [UpdatedRows];
+
+COMMIT TRANSACTION;
+
+/* ---------------------------------------------------------------------
+   ٣) تحقق بعد التنفيذ
+   --------------------------------------------------------------------- */
+SELECT
+    c.[Status],
+    COUNT(*) AS [CasesCount]
+FROM [Cases] c
+WHERE c.[Status] IN (N'Closed', N'Fulfilled')
+GROUP BY c.[Status];
+
+-- لازم ترجع صفر: حالات Fulfilled من غير وقت اكتمال
+SELECT COUNT(*) AS [FulfilledWithoutFulfilledAt]
+FROM [Cases] c
+WHERE c.[Status] = N'Fulfilled' AND c.[FulfilledAt] IS NULL;

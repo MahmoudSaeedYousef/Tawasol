@@ -40,12 +40,18 @@ public class Case
     public Guid? ClosedBy { get; private set; }
     public DateTime? ClosedAt { get; private set; }
 
+    // وقت ما الحالة وصلت Fulfilled. بيتصفّر لو الحالة خرجت من Fulfilled.
+    public DateTime? FulfilledAt { get; private set; }
+
 
     private readonly List<CaseAttachment> _attachments = [];
     public IReadOnlyCollection<CaseAttachment> Attachments => _attachments.AsReadOnly();
 
     private readonly List<CaseItem> _items = [];
     public IReadOnlyCollection<CaseItem> Items => _items.AsReadOnly();
+
+    // البنود بتتحمّل مع الحالة من الريبو. لو مش متحمّلة بترجع false، وساعتها التحقق المالي هو اللي بيحكم.
+    public bool AllItemsDelivered => _items.Count > 0 && _items.All(i => i.Status == CaseItemStatus.Delivered);
     
     public List<Donation> Donations { get; set; } = [];
     private readonly List<VerificationReport> _verificationReports = [];
@@ -153,6 +159,10 @@ public class Case
     public void TransitionTo(CaseStatus nextStatus, string? rejectionReason = null, VerificationReport? report = null,
         Guid? actorId = null)
     {
+        // الخروج من Fulfilled بيصفّر وقت الاكتمال
+        if (Status == CaseStatus.Fulfilled && nextStatus != CaseStatus.Fulfilled)
+            FulfilledAt = null;
+
         switch (nextStatus)
         {
             case CaseStatus.NeedsResearch:
@@ -189,10 +199,13 @@ public class Case
                 break;
 
             case CaseStatus.Fulfilled:
-                if (CollectedAmount < TargetAmount)
-                    throw new DomainException("Case cannot be fulfilled if collected amount is less than target.");
+                if (Status == CaseStatus.Closed)
+                    throw new DomainException("Case is already closed.");
+                // الحالة بتتكمل لما التحصيل يوصل الهدف، أو لما كل بنودها تتسلّم (الحالات العينية)
+                if (CollectedAmount < TargetAmount && !AllItemsDelivered)
+                    throw new DomainException("Case cannot be fulfilled if collected amount is less than target and not all items are delivered.");
                 Status = CaseStatus.Fulfilled;
-                CloseCase(actorId);
+                FulfilledAt ??= DateTime.UtcNow;
                 break;
             
             case CaseStatus.UnableToResearch:
@@ -212,6 +225,7 @@ public class Case
     public void CloseCase(Guid? actorId = null)
     {
         if (Status == CaseStatus.Closed) throw new DomainException("Case is already closed.");
+        if (Status == CaseStatus.Fulfilled) FulfilledAt = null;
         Status = CaseStatus.Closed;
         ClosedBy = actorId;
         ClosedAt = DateTime.UtcNow;

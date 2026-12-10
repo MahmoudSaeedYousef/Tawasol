@@ -27,8 +27,13 @@ public class VerifyDonationCommandHandler(
 
         try
         {
-            // 1. جلب طلب التبرع المالي الأساسي المعلق
-            var donation = await donationRepository.GetByIdAsync(request.DonationId, ct); // ⚡ تعديل اسم الحقل في الـ Command لـ DonationId
+            // 1. جلب طلب التبرع المالي الأساسي المعلق — بقفل صف، عشان اعتمادين
+            // متزامنين لنفس التبرع ما يعدّوهوش الاتنين: التاني بيستنى الأول يخلّص،
+            // وبعدها بيلاقي الحالة Verified و Verify() بترفض.
+            var donation = await donationRepository.GetByIdForUpdateAsync(request.DonationId, ct);
+
+            if (donation == null)
+                return Result<bool>.Failure("Donation not found.");
 
             if (donation.Type != DonationType.Financial)
                 return Result<bool>.Failure("Only financial donations can be verified through this fund flow.");

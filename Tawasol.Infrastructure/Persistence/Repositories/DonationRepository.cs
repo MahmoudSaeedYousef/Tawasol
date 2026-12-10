@@ -13,6 +13,16 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
         await context.Donations.AddAsync(donation, ct);
     }
 
+    // قفل صف على التبرع: SQL Server مفيهوش FOR UPDATE، فالمكافئ هو تلميح
+    // UPDLOCK مع ROWLOCK على القراءة جوه الترانزاكشن. القفل بيفضل لحد الـ commit،
+    // فأي اعتماد تاني لنفس التبرع بيستنى وبعدين يقرا الحالة الجديدة.
+    public async Task<Donation?> GetByIdForUpdateAsync(Guid donationId, CancellationToken ct = default)
+    {
+        return await context.Donations
+            .FromSqlInterpolated($"SELECT * FROM Donations WITH (UPDLOCK, ROWLOCK) WHERE Id = {donationId}")
+            .FirstOrDefaultAsync(ct);
+    }
+
     public async Task<List<Donation>> GetByDonorIdAsync(Guid donationId, CancellationToken ct)
     {
         return await context.Donations.Where(d => d.DonorId == donationId).ToListAsync(cancellationToken: ct);

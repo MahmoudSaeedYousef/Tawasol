@@ -100,34 +100,77 @@ public class ConfirmDeliveryCommandHandler(
                 }
             }
 
-            // جلب حركات التعهد العيني المرتبطة بالعنصر والتي لم تُسلم بالكامل بعد
-            var donations = await inKindDonationRepository.GetByCaseItemIdAsync(request.CaseItemId, ct);
-            var donation = donations.FirstOrDefault(d => d.Status == DonationStatus.Pending || d.Status == DonationStatus.Verified);
+            // جلب التعهدات العينية المرتبطة بالبند واللي لسه مستنية أو مقبولة،
+            // وترتيبها بالأقدم الأول عشان التوزيع يبدأ من أقدم تعهد.
+            var pledges = (await inKindDonationRepository.GetByCaseItemIdAsync(request.CaseItemId, ct))
+                .Where(d => d.Status == DonationStatus.Pending || d.Status == DonationStatus.Verified)
+                .OrderBy(d => d.CreatedAt)
+                .ThenBy(d => d.Id)
+                .ToList();
 
-            if (donation == null)
+            if (pledges.Count == 0)
             {
                 await unitOfWork.RollbackTransactionAsync(ct);
                 return Result<bool>.Failure("No active in-kind donation found for this item.");
             }
 
+            // توزيع الكمية المسلّمة على التعهدات: كل تعهد بياخد اللي يكفي منه،
+            // والباقي بيفضل على التعهدات اللي بعده زي ما هو.
+            var allocations = new List<(InKindDonation Pledge, int Quantity)>();
+            var remainingToDeliver = request.DeliveredQuantity;
+
+            foreach (var pledge in pledges)
+            {
+                if (remainingToDeliver == 0) break;
+
+                var take = Math.Min(remainingToDeliver, pledge.Quantity);
+                if (take <= 0) continue;
+
+                allocations.Add((pledge, take));
+                remainingToDeliver -= take;
+            }
+
+            if (remainingToDeliver > 0)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<bool>.Failure(
+                    $"الكمية المسلّمة أكبر من إجمالي التعهدات المتاحة للبند. المتبقي بلا تعهد: {remainingToDeliver}");
+            }
+
             // حفظ صورة إثبات التسليم ميدانياً
             var proofUrl = await fileService.SaveFileAsync(request.DeliveryPhoto.Stream, request.DeliveryPhoto.FileName, "deliveries", ct);
 
-            // 🚀 التعهد المعلّق مابيحجزش كمية في البند، فتأكيد التسليم نفسه هو القبول:
-            // بنحجز كمية التعهد قبل ما نسجّل التسليم، وإلا Fulfill هيرفض.
-            if (donation.Status == DonationStatus.Pending)
+            // التعهد المعلّق مابيحجزش كمية، فتأكيد التسليم نفسه هو القبول: بنحجز
+            // الجزء اللي بيتسلم دلوقتي بس. التعهد المقبول محجوز بالكامل من وقته،
+            // فاللي بيتسلم منه بيتحسب في FulfilledAmount والباقي بيفضل محجوز.
+            foreach (var (pledge, take) in allocations)
             {
-                item.Pledge(donation.Quantity);
-                donation.Verify();
+                var fullyDelivered = take == pledge.Quantity;
+
+                if (pledge.Status == DonationStatus.Pending)
+                {
+                    item.Pledge(take);
+                    if (fullyDelivered)
+                        pledge.Verify();
+                }
+
+                if (fullyDelivered)
+                {
+                    pledge.MarkAsDelivered(proofUrl, locationVerificationSkipped);
+                }
+                else
+                {
+                    // التعهد بيتقسم: الجزء اللي اتسلم بيتسجل دلوقتي، والباقي بيفضل
+                    // على نفس التعهد مستني التسليم اللي بعده.
+                    pledge.Quantity -= take;
+                }
+
+                inKindDonationRepository.Update(pledge);
             }
 
-            // 🚀 التعديل 3: تسليم الكمية المحددة داخل الـ Domain Entity
+            // تسليم الكمية المحددة داخل الـ Domain Entity
             item.Fulfill(request.DeliveredQuantity);
             caseItemRepository.Update(item);
-
-            // تحديث حركة التبرع (لو شغالين بنظام الكميات جوه الـ Donation برضه)
-            donation.MarkAsDelivered(proofUrl, locationVerificationSkipped); 
-            inKindDonationRepository.Update(donation);
 
             // تحديث سجل الباحث الميداني والعدادات الخاصة به
             var researcher = await userRepository.GetByIdAsync(request.ConfirmedByUserId, ct);
@@ -147,23 +190,26 @@ public class ConfirmDeliveryCommandHandler(
                 caseRepository.Update(@case);
             }
 
-            // 🚀 التعديل 5: مكافأة المتبرع بنقاط طردية محسوبة بناءً على الكمية التي وصلت فعلياً للمستفيد
-            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
-            Notification? createdNotification = null;
-            if (donor != null)
+            // 🚀 التعديل 5: مكافأة كل متعهد بنقاط على الجزء اللي وصل منه فعلاً
+            // للمستفيد، مش الكمية كلها لمتعهد واحد.
+            var createdNotifications = new List<Notification>();
+
+            foreach (var (pledge, take) in allocations)
             {
+                var donor = await userRepository.GetByIdAsync(pledge.DonorId, ct);
+                if (donor == null) continue;
+
                 // كمثال: 10 نقاط عن كل وحدة تم تسليمها
-                int pointsToAward = request.DeliveredQuantity * 10; 
+                int pointsToAward = take * 10;
                 donor.AddPoints(pointsToAward);
                 await userRepository.UpdateAsync(donor);
 
                 var title = "Delivery Confirmed!";
-                var message = $"شكراً لك! تم تسليم ({request.DeliveredQuantity}) من تبرعك لـ '{item.Name}' إلى مستحقيها بنجاح. لقد حصلت على {pointsToAward} نقطة أثر!";
+                var message = $"شكراً لك! تم تسليم ({take}) من تبرعك لـ '{item.Name}' إلى مستحقيها بنجاح. لقد حصلت على {pointsToAward} نقطة أثر!";
 
-                Guid donorId = donor.Id;
-                var notification = new Notification(donorId, title, message, @case.Id);
+                var notification = new Notification(donor.Id, title, message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
-                createdNotification = notification;
+                createdNotifications.Add(notification);
 
                 if (!string.IsNullOrEmpty(donor.DeviceToken))
                 {
@@ -181,16 +227,20 @@ public class ConfirmDeliveryCommandHandler(
 
             await unitOfWork.CommitTransactionAsync(ct);
 
-            // البث بعد نجاح الـ commit فقط: الإشعار نفسه للتطبيق، وبعده حدث التسليم
-            if (createdNotification != null)
+            // البث بعد نجاح الـ commit فقط: الإشعارات نفسها للتطبيق، وبعدها أحداث التسليم
+            foreach (var createdNotification in createdNotifications)
             {
                 await caseUpdateService.NotifyNotificationCreatedAsync(
                     createdNotification.UserId, createdNotification.Id,
                     createdNotification.Title, createdNotification.Message);
             }
 
-            await caseUpdateService.NotifyDeliveryConfirmedAsync(
-                @case.Id, item.Id, request.DeliveredQuantity, donation.DonorId, item.Name);
+            // حدث تسليم لكل تعهد بنصيبه من الكمية، عشان كل متعهد يشوف كميته
+            foreach (var (pledge, take) in allocations)
+            {
+                await caseUpdateService.NotifyDeliveryConfirmedAsync(
+                    @case.Id, item.Id, take, pledge.DonorId, item.Name);
+            }
 
             // اكتمال الحالة (لو حصل) ثم إحصائيات القرية
             if (allItemsDelivered)

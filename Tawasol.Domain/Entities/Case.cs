@@ -245,6 +245,9 @@ public class Case
                 break;
 
             case CaseStatus.Rejected:
+                // الرفض من غير سبب مش مسموح: السبب بيروح للمستفيد في إشعار
+                if (string.IsNullOrWhiteSpace(rejectionReason))
+                    throw new DomainException("سبب الرفض مطلوب.");
                 Status = CaseStatus.Rejected;
                 RejectionReason = rejectionReason;
                 RejectedBy = actorId; 

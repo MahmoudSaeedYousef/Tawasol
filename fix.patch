@@ -1,246 +1,13 @@
-# B77 - الصورة الافتراضية للحالة (تظهر في الكروت والقوايم)
-# الأساس: B76 (فوق B75 على السلسلة من a5c20b5)
-# التطبيق: بعد B76 — git apply B77.patch
+# B81 - فهرس فريد على رقم الهاتف (Users.PhoneNumber)
+# الأساس: B80 (فوق السلسلة من a5c20b5)
+# التطبيق: بعد B80 — git apply B81.patch
 #
-diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
-index 57a6f59..be86bfe 100644
---- a/Tawasol.API/Endpoints/CaseEndpoints.cs
-+++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
-@@ -16,6 +16,7 @@ using Tawasol.Application.Features.Cases.Commands.DeleteCase;
- using Tawasol.Application.Features.Cases.Commands.RejectCase;
- using Tawasol.Application.Features.Cases.Commands.RemoveCaseAttachment;
- using Tawasol.Application.Features.Cases.Commands.ReorderCaseAttachments;
-+using Tawasol.Application.Features.Cases.Commands.SetDefaultCaseAttachment;
- using Tawasol.Application.Features.Cases.Commands.ReplaceCaseAttachmentImage;
- using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
- using Tawasol.Application.Features.Cases.Commands.SetCasePublish;
-@@ -420,6 +421,17 @@ public static class CaseEndpoints
-                     return Results.Ok(result);
-                 })
-             .WithName("ReorderCaseAttachments");
-+
-+        // تعيين الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم) — الحكيم بس.
-+        group.MapPatch("/{id:guid}/attachments/{attachmentId:guid}/default", [Authorize(Roles = "Hakim")]
-+                async (Guid id, Guid attachmentId, ClaimsPrincipal user, ISender mediator) =>
-+                {
-+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-+                    var result = await mediator.Send(
-+                        new SetDefaultCaseAttachmentCommand(id, attachmentId, actorId));
-+                    return Results.Ok(result);
-+                })
-+            .WithName("SetDefaultCaseAttachment");
-     }
- 
-     // أنواع الملفات اللي ممكن يكون فيها الأصل المحفوظ
-@@ -449,5 +461,6 @@ public static class CaseEndpoints
-         c.Deadline,
-         c.HideName,
-         c.HideContact,
--        c.FulfilledAt);
-+        c.FulfilledAt,
-+        DefaultImageUrl: c.DefaultImageUrl);
- }
-diff --git a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
-index b80e3aa..eba0a63 100644
---- a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
-+++ b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
-@@ -26,4 +26,5 @@ public record CasePublicDto(
-     DateTime? Deadline = null,
-     bool HideName = false,
-     bool HideContact = false,
--    DateTime? FulfilledAt = null);
-+    DateTime? FulfilledAt = null,
-+    string? DefaultImageUrl = null);
-diff --git a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-index b7997ad..92d7a66 100644
---- a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-+++ b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-@@ -40,6 +40,12 @@ public class CaseResponseDto
-     public DateTime? DeletedAt { get; set; }
-     public List<string> AttachmentUrls { get; set; } = [];
-     public List<CaseAttachmentDto> Attachments { get; set; } = [];
-+
-+    /// <summary>
-+    /// الصورة اللي بتظهر للحالة من برا (الكروت والقوايم): اللي الحكيم اختارها،
-+    /// ولو مفيش اختيار بترجع أول صورة.
-+    /// </summary>
-+    public string? DefaultImageUrl { get; set; }
-     public List<CaseItemDto> Items { get; set; } = [];
-     public List<DonationDto> Donations { get; set; } = [];
- 
-@@ -67,6 +73,9 @@ public class CaseAttachmentDto
-     public string ContentType { get; set; } = string.Empty;
-     public DateTime UploadDate { get; set; }
- 
-+    /// <summary>الصورة الافتراضية اللي بتظهر للحالة من برا.</summary>
-+    public bool IsDefault { get; set; }
-+
-     /// <summary>
-     /// فيه نسخة أصلية محفوظة قبل الطمس. علم بس — مسار الأصل مبيتبعتش في أي
-     /// رد، والحكيم بس هو اللي بيجيبها من endpoint مخصص.
-diff --git a/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommand.cs b/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommand.cs
+diff --git a/Tawasol.Infrastructure/Migrations/20261210230000_AddUniqueUserPhoneNumber.Designer.cs b/Tawasol.Infrastructure/Migrations/20261210230000_AddUniqueUserPhoneNumber.Designer.cs
 new file mode 100644
-index 0000000..899aa0f
+index 0000000..26a7a3b
 --- /dev/null
-+++ b/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommand.cs
-@@ -0,0 +1,13 @@
-+using MediatR;
-+using Tawasol.Application.Common.Models;
-+
-+namespace Tawasol.Application.Features.Cases.Commands.SetDefaultCaseAttachment;
-+
-+/// <summary>
-+/// تعيين الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم).
-+/// صورة واحدة بس في الحالة، وبتتحط على الصور مش على ملفات الـ PDF.
-+/// </summary>
-+public record SetDefaultCaseAttachmentCommand(
-+    Guid CaseId,
-+    Guid AttachmentId,
-+    Guid ActorId) : IRequest<Result<bool>>;
-diff --git a/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommandHandler.cs
-new file mode 100644
-index 0000000..e3a419b
---- /dev/null
-+++ b/Tawasol.Application/Features/Cases/Commands/SetDefaultCaseAttachment/SetDefaultCaseAttachmentCommandHandler.cs
-@@ -0,0 +1,40 @@
-+using MediatR;
-+using Tawasol.Application.Common.Models;
-+using Tawasol.Application.Interfaces.Services;
-+using Tawasol.Domain.Exceptions;
-+using Tawasol.Domain.Interfaces;
-+using Tawasol.Domain.Interfaces.Repositories;
-+
-+namespace Tawasol.Application.Features.Cases.Commands.SetDefaultCaseAttachment;
-+
-+public class SetDefaultCaseAttachmentCommandHandler(
-+    ICaseRepository caseRepository,
-+    IUnitOfWork unitOfWork,
-+    ICaseUpdateService caseUpdateService)
-+    : IRequestHandler<SetDefaultCaseAttachmentCommand, Result<bool>>
-+{
-+    public async Task<Result<bool>> Handle(SetDefaultCaseAttachmentCommand request, CancellationToken ct)
-+    {
-+        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
-+        if (@case == null)
-+            return Result<bool>.Failure("Case not found.");
-+
-+        try
-+        {
-+            // بيشيل الافتراضية من أي صورة تانية ويحطها على الصورة دي
-+            @case.SetDefaultAttachment(request.AttachmentId);
-+        }
-+        catch (DomainException ex)
-+        {
-+            return Result<bool>.Failure(ex.Message);
-+        }
-+
-+        await unitOfWork.SaveChangesAsync(ct);
-+
-+        // الرابط الجديد بيمشي للمجموعة عشان الكروت المفتوحة تبدّل صورتها
-+        await caseUpdateService.NotifyCaseDefaultImageChangedAsync(
-+            @case.Id, request.AttachmentId, @case.ResolveDefaultAttachment()?.FilePath);
-+
-+        return Result<bool>.Success(true, "تم تعيين الصورة الافتراضية.");
-+    }
-+}
-diff --git a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
-index 811701b..de78dd2 100644
---- a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
-+++ b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
-@@ -29,6 +29,8 @@ namespace Tawasol.Application.Interfaces.Services
-         Task NotifyCaseAttachmentRemovedAsync(Guid caseId, Guid attachmentId);
-         // ترتيب صور الحالة اتغير: الترتيب الجديد بمعرّفات المرفقات
-         Task NotifyCaseAttachmentsReorderedAsync(Guid caseId, IReadOnlyList<Guid> attachmentIds);
-+        // الصورة الافتراضية اللي بتظهر للحالة من برا اتغيرت
-+        Task NotifyCaseDefaultImageChangedAsync(Guid caseId, Guid attachmentId, string? defaultImageUrl);
-         Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null, string? title = null);
- 
-         // لحظة نشر الحالة: بتروح لكل المستخدمين المسجّلين، ومفيش فيها أي بيانات
-diff --git a/Tawasol.Application/Mappings/CaseMappingProfile.cs b/Tawasol.Application/Mappings/CaseMappingProfile.cs
-index 1dec377..77c0448 100644
---- a/Tawasol.Application/Mappings/CaseMappingProfile.cs
-+++ b/Tawasol.Application/Mappings/CaseMappingProfile.cs
-@@ -15,7 +15,8 @@ public class CaseMappingProfile : Profile
-         CreateMap<CaseAttachment, CaseAttachmentDto>()
-             .ForMember(dest => dest.Url, opt => opt.MapFrom(src => src.FilePath))
-             .ForMember(dest => dest.ContentType, opt => opt.MapFrom(src => src.FileType))
--            .ForMember(dest => dest.HasOriginal, opt => opt.MapFrom(src => src.HasOriginal));
-+            .ForMember(dest => dest.HasOriginal, opt => opt.MapFrom(src => src.HasOriginal))
-+            .ForMember(dest => dest.IsDefault, opt => opt.MapFrom(src => src.IsDefault));
- 
-         CreateMap<CaseItem, CaseItemDto>()
-             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
-@@ -30,6 +31,9 @@ public class CaseMappingProfile : Profile
-                     .Select(a => a.FilePath).ToList()))
-             .ForMember(dest => dest.Attachments, opt => opt.MapFrom(src => src.Attachments
-                 .OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate)))
-+            .ForMember(dest => dest.DefaultImageUrl, opt => opt.MapFrom(src => src.ResolveDefaultAttachment() == null
-+                ? null
-+                : src.ResolveDefaultAttachment()!.FilePath))
-             .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
-             // Priority بيتعمل بالاسم، وIsUrgent محسوب من نفس النطاق اللي الفلتر بيقراه.
-             .ForMember(dest => dest.IsUrgent, opt => opt.MapFrom(src => src.Priority > 0 && src.Priority < 5))
-diff --git a/Tawasol.Domain/Entities/Case.cs b/Tawasol.Domain/Entities/Case.cs
-index d93fde3..536464b 100644
---- a/Tawasol.Domain/Entities/Case.cs
-+++ b/Tawasol.Domain/Entities/Case.cs
-@@ -117,6 +117,29 @@ public class Case
-             _attachments.First(a => a.Id == orderedIds[index]).SetSortOrder(index);
-     }
- 
-+    // الصورة الافتراضية اللي بتظهر للحالة من برا: صورة واحدة بس في الحالة،
-+    // والاختيار على الصور بس مش على ملفات الـ PDF.
-+    public void SetDefaultAttachment(Guid attachmentId)
-+    {
-+        var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
-+        if (attachment == null)
-+            throw new DomainException("المرفق مش تابع للحالة دي.");
-+
-+        if (!attachment.IsImage)
-+            throw new DomainException("الصورة الافتراضية لازم تكون صورة، مش ملف PDF.");
-+
-+        foreach (var other in _attachments)
-+            other.SetDefault(other.Id == attachmentId);
-+    }
-+
-+    // الصورة اللي بتظهر من برا: اللي الحكيم اختارها، ولو لسه مختارش بترجع أول
-+    // صورة (وبعدها أول مرفق) — نفس سلوك الكروت قبل ما يتضاف الاختيار.
-+    // دالة مش property عشان EF ما يعتبرهاش navigation على الكيان.
-+    public CaseAttachment? ResolveDefaultAttachment() =>
-+        _attachments.FirstOrDefault(a => a.IsDefault)
-+        ?? _attachments.Where(a => a.IsImage).OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault()
-+        ?? _attachments.OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault();
-+
-     // يحذف مرفقاً واحداً ويرجع مساراته المحفوظة (الصورة نفسها، والأصل قبل الطمس
-     // لو موجود) عشان تتحذف من التخزين، أو null لو المرفق مش تابع للحالة دي
-     public IReadOnlyList<string>? RemoveAttachment(Guid attachmentId)
-diff --git a/Tawasol.Domain/Entities/CaseAttachment.cs b/Tawasol.Domain/Entities/CaseAttachment.cs
-index 0efcb5d..6ca6710 100644
---- a/Tawasol.Domain/Entities/CaseAttachment.cs
-+++ b/Tawasol.Domain/Entities/CaseAttachment.cs
-@@ -20,8 +20,16 @@ public class CaseAttachment
-     // ترتيب الصورة جوه صور الحالة (0 = الأول). الحكيم هو اللي بيرتبها.
-     public int SortOrder { get; private set; }
- 
-+    // الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم). صورة واحدة بس.
-+    public bool IsDefault { get; private set; }
-+
-+    public bool IsImage => !string.IsNullOrEmpty(FileType)
-+        && FileType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
-+
-     internal void SetSortOrder(int sortOrder) => SortOrder = sortOrder;
- 
-+    internal void SetDefault(bool isDefault) => IsDefault = isDefault;
-+
-     private CaseAttachment() { }
- 
-     // بيحفظ الملف القديم كأصل لو لسه مفيش أصل محفوظ، وبيرجع true لو اتحفظ.
-diff --git a/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.Designer.cs b/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.Designer.cs
-new file mode 100644
-index 0000000..4f94acf
---- /dev/null
-+++ b/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.Designer.cs
-@@ -0,0 +1,988 @@
++++ b/Tawasol.Infrastructure/Migrations/20261210230000_AddUniqueUserPhoneNumber.Designer.cs
+@@ -0,0 +1,991 @@
 +﻿// <auto-generated />
 +using System;
 +using Microsoft.EntityFrameworkCore;
@@ -255,8 +22,8 @@ index 0000000..4f94acf
 +namespace Tawasol.Infrastructure.Migrations
 +{
 +    [DbContext(typeof(AppDbContext))]
-+    [Migration("20261210220000_AddCaseAttachmentDefaultImage")]
-+    partial class AddCaseAttachmentDefaultImage
++    [Migration("20261210230000_AddUniqueUserPhoneNumber")]
++    partial class AddUniqueUserPhoneNumber
 +    {
 +        /// <inheritdoc />
 +        protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -968,6 +735,9 @@ index 0000000..4f94acf
 +                        .HasDatabaseName("UserNameIndex")
 +                        .HasFilter("[NormalizedUserName] IS NOT NULL");
 +
++                    b.HasIndex("PhoneNumber")
++                        .IsUnique();
++
 +                    b.ToTable("AspNetUsers", (string)null);
 +                });
 +
@@ -1229,12 +999,12 @@ index 0000000..4f94acf
 +        }
 +    }
 +}
-diff --git a/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.cs b/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.cs
+diff --git a/Tawasol.Infrastructure/Migrations/20261210230000_AddUniqueUserPhoneNumber.cs b/Tawasol.Infrastructure/Migrations/20261210230000_AddUniqueUserPhoneNumber.cs
 new file mode 100644
-index 0000000..50aa7be
+index 0000000..e037ff6
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Migrations/20261210220000_AddCaseAttachmentDefaultImage.cs
-@@ -0,0 +1,32 @@
++++ b/Tawasol.Infrastructure/Migrations/20261210230000_AddUniqueUserPhoneNumber.cs
+@@ -0,0 +1,31 @@
 +using Microsoft.EntityFrameworkCore.Migrations;
 +
 +#nullable disable
@@ -1242,61 +1012,54 @@ index 0000000..50aa7be
 +namespace Tawasol.Infrastructure.Migrations
 +{
 +    /// <inheritdoc />
-+    public partial class AddCaseAttachmentDefaultImage : Migration
++    public partial class AddUniqueUserPhoneNumber : Migration
 +    {
 +        /// <inheritdoc />
 +        protected override void Up(MigrationBuilder migrationBuilder)
 +        {
-+            // الصورة الافتراضية اللي بتظهر للحالة من برا. كل المرفقات الموجودة
-+            // بتاخد false، والكارت بيرجع لأول صورة زي ما كان قبل كده لحد ما
-+            // الحكيم يختار صورة.
-+            migrationBuilder.AddColumn<bool>(
-+                name: "IsDefault",
-+                table: "CaseAttachment",
-+                type: "bit",
-+                nullable: false,
-+                defaultValue: false);
++            // رقم الهاتف هو اسم الدخول، فمينفعش يتكرر لحسابين.
++            // لو فيه تكرارات موجودة في الداتابيز، الـ migration دي هتفشل:
++            // شغّل B81-duplicate-phones.sql الأول ونضّف المكرر.
++            migrationBuilder.CreateIndex(
++                name: "IX_AspNetUsers_PhoneNumber",
++                table: "AspNetUsers",
++                column: "PhoneNumber",
++                unique: true);
 +        }
 +
 +        /// <inheritdoc />
 +        protected override void Down(MigrationBuilder migrationBuilder)
 +        {
-+            migrationBuilder.DropColumn(
-+                name: "IsDefault",
-+                table: "CaseAttachment");
++            migrationBuilder.DropIndex(
++                name: "IX_AspNetUsers_PhoneNumber",
++                table: "AspNetUsers");
 +        }
 +    }
 +}
 diff --git a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-index 0715599..ec604e1 100644
+index ec604e1..36fa4db 100644
 --- a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
 +++ b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-@@ -305,6 +305,9 @@ namespace Tawasol.Infrastructure.Migrations
-                     b.Property<int>("SortOrder")
-                         .HasColumnType("int");
+@@ -722,6 +722,9 @@ namespace Tawasol.Infrastructure.Migrations
+                         .HasDatabaseName("UserNameIndex")
+                         .HasFilter("[NormalizedUserName] IS NOT NULL");
  
-+                    b.Property<bool>("IsDefault")
-+                        .HasColumnType("bit");
++                    b.HasIndex("PhoneNumber")
++                        .IsUnique();
 +
-                     b.HasKey("Id");
+                     b.ToTable("AspNetUsers", (string)null);
+                 });
  
-                     b.HasIndex("CaseId");
-diff --git a/Tawasol.Infrastructure/Services/CaseUpdateService.cs b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
-index c547a5b..e6a9de4 100644
---- a/Tawasol.Infrastructure/Services/CaseUpdateService.cs
-+++ b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
-@@ -199,6 +199,14 @@ namespace Tawasol.Infrastructure.Services
-                     }),
-                 RealtimeGroups.Case(caseId));
- 
-+        // الصورة الافتراضية اتغيرت: الرابط الجديد بيمشي للمجموعة عشان الكروت
-+        // المفتوحة تبدّل صورتها من غير ما تعيد الجلب.
-+        public Task NotifyCaseDefaultImageChangedAsync(Guid caseId, Guid attachmentId, string? defaultImageUrl) =>
-+            PublishAsync(
-+                new CaseEventEnvelope("CaseDefaultImageChanged", caseId, DateTime.UtcNow, EnvelopeVersion,
-+                    new { CaseId = caseId, AttachmentId = attachmentId, DefaultImageUrl = defaultImageUrl }),
-+                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"));
+diff --git a/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs b/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
+index f5b9941..ac6edb7 100644
+--- a/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
++++ b/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
+@@ -17,5 +17,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
+         builder.Property(u => u.PhoneNumber)
+             .IsRequired()
+             .HasMaxLength(20);
 +
-         // ترتيب الصور: مجموعة الحالة بترجع تجيب الترتيب الجديد، والحكيم بيشوف
-         // نفس الحدث عشان شاشته تتحدث من غير ما يعيد الجلب.
-         public Task NotifyCaseAttachmentsReorderedAsync(Guid caseId, IReadOnlyList<Guid> attachmentIds) =>
++        // رقم الهاتف هو اسم الدخول، فمينفعش يتكرر لحسابين
++        builder.HasIndex(u => u.PhoneNumber).IsUnique();
+     }
+ }

@@ -17,5 +17,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.PhoneNumber)
             .IsRequired()
             .HasMaxLength(20);
+
+        // رقم الهاتف هو اسم الدخول، فمينفعش يتكرر لحسابين
+        builder.HasIndex(u => u.PhoneNumber).IsUnique();
     }
 }

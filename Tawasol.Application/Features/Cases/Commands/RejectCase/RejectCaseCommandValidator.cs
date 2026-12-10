@@ -6,8 +6,9 @@ public class RejectCaseCommandValidator : AbstractValidator<RejectCaseCommand>
 {
     public RejectCaseCommandValidator()
     {
-        // RuleFor(x => x.Reason)
-        //     .NotEmpty().WithMessage("A rejection reason is required.")
-        //     .MinimumLength(10).WithMessage("Please provide a more detailed rejection reason.");
+        // سبب الرفض إجباري ومفصّل: الرفض بيتبعت للمستفيد في إشعار، فلازم يقول له ليه
+        RuleFor(x => x.Reason)
+            .NotEmpty().WithMessage("سبب الرفض مطلوب.")
+            .MinimumLength(10).WithMessage("اكتب سبب رفض أوضح (١٠ حروف على الأقل).");
     }
 }

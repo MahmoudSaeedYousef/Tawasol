@@ -1,5 +1,6 @@
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Domain.Entities;
 
@@ -23,9 +24,14 @@ public class Donation
     // والحكيم وصاحب التبرع بيشوفوا الاسم الحقيقي.
     public bool IsAnonymous { get; private set; }
 
+    // غرض التبرع المالي: زكاة مال / زكاة فطر / صدقة / تشغيل المنصة.
+    // الافتراضي صدقة، والغرض هو اللي بيحدد الخزنة (WalletRouting).
+    public DonationPurpose DonationPurpose { get; private set; } = DonationPurpose.Sadaqa;
+
     private Donation() { }
     // التبرع المالي: نفس تعيينات CreateFinancial بالظبط، من غير فحوصات (الفحص مسؤولية الـ factory)
-    public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false)
+    public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false,
+        DonationPurpose purpose = DonationPurpose.Sadaqa)
     {
         Id = Guid.NewGuid();
         DonorId = donorId;
@@ -36,11 +42,13 @@ public class Donation
         WalletId = walletId;
         ProofPictureUrl = proofPictureUrl;
         IsAnonymous = isAnonymous;
+        DonationPurpose = purpose;
         CreatedAt = DateTime.UtcNow;
     }
 
     // Financial Donation Factory
-    public static Donation CreateFinancial(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false)
+    public static Donation CreateFinancial(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false,
+        DonationPurpose purpose = DonationPurpose.Sadaqa)
     {
         if (amount <= 0) throw new DomainException("Donation amount must be positive.");
         if (caseId == null && walletId == null) throw new DomainException("Financial donation must target a case or a wallet.");
@@ -56,9 +64,15 @@ public class Donation
             WalletId = walletId,
             ProofPictureUrl = proofPictureUrl,
             IsAnonymous = isAnonymous,
+            DonationPurpose = purpose,
             CreatedAt = DateTime.UtcNow
         };
     }
+
+    // الخزنة اللي الفلوس لازم تتحط فيها: بتتحسب من الغرض ووجود الحالة،
+    // ومش بتتقري من العميل ولا من walletId المحفوظ.
+    public WalletCategory RequiredWallet() =>
+        WalletRouting.For(DonationPurpose, CaseId.HasValue);
 
     // In-Kind Donation Factory
     public static Donation CreateInKind(Guid donorId, Guid caseItemId)

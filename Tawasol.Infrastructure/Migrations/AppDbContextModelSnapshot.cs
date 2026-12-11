@@ -454,6 +454,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<Guid?>("WalletId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("DonationPurpose")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CaseId");

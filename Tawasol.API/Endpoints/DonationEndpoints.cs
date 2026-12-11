@@ -14,6 +14,8 @@ using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectPledge;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
+using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
+using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
 using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
 using Tawasol.Application.Features.Donations.Queries.GetPendingDonations;
 using Tawasol.Application.Features.Donations.Queries.GetPendingPledges;
@@ -47,7 +49,13 @@ public static class DonationEndpoints
             // اختياري: افتراضياً الاسم ظاهر، ولو isAnonymous=true بيتحجب عن الناس
             var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
 
-            var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous);
+            // غرض التبرع: زكاة مال / زكاة فطر / صدقة / تشغيل المنصة (الافتراضي صدقة)
+            var purpose = Enum.TryParse<DonationPurpose>(form["purpose"], true, out var parsedPurpose)
+                          && Enum.IsDefined(parsedPurpose)
+                ? parsedPurpose
+                : DonationPurpose.Sadaqa;
+
+            var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous, purpose);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -85,7 +93,13 @@ public static class DonationEndpoints
             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var amount = decimal.Parse(form["amount"]!);
             Guid? caseId = Guid.TryParse(form["caseId"], out var parsedCaseId) ? parsedCaseId : null;
-            var category = Enum.Parse<WalletCategory>(form["category"]!);
+
+            // الغرض هو اللي بيحدد الخزنة (الافتراضي صدقة)، والقيمة الغريبة بترجع للافتراضي.
+            // خانة category القديمة مبقتش بتتقري أصلاً.
+            var purpose = Enum.TryParse<DonationPurpose>(form["purpose"], true, out var parsedPurpose)
+                          && Enum.IsDefined(parsedPurpose)
+                ? parsedPurpose
+                : DonationPurpose.Sadaqa;
             
             // صورة الإثبات اختيارية هنا كمان
             var file = form.Files.GetFile("proofImage");
@@ -95,7 +109,7 @@ public static class DonationEndpoints
 
             var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
 
-            var command = new DonateToFundCommand(donorId,caseId, amount, category, fileModel, isAnonymous);
+            var command = new DonateToFundCommand(donorId, caseId, amount, fileModel, isAnonymous, purpose);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -194,6 +208,23 @@ public static class DonationEndpoints
         })
         .WithName("GetMyDonationHistory");
         
+        // ملخص تبرعات المستخدم بالغرض — لشاشة «أثري»
+        group.MapGet("/my-summary-by-purpose", [Authorize] async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+            {
+                var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                var result = await mediator.Send(new GetMyDonationSummaryQuery(donorId), ct);
+                return Results.Ok(result);
+            })
+            .WithName("GetMyDonationSummary");
+
+        // تقرير الخزاين: كل خزنة لوحدها، والزكاة منفصلة عن التشغيل — الحكيم بس
+        group.MapGet("/funds-report", [Authorize(Roles = "Hakim")] async (ISender mediator, CancellationToken ct) =>
+            {
+                var result = await mediator.Send(new GetFundsReportQuery(), ct);
+                return Results.Ok(result);
+            })
+            .WithName("GetFundsReport");
+
         group.MapGet("/my-pledges", [Authorize] async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
         {
             var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;

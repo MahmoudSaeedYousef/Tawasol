@@ -33,5 +33,24 @@ jobs:
       - name: 4) Build solution
         run: dotnet build Tawasol.API/Tawasol.API.csproj --no-restore --configuration Release
 
-      # مفيش مشروع تستات في Tawasol لحد دلوقتي.
-      # أول ما نضيف Tawasol.Tests نضيف هنا خطوة dotnet test زي Orderly.
+  test:
+    name: Test Tawasol.Tests
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: 1) Checkout code
+        uses: actions/checkout@v4
+
+      - name: 2) Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: 3) Restore test project
+        run: dotnet restore Tawasol.Tests/Tawasol.Tests.csproj
+
+      # الاختبارات دي unit tests: من غير داتابيز ومن غير خدمات خارجية.
+      # أي اختبار محتاج SQL Server حقيقي (زي إثبات قفل الصف) بيتحط في job تكامل منفصل.
+      - name: 4) Run tests
+        run: dotnet test Tawasol.Tests/Tawasol.Tests.csproj --no-restore --configuration Release

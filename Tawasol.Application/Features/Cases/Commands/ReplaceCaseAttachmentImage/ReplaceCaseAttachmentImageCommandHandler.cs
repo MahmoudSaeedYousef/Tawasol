@@ -28,6 +28,10 @@ public class ReplaceCaseAttachmentImageCommandHandler(
         if (@case == null)
             return Result<string>.Failure("Case not found.");
 
+        // معرّف فاضي مش مرفق: قبل كده كان بيلقط أول صورة في الحالة ويستبدلها
+        if (request.AttachmentId == Guid.Empty)
+            return Result<string>.Failure("Attachment not found.");
+
         var attachment = @case.Attachments.FirstOrDefault(a => a.Id == request.AttachmentId);
         if (attachment == null)
             return Result<string>.Failure("Attachment not found.");

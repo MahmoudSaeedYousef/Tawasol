@@ -5,6 +5,7 @@ using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Application.Features.Donations.Commands.DonateToFund;
 
@@ -35,13 +36,14 @@ public class DonateToFundCommandHandler(
                     "عندك تبرع على الحالة دي لسه تحت المراجعة. استنى لحد ما يتم تأكيده أو رفضه قبل ما تبعت تبرع جديد.");
         }
 
-        // 1. جلب الـ Wallet
-        var wallet = await walletRepository.GetByCategoryAsync(request.Category, ct);
-    
+        // 1. الخزنة بتتحسب من الغرض ووجود الحالة، مش من العميل
+        var category = WalletRouting.For(request.Purpose, request.CaseId.HasValue);
+        var wallet = await walletRepository.GetByCategoryAsync(category, ct);
+
         // 2. لو مش موجودة.. نكريتها ونعمل لها Add لأول مرة فقط
         if (wallet == null)
         {
-            wallet = new Wallet(request.Category);
+            wallet = new Wallet(category);
             await walletRepository.AddAsync(wallet, ct); // 👈 الـ Add هنا مكانها الصح والصريح
         }
 
@@ -52,7 +54,7 @@ public class DonateToFundCommandHandler(
     
         // 4. بناء الـ Donation Entity
         var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,caseId:request.CaseId, walletId: wallet.Id,
-            isAnonymous: request.IsAnonymous);
+            isAnonymous: request.IsAnonymous, purpose: request.Purpose);
     
         // 5. 🚨 الحتة اللي كانت ناقصة: لازم تعمل Add للـ Donation الجديدة جوة الـ DB
         // تأكد إن عندك IDonationRepository محقون، أو ضيف الـ Donation علطول لو الـ Repository بيدعمها

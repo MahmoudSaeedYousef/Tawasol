@@ -101,42 +101,25 @@ public class ConfirmDeliveryCommandHandler(
                 }
             }
 
-            // جلب التعهدات العينية المرتبطة بالبند واللي لسه مستنية أو مقبولة،
-            // وترتيبها بالأقدم الأول عشان التوزيع يبدأ من أقدم تعهد.
-            var pledges = (await inKindDonationRepository.GetByCaseItemIdAsync(request.CaseItemId, ct))
-                .Where(d => d.Status == DonationStatus.Pending || d.Status == DonationStatus.Verified)
-                .OrderBy(d => d.CreatedAt)
-                .ThenBy(d => d.Id)
-                .ToList();
+            // جلب تعهدات البند، والتوزيع نفسه قاعدة واحدة في الدومين
+            // (PledgeAllocation): من الأقدم للأحدث، وكل تعهد بياخد اللي يكفي منه.
+            var pledges = await inKindDonationRepository.GetByCaseItemIdAsync(request.CaseItemId, ct);
+            var allocation = PledgeAllocation.Allocate(pledges, request.DeliveredQuantity);
 
-            if (pledges.Count == 0)
+            if (allocation.Status == PledgeAllocationStatus.NoActivePledges)
             {
                 await unitOfWork.RollbackTransactionAsync(ct);
                 return Result<bool>.Failure("No active in-kind donation found for this item.");
             }
 
-            // توزيع الكمية المسلّمة على التعهدات: كل تعهد بياخد اللي يكفي منه،
-            // والباقي بيفضل على التعهدات اللي بعده زي ما هو.
-            var allocations = new List<(InKindDonation Pledge, int Quantity)>();
-            var remainingToDeliver = request.DeliveredQuantity;
-
-            foreach (var pledge in pledges)
-            {
-                if (remainingToDeliver == 0) break;
-
-                var take = Math.Min(remainingToDeliver, pledge.Quantity);
-                if (take <= 0) continue;
-
-                allocations.Add((pledge, take));
-                remainingToDeliver -= take;
-            }
-
-            if (remainingToDeliver > 0)
+            if (allocation.Status == PledgeAllocationStatus.InsufficientQuantity)
             {
                 await unitOfWork.RollbackTransactionAsync(ct);
                 return Result<bool>.Failure(
-                    $"الكمية المسلّمة أكبر من إجمالي التعهدات المتاحة للبند. المتبقي بلا تعهد: {remainingToDeliver}");
+                    $"الكمية المسلّمة أكبر من إجمالي التعهدات المتاحة للبند. المتبقي بلا تعهد: {allocation.Remaining}");
             }
+
+            var allocations = allocation.Allocations;
 
             // حفظ صورة إثبات التسليم ميدانياً
             var proofUrl = await fileService.SaveFileAsync(request.DeliveryPhoto.Stream, request.DeliveryPhoto.FileName, "deliveries", ct);
@@ -144,8 +127,10 @@ public class ConfirmDeliveryCommandHandler(
             // التعهد المعلّق مابيحجزش كمية، فتأكيد التسليم نفسه هو القبول: بنحجز
             // الجزء اللي بيتسلم دلوقتي بس. التعهد المقبول محجوز بالكامل من وقته،
             // فاللي بيتسلم منه بيتحسب في FulfilledAmount والباقي بيفضل محجوز.
-            foreach (var (pledge, take) in allocations)
+            foreach (var allocated in allocations)
             {
+                var pledge = allocated.Pledge;
+                var take = allocated.Quantity;
                 var fullyDelivered = take == pledge.Quantity;
 
                 if (pledge.Status == DonationStatus.Pending)
@@ -195,8 +180,10 @@ public class ConfirmDeliveryCommandHandler(
             // للمستفيد، مش الكمية كلها لمتعهد واحد.
             var createdNotifications = new List<Notification>();
 
-            foreach (var (pledge, take) in allocations)
+            foreach (var allocated in allocations)
             {
+                var pledge = allocated.Pledge;
+                var take = allocated.Quantity;
                 var donor = await userRepository.GetByIdAsync(pledge.DonorId, ct);
                 if (donor == null) continue;
 
@@ -239,10 +226,10 @@ public class ConfirmDeliveryCommandHandler(
             }
 
             // حدث تسليم لكل تعهد بنصيبه من الكمية، عشان كل متعهد يشوف كميته
-            foreach (var (pledge, take) in allocations)
+            foreach (var allocated in allocations)
             {
                 await caseUpdateService.NotifyDeliveryConfirmedAsync(
-                    @case.Id, item.Id, take, pledge.DonorId, item.Name);
+                    @case.Id, item.Id, allocated.Quantity, allocated.Pledge.DonorId, item.Name);
             }
 
             // اكتمال الحالة (لو حصل) ثم إحصائيات القرية

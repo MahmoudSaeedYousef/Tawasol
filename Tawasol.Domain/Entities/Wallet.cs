@@ -1,5 +1,6 @@
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Domain.Entities;
 
@@ -24,9 +25,14 @@ public class Wallet
         Balance += amount;
     }
 
-    public void Withdraw(decimal amount)
+    // السحب بيطلب غرضه إجباري، والقاعدة بتتفحص قبل أي خصم:
+    // زكاة ماينفعش تتصرف على تشغيل، وتشغيل ماينفعش يتصرف كزكاة.
+    public void Withdraw(decimal amount, WalletSpendPurpose purpose)
     {
         if (amount <= 0) throw new DomainException("Withdrawal amount must be positive.");
+
+        WalletSpendingPolicy.EnsureAllows(Category, purpose);
+
         if (amount > Balance) throw new DomainException("Insufficient balance.");
         Balance -= amount;
     }

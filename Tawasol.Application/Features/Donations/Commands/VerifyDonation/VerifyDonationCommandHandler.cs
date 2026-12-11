@@ -60,8 +60,10 @@ public class VerifyDonationCommandHandler(
                     fulfilledCase = @case;
             }
 
-            // 4. إيداع الأموال في المحفظة/الصندوق المناسب
-            var category = donation.CaseId.HasValue ? WalletCategory.CasesFund : WalletCategory.GeneralFund;
+            // 4. إيداع الأموال في الخزنة اللي الغرض بيحددها: الزكاة لخزنة الزكاة
+            // دايماً، والصدقة على حالة لخزنة الحالات، وصدقة من غير حالة لخزنة
+            // الصدقة، والتشغيل لخزنة التشغيل. الاختيار في الدومين مش هنا.
+            var category = donation.RequiredWallet();
             var wallet = await walletRepository.GetByCategoryAsync(category, ct);
             
             if (wallet == null)

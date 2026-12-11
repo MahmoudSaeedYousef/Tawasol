@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Http;
+﻿using Microsoft.AspNetCore.Http;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.ValueObjects;
@@ -108,6 +108,10 @@ public class Case
     // وبنحفظ الترتيب كأرقام متسلسلة عشان يتحفظ مع الحالة ويتقرا في كل الردود.
     public void ReorderAttachments(IReadOnlyList<Guid> orderedIds)
     {
+        // معرّف فاضي مش مرفق، ومينفعش يعدي في قايمة الترتيب
+        if (orderedIds != null && orderedIds.Any(id => id == Guid.Empty))
+            throw new DomainException("فيه معرّف مرفق فاضي في قايمة الترتيب.");
+
         if (orderedIds == null
             || orderedIds.Count != _attachments.Count
             || orderedIds.Distinct().Count() != orderedIds.Count
@@ -124,6 +128,9 @@ public class Case
     // والاختيار على الصور بس مش على ملفات الـ PDF.
     public void SetDefaultAttachment(Guid attachmentId)
     {
+        if (attachmentId == Guid.Empty)
+            throw new DomainException("معرّف المرفق مطلوب.");
+
         var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
         if (attachment == null)
             throw new DomainException("المرفق مش تابع للحالة دي.");
@@ -147,6 +154,10 @@ public class Case
     // لو موجود) عشان تتحذف من التخزين، أو null لو المرفق مش تابع للحالة دي
     public IReadOnlyList<string>? RemoveAttachment(Guid attachmentId)
     {
+        // معرّف فاضي مش مرفق: قبل كده كان بيلقط أول مرفق في القايمة ويحذفه
+        if (attachmentId == Guid.Empty)
+            return null;
+
         var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
         if (attachment == null)
             return null;
@@ -239,8 +250,10 @@ public class Case
                 break;
 
             case CaseStatus.Published:
-                if (Status != CaseStatus.Pending && Status != CaseStatus.Researched)
-                    throw new DomainException("Only researched cases can be published.");
+                // النشر بعد مرحلة البحث بس: الحالة اللي لسه Pending ماينفعش تتنشر
+                // قبل ما الباحث يقدم تقريره الميداني.
+                if (Status != CaseStatus.Researched)
+                    throw new DomainException("الحالة لازم تعدي مرحلة البحث الميداني الأول قبل النشر.");
                 Status = CaseStatus.Published;
                 RejectionReason = null;
                 ApprovedBy = actorId; // Set ApprovedBy
@@ -328,6 +341,10 @@ public class Case
     public bool TryReplaceAttachment(Guid attachmentId, string fileName, string filePath, string fileType, out string? pathToDelete)
     {
         pathToDelete = null;
+
+        // معرّف فاضي مش مرفق: قبل كده كان بيلقط أول مرفق ويستبدل صورته
+        if (attachmentId == Guid.Empty)
+            return false;
 
         var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
         if (attachment == null)

@@ -1,16 +1,69 @@
-# B84 - إصلاح using ناقص لـ FileModel في CloseCaseCommandHandler
-# الأساس: B83 (فوق B82 على 0011172)
-# التطبيق: بعد B83 — git apply B84.patch
+# B98 - تصحيح كلمة «فاكتورة» لـ«فاتورة» في الرسائل العربية
+# الأساس: B97 (فوق B96 فوق 13516fe رأس pre-test)
+# التطبيق: git apply B98-arabic-fatoura.patch (بعد B97)
 #
-diff --git a/Tawasol.Application/Features/Cases/Commands/CloseCase/CloseCaseCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/CloseCase/CloseCaseCommandHandler.cs
-index e6989e0..90fb296 100644
---- a/Tawasol.Application/Features/Cases/Commands/CloseCase/CloseCaseCommandHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Commands/CloseCase/CloseCaseCommandHandler.cs
-@@ -2,6 +2,7 @@ using MediatR;
- using Microsoft.Extensions.Options;
- using Tawasol.Application.Common.Models;
- using Tawasol.Application.Common.Settings;
-+using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Domain.Enums;
- using Tawasol.Domain.Exceptions;
+diff --git a/Tawasol.Application/Common/Cases/CaseTypeFields.cs b/Tawasol.Application/Common/Cases/CaseTypeFields.cs
+index 3b1ba49..1cbfc87 100644
+--- a/Tawasol.Application/Common/Cases/CaseTypeFields.cs
++++ b/Tawasol.Application/Common/Cases/CaseTypeFields.cs
+@@ -17,7 +17,7 @@ public static class CaseTypeFields
+         // رقم الملف
+         public const string FileNumber = "FileNumber";
+ 
+-        // مبلغ الفاكتورة أو الروشتة
++        // مبلغ الفاتورة أو الروشتة
+         public const string InvoiceAmount = "InvoiceAmount";
+     }
+ 
+diff --git a/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandValidator.cs b/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandValidator.cs
+index 00281f8..4640f68 100644
+--- a/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandValidator.cs
++++ b/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandValidator.cs
+@@ -29,8 +29,8 @@ public class CreateCaseCommandValidator : AbstractValidator<CreateCaseCommand>
+             .Must(BeValidJson).WithMessage("صيغة البيانات الإضافية غير صحيحة.");
+ 
+         // // التحقق بناءً على النوع (استخدام الـ Property المـفكوك مباشرة)
+-        // الحالة الطبية: اسم المستشفى ونوع العلاج ورقم الملف ومبلغ الفاكتورة،
+-        // ومرفق الفاكتورة، والمبلغ المطلوب ما يزيدش عن مبلغ الفاكتورة.
++        // الحالة الطبية: اسم المستشفى ونوع العلاج ورقم الملف ومبلغ الفاتورة،
++        // ومرفق الفاتورة، والمبلغ المطلوب ما يزيدش عن مبلغ الفاتورة.
+         When(v => v.CaseType == CaseItemType.HospitalityType, () =>
+         {
+             RuleFor(v => v.ExtraDetails)
+@@ -47,7 +47,7 @@ public class CreateCaseCommandValidator : AbstractValidator<CreateCaseCommand>
+ 
+             RuleFor(v => v.ExtraDetails)
+                 .Must(d => TryGetPositiveAmount(d, CaseTypeFields.Medical.InvoiceAmount, out _))
+-                .WithMessage("مبلغ الفاكتورة أو الروشتة مطلوب ولازم يكون رقماً أكبر من صفر.");
++                .WithMessage("مبلغ الفاتورة أو الروشتة مطلوب ولازم يكون رقماً أكبر من صفر.");
+ 
+             RuleFor(v => v.TargetAmount)
+                 .GreaterThan(0).WithMessage("المبلغ المطلوب للحالة الطبية لازم يكون أكبر من صفر.");
+@@ -61,10 +61,10 @@ public class CreateCaseCommandValidator : AbstractValidator<CreateCaseCommand>
+ 
+                     return target <= invoice;
+                 })
+-                .WithMessage("المبلغ المطلوب ما ينفعش يزيد عن مبلغ الفاكتورة.");
++                .WithMessage("المبلغ المطلوب ما ينفعش يزيد عن مبلغ الفاتورة.");
+ 
+             RuleFor(v => v.Attachments)
+-                .NotEmpty().WithMessage("مرفق الفاكتورة أو الروشتة مطلوب للحالة الطبية.");
++                .NotEmpty().WithMessage("مرفق الفاتورة أو الروشتة مطلوب للحالة الطبية.");
+         });
+ 
+         // حالة الغارمات: اسم الدائن ورقم القضية وتاريخ الاستحقاق ومبلغ السداد،
+diff --git a/Tawasol.Tests/Application/CreateCaseMedicalValidatorTests.cs b/Tawasol.Tests/Application/CreateCaseMedicalValidatorTests.cs
+index 64458a1..f571225 100644
+--- a/Tawasol.Tests/Application/CreateCaseMedicalValidatorTests.cs
++++ b/Tawasol.Tests/Application/CreateCaseMedicalValidatorTests.cs
+@@ -7,8 +7,8 @@ using Xunit;
+ 
+ namespace Tawasol.Tests.Application;
+ 
+-// الحالة الطبية بقت نوع حقيقي: حقول إجبارية في ExtraDetails، ومرفق الفاكتورة،
+-// والمبلغ المطلوب ما يزيدش عن مبلغ الفاكتورة.
++// الحالة الطبية بقت نوع حقيقي: حقول إجبارية في ExtraDetails، ومرفق الفاتورة،
++// والمبلغ المطلوب ما يزيدش عن مبلغ الفاتورة.
+ public class CreateCaseMedicalValidatorTests
+ {
+     private static Dictionary<string, string> ValidDetails() => new()

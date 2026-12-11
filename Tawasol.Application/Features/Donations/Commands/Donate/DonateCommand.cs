@@ -1,12 +1,15 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Domain.Enums;
 
 namespace Tawasol.Application.Features.Donations.Commands.Donate;
 
+// الغرض افتراضياً صدقة، وهو اللي بيحدد الخزنة (مش العميل)
 public record DonateCommand(
     Guid DonorId,
     decimal Amount,
     Guid? CaseId,
     FileModel? ProofImage,
-    bool IsAnonymous = false) : IRequest<Result<Guid>>;
+    bool IsAnonymous = false,
+    DonationPurpose Purpose = DonationPurpose.Sadaqa) : IRequest<Result<Guid>>;

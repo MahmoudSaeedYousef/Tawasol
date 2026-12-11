@@ -37,8 +37,9 @@ public class DonateCommandHandler(
             ? null
             : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
         
+        // الغرض بيتحفظ على التبرع، والخزنة بتتحسب منه وقت الاعتماد
         var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId,
-            isAnonymous: request.IsAnonymous);
+            isAnonymous: request.IsAnonymous, purpose: request.Purpose);
         
         await donationRepository.AddAsync(donation, ct);
         await unitOfWork.SaveChangesAsync(ct);

@@ -63,9 +63,22 @@ public class FileAccessService(AppDbContext context) : IFileAccessService
         if (donationDonor.HasValue)
             return (userId.HasValue && donationDonor.Value == userId.Value) || CaseAccess.IsResearcher(role);
 
-        // صورة تسليم أو إثبات تعهد عيني: صاحبها أو باحث
+        // إيصال تبرع مالي: صاحبه بس (والحكيم اتفحص فوق).
+        // الإيصال فيه بيانات المتبرع، فمش بيتفتح للباحث زي صورة الإثبات.
+        var receiptDonor = await context.Donations.AsNoTracking()
+            .Where(d => d.ReceiptUrl == stored)
+            .Select(d => (Guid?)d.DonorId)
+            .FirstOrDefaultAsync(ct);
+
+        if (receiptDonor.HasValue)
+            return userId.HasValue && receiptDonor.Value == userId.Value;
+
+        // صورة تسليم أو إثبات تعهد عيني (صورة وقت التعهد، صورة الإثبات اللي المتعهد
+        // رفعها بعد القبول، أو صورة التسليم): صاحبها أو باحث
         var inKindDonor = await context.InKindDonations.AsNoTracking()
-            .Where(d => d.DeliveryPhotoUrl == stored || d.EvidencePhotoUrl == stored)
+            .Where(d => d.DeliveryPhotoUrl == stored
+                        || d.EvidencePhotoUrl == stored
+                        || d.ProofPhotoUrl == stored)
             .Select(d => (Guid?)d.DonorId)
             .FirstOrDefaultAsync(ct);
 

@@ -1,95 +1,197 @@
-# B107 - الإيصال في شاشة المراجعة وفي سجل المتبرع
-# الأساس: 008eaa1afec9fd41a7ef66eedb59b59f4da7d5bb (رأس pre-test)
-# الباتش اللي قبله: B106-donation-receipt-endpoint
-# التطبيق: git apply B107-donation-receipt-surfaces.patch
+# B108 - صلاحية قراءة الإيصال وصورة إثبات التعهد
+# الأساس: 682e767b45518efe62b490b522ffcac56b80604f (رأس pre-test)
+# الباتش اللي قبله: مفيش (بيتلزق على 682e767 مباشرة)
+# التطبيق: git apply B108-file-access-receipt-and-pledge-proof.patch
 #
-diff --git a/Tawasol.Application/DTOs/Donations/DonationHistoryDto.cs b/Tawasol.Application/DTOs/Donations/DonationHistoryDto.cs
-index bf37c24..011bf05 100644
---- a/Tawasol.Application/DTOs/Donations/DonationHistoryDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/DonationHistoryDto.cs
-@@ -10,5 +10,6 @@ public record DonationHistoryDto(
-     string? ItemName,
-     string? DeliveryPhotoUrl,
-     Guid? CaseId = null,        // الحالة اللي التبرع عليها، عشان التطبيق يفتحها من السجل
--    Guid? CaseItemId = null     // بند الحالة للتبرع العيني، عشان يفتح البند
-+    Guid? CaseItemId = null,    // بند الحالة للتبرع العيني، عشان يفتح البند
-+    string? ReceiptUrl = null   // إيصال التبرع المالي لو المتبرع رفعه
- );
-diff --git a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
-index 0187a6c..45c8ce3 100644
---- a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
-@@ -12,5 +12,10 @@ public class PendingDonationDto
-     public Guid? CaseId { get; set; }
-     public string? CaseTitle { get; set; }
-     public string? ProofPictureUrl { get; set; }
-+
-+    // إيصال التبرع اللي المتبرع رفعه (اختياري)، عشان شاشة المراجعة تعرضه
-+    public string? ReceiptUrl { get; set; }
-+    public string? ReceiptContentType { get; set; }
-+
-     public DateTime CreatedAt { get; set; }
- }
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetDonorHistory/GetDonorHistoryQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetDonorHistory/GetDonorHistoryQueryHandler.cs
-index 2815994..997ccd0 100644
---- a/Tawasol.Application/Features/Donations/Queries/GetDonorHistory/GetDonorHistoryQueryHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Queries/GetDonorHistory/GetDonorHistoryQueryHandler.cs
-@@ -45,7 +45,8 @@ public class GetDonorHistoryQueryHandler(
-                 null,
-                 t.ProofPictureUrl, // Include ProofPictureUrl as a fallback, though technically for donors it's their proof, not delivery
-                 t.CaseId,
--                null
-+                null,
-+                t.ReceiptUrl
-             ));
-         }
+diff --git a/Tawasol.Infrastructure/Services/FileAccessService.cs b/Tawasol.Infrastructure/Services/FileAccessService.cs
+index 2d7f3d9..604704a 100644
+--- a/Tawasol.Infrastructure/Services/FileAccessService.cs
++++ b/Tawasol.Infrastructure/Services/FileAccessService.cs
+@@ -63,9 +63,22 @@ public class FileAccessService(AppDbContext context) : IFileAccessService
+         if (donationDonor.HasValue)
+             return (userId.HasValue && donationDonor.Value == userId.Value) || CaseAccess.IsResearcher(role);
  
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
-index 425f8c4..bc6a104 100644
---- a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
-@@ -39,6 +39,8 @@ public class GetPendingDonationsQueryHandler(
-                 CaseId = donation.CaseId,
-                 CaseTitle = caseTitle,
-                 ProofPictureUrl = donation.ProofPictureUrl,
-+                ReceiptUrl = donation.ReceiptUrl,
-+                ReceiptContentType = donation.ReceiptContentType,
-                 CreatedAt = donation.CreatedAt
-             });
-         }
-diff --git a/Tawasol.Tests/Application/ReceiptVisibilityTests.cs b/Tawasol.Tests/Application/ReceiptVisibilityTests.cs
+-        // صورة تسليم أو إثبات تعهد عيني: صاحبها أو باحث
++        // إيصال تبرع مالي: صاحبه بس (والحكيم اتفحص فوق).
++        // الإيصال فيه بيانات المتبرع، فمش بيتفتح للباحث زي صورة الإثبات.
++        var receiptDonor = await context.Donations.AsNoTracking()
++            .Where(d => d.ReceiptUrl == stored)
++            .Select(d => (Guid?)d.DonorId)
++            .FirstOrDefaultAsync(ct);
++
++        if (receiptDonor.HasValue)
++            return userId.HasValue && receiptDonor.Value == userId.Value;
++
++        // صورة تسليم أو إثبات تعهد عيني (صورة وقت التعهد، صورة الإثبات اللي المتعهد
++        // رفعها بعد القبول، أو صورة التسليم): صاحبها أو باحث
+         var inKindDonor = await context.InKindDonations.AsNoTracking()
+-            .Where(d => d.DeliveryPhotoUrl == stored || d.EvidencePhotoUrl == stored)
++            .Where(d => d.DeliveryPhotoUrl == stored
++                        || d.EvidencePhotoUrl == stored
++                        || d.ProofPhotoUrl == stored)
+             .Select(d => (Guid?)d.DonorId)
+             .FirstOrDefaultAsync(ct);
+ 
+diff --git a/Tawasol.Tests/Infrastructure/FileAccessServiceTests.cs b/Tawasol.Tests/Infrastructure/FileAccessServiceTests.cs
 new file mode 100644
-index 0000000..f874911
+index 0000000..74feb9c
 --- /dev/null
-+++ b/Tawasol.Tests/Application/ReceiptVisibilityTests.cs
-@@ -0,0 +1,30 @@
-+using Tawasol.Application.DTOs.Cases;
-+using Tawasol.Application.DTOs.Donations;
++++ b/Tawasol.Tests/Infrastructure/FileAccessServiceTests.cs
+@@ -0,0 +1,157 @@
++using Microsoft.EntityFrameworkCore;
++using Tawasol.Application.Common.Security;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
++using Tawasol.Infrastructure.Persistence;
++using Tawasol.Infrastructure.Services;
 +using Xunit;
 +
-+namespace Tawasol.Tests.Application;
++namespace Tawasol.Tests.Infrastructure;
 +
-+// الإيصال بيظهر في شاشة مراجعة الحكيم وفي سجل المتبرع نفسه بس،
-+// ومش بيظهر في تفاصيل الحالة اللي أي متصفح بيشوفها.
-+public class ReceiptVisibilityTests
++// مين يقدر يفتح ملف مرفوع: الإيصال لصاحبه والحكيم، وإثبات التعهد لصاحبه والباحث،
++// وأي مسار مش مربوط بسجل معروف بيترفض.
++public class FileAccessServiceTests
 +{
-+    [Fact]
-+    public void The_review_screen_carries_the_receipt()
++    private static readonly Guid DonorId = Guid.NewGuid();
++    private static readonly Guid OtherDonorId = Guid.NewGuid();
++
++    private static AppDbContext NewContext()
 +    {
-+        Assert.NotNull(typeof(PendingDonationDto).GetProperty("ReceiptUrl"));
-+        Assert.NotNull(typeof(PendingDonationDto).GetProperty("ReceiptContentType"));
++        var options = new DbContextOptionsBuilder<AppDbContext>()
++            .UseInMemoryDatabase($"file-access-{Guid.NewGuid()}")
++            .Options;
++
++        return new AppDbContext(options);
++    }
++
++    private static async Task<AppDbContext> ContextWithReceipt(string receiptUrl)
++    {
++        var context = NewContext();
++        var donation = Donation.CreateFinancial(DonorId, 500m, proofPictureUrl: "/uploads/donations/proof.jpg", caseId: Guid.NewGuid());
++        donation.SetReceipt(DonorId, receiptUrl, "application/pdf", DateTime.UtcNow);
++        context.Donations.Add(donation);
++        await context.SaveChangesAsync();
++        return context;
++    }
++
++    private static async Task<AppDbContext> ContextWithPledgeProof(string proofUrl)
++    {
++        var context = NewContext();
++        var pledge = new InKindDonation(DonorId, Guid.NewGuid(), ItemCondition.New, 2);
++        pledge.Verify();
++        pledge.SubmitProof(DonorId, proofUrl, DateTime.UtcNow);
++        context.InKindDonations.Add(pledge);
++        await context.SaveChangesAsync();
++        return context;
 +    }
 +
 +    [Fact]
-+    public void The_donor_history_carries_the_receipt()
++    public async Task The_donor_can_read_their_own_receipt()
 +    {
-+        Assert.NotNull(typeof(DonationHistoryDto).GetProperty("ReceiptUrl"));
++        await using var context = await ContextWithReceipt("/uploads/receipts/a.pdf");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/receipts/a.pdf", DonorId, role: null);
++
++        Assert.True(allowed);
 +    }
 +
 +    [Fact]
-+    public void The_case_donation_details_do_not_carry_the_receipt()
++    public async Task Another_donor_cannot_read_the_receipt()
 +    {
-+        Assert.Null(typeof(DonationDto).GetProperty("ReceiptUrl"));
-+        Assert.Null(typeof(DonationDto).GetProperty("ReceiptContentType"));
++        await using var context = await ContextWithReceipt("/uploads/receipts/a.pdf");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/receipts/a.pdf", OtherDonorId, role: null);
++
++        Assert.False(allowed);
++    }
++
++    [Fact]
++    public async Task The_hakim_can_read_any_receipt()
++    {
++        await using var context = await ContextWithReceipt("/uploads/receipts/a.pdf");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/receipts/a.pdf", userId: null, role: CaseAccess.HakimRole);
++
++        Assert.True(allowed);
++    }
++
++    [Fact]
++    public async Task A_researcher_cannot_read_a_receipt()
++    {
++        await using var context = await ContextWithReceipt("/uploads/receipts/a.pdf");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/receipts/a.pdf", userId: Guid.NewGuid(), role: CaseAccess.ResearcherRole);
++
++        Assert.False(allowed);
++    }
++
++    [Fact]
++    public async Task The_path_is_accepted_with_or_without_the_uploads_prefix()
++    {
++        await using var context = await ContextWithReceipt("/uploads/receipts/a.pdf");
++
++        var service = new FileAccessService(context);
++
++        Assert.True(await service.CanReadAsync("receipts/a.pdf", DonorId, role: null));
++        Assert.True(await service.CanReadAsync("/uploads/receipts/a.pdf", DonorId, role: null));
++    }
++
++    [Fact]
++    public async Task The_donor_can_read_their_own_pledge_proof_photo()
++    {
++        await using var context = await ContextWithPledgeProof("/uploads/pledge-proofs/a.jpg");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/pledge-proofs/a.jpg", DonorId, role: null);
++
++        Assert.True(allowed);
++    }
++
++    [Fact]
++    public async Task Another_donor_cannot_read_the_pledge_proof_photo()
++    {
++        await using var context = await ContextWithPledgeProof("/uploads/pledge-proofs/a.jpg");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/pledge-proofs/a.jpg", OtherDonorId, role: null);
++
++        Assert.False(allowed);
++    }
++
++    [Fact]
++    public async Task A_researcher_can_read_a_pledge_proof_photo()
++    {
++        await using var context = await ContextWithPledgeProof("/uploads/pledge-proofs/a.jpg");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/pledge-proofs/a.jpg", Guid.NewGuid(), CaseAccess.ResearcherRole);
++
++        Assert.True(allowed);
++    }
++
++    [Fact]
++    public async Task The_donor_can_still_read_the_proof_picture_from_creation()
++    {
++        await using var context = await ContextWithReceipt("/uploads/receipts/a.pdf");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/donations/proof.jpg", DonorId, role: null);
++
++        Assert.True(allowed);
++    }
++
++    [Fact]
++    public async Task A_file_that_is_not_linked_to_any_record_is_refused()
++    {
++        await using var context = await ContextWithReceipt("/uploads/receipts/a.pdf");
++
++        var allowed = await new FileAccessService(context)
++            .CanReadAsync("/uploads/receipts/unknown.pdf", DonorId, role: null);
++
++        Assert.False(allowed);
 +    }
 +}

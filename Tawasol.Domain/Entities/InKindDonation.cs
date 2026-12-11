@@ -13,8 +13,56 @@ public class InKindDonation
     public DonationStatus Status { get; set; }
     public string? EvidencePhotoUrl { get; private set; }
     public string? DeliveryPhotoUrl { get; private set; }
+
+    // سبب الرفض: الحكيم يقدر يكتبه وقت الرفض، وممكن يسيبه فاضي
+    public string? RejectionReason { get; private set; }
+
+    // آخر وقت لرفع صورة الإثبات، بيتحدد وقت قبول التعهد
+    public DateTime? ProofDeadline { get; private set; }
+
+    // صورة الإثبات اللي رفعها المتعهد بعد القبول
+    public string? ProofPhotoUrl { get; private set; }
+
+    // وقت ما المتعهد رفع صورة الإثبات (null = لسه مرفعش)
+    public DateTime? ProofSubmittedAt { get; private set; }
     public bool LocationVerificationSkipped { get; private set; }
     public DateTime CreatedAt { get; private set; }
+
+    // مدة المراجعة: التعهد المعلق بيتلغي أوتوماتيك بعد 48 ساعة من إنشائه.
+    // نفس الرقم اللي PledgeExpirationJob شغال بيه.
+    public const int ConfirmationWindowHours = 48;
+
+    // مدة إثبات التعهد بعد القبول: المتعهد عنده 48 ساعة يرفع صورة الإثبات.
+    // نفس مدة التأكيد، ومفيش إلغاء تلقائي بسببها — الوقت للعرض بس.
+    public const int ProofWindowHours = 48;
+
+    // آخر وقت لازم يتأكد فيه التعهد = وقت الإنشاء + 48 ساعة
+    public DateTime ConfirmationDeadline => CreatedAt.AddHours(ConfirmationWindowHours);
+
+    // الساعات الباقية للتأكيد (بتقرّب لفوق، وصفر لو الوقت خلص)
+    public int HoursLeftToConfirm(DateTime nowUtc)
+    {
+        var left = (int)Math.Ceiling((ConfirmationDeadline - nowUtc).TotalHours);
+        return left < 0 ? 0 : left;
+    }
+
+    // للمتعهد نفسه: الميعاد والوقت الباقي بيتعرضوا لو التعهد لسه مستني قرار بس
+    public DateTime? PendingConfirmationDeadline =>
+        Status == DonationStatus.Pending ? ConfirmationDeadline : null;
+
+    public int? PendingHoursLeftToConfirm(DateTime nowUtc) =>
+        Status == DonationStatus.Pending ? HoursLeftToConfirm(nowUtc) : null;
+
+    // المتعهد لسه مطلوب منه يرفع صورة الإثبات: التعهد مقبول ومفيش صورة
+    public bool RequiresProof =>
+        Status == DonationStatus.Verified && !ProofSubmittedAt.HasValue;
+
+    // المتعهد رفع صورة الإثبات
+    public bool ProofSubmitted => ProofSubmittedAt.HasValue;
+
+    // سبب الرفض اللي بيتعرض للمتعهد: بيظهر لو التعهد مرفوض بس
+    public string? RejectionReasonForDonor =>
+        Status == DonationStatus.Rejected ? RejectionReason : null;
 
     // وقت ما اتبعت تذكير الـ 24 ساعة، ووقت ما اتبعت التذكير الأخير قبل الإلغاء.
     // موجودين عشان كل تذكير يتبعت مرة واحدة بس مش مع كل تشغيل للجوب.
@@ -44,6 +92,33 @@ public class InKindDonation
     {
         if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be verified.");
         Status = DonationStatus.Verified;
+
+        // ميعاد إثبات التعهد بيبدأ من لحظة القبول
+        ProofDeadline = DateTime.UtcNow.AddHours(ProofWindowHours);
+    }
+
+    // فحص إن المتعهد يقدر يرفع إثبات دلوقتي. بيتنادى قبل حفظ الملف عشان مايتسابش
+    // ملف يتيم على السيرفر لو الطلب مرفوض.
+    public void EnsureCanSubmitProof(Guid donorId)
+    {
+        if (DonorId != donorId) throw new DomainException("التعهد ده مش بتاعك.");
+        if (Status != DonationStatus.Verified) throw new DomainException("مينفعش ترفع إثبات لتعهد مش مقبول.");
+        if (ProofSubmittedAt.HasValue) throw new DomainException("الإثبات مرفوع بالفعل على التعهد ده.");
+    }
+
+    // رفع صورة إثبات التعهد بعد القبول. القواعد هنا في الدومين عشان تتنفذ في
+    // أي مسار وتتختبر من غير داتابيز.
+    public void SubmitProof(Guid donorId, string proofPhotoUrl, DateTime submittedAtUtc)
+    {
+        EnsureCanSubmitProof(donorId);
+
+        if (string.IsNullOrWhiteSpace(proofPhotoUrl)) throw new DomainException("صورة الإثبات مطلوبة.");
+
+        // الصورة المتأخرة بتتقبل وبتتسجل بوقتها الفعلي، عشان التعهد مايفضلش
+        // معلق من غير إثبات ومفيش طريقة لصاحبه يصلّح. التأخير بيبان من الفرق
+        // بين ProofSubmittedAt وProofDeadline.
+        ProofPhotoUrl = proofPhotoUrl;
+        ProofSubmittedAt = submittedAtUtc;
     }
 
     public void MarkAsDelivered(string deliveryPhotoUrl, bool locationVerificationSkipped = false)
@@ -65,9 +140,12 @@ public class InKindDonation
             ReminderSentAt = DateTime.UtcNow;
     }
 
-    public void Reject()
+    public void Reject(string? reason = null)
     {
         if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be rejected.");
         Status = DonationStatus.Rejected;
+
+        // السبب اختياري: بنشيل المسافات الزايدة، والفاضي بيتخزن null
+        RejectionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
     }
 }

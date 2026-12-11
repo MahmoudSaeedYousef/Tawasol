@@ -34,7 +34,7 @@ public class RejectPledgeCommandHandler(
         try
         {
             // 🚀 التعهد المعلّق ماحجزش كمية، فمفيش RevertPledge هنا
-            pledge.Reject();
+            pledge.Reject(request.Reason);
         }
         catch (DomainException ex)
         {
@@ -50,7 +50,10 @@ public class RejectPledgeCommandHandler(
         {
             var itemName = item?.Name ?? "العنصر";
             var title = "تم رفض تعهدك";
-            var message = $"تم رفض تعهدك بـ ({pledge.Quantity}) من «{itemName}». لو حابب تعرف السبب كلّم فريق واصل.";
+            var message = $"تم رفض تعهدك بـ ({pledge.Quantity}) من «{itemName}»."
+                          + (string.IsNullOrWhiteSpace(pledge.RejectionReason)
+                              ? " لو حابب تعرف السبب كلّم فريق واصل."
+                              : $" السبب: {pledge.RejectionReason}");
 
             var notification = new Notification(donor.Id, title, message, item?.CaseId);
             await notificationRepository.AddAsync(notification, ct);
@@ -71,11 +74,10 @@ public class RejectPledgeCommandHandler(
 
         if (@case != null && item != null)
         {
-            // السبب بيتبعت null دلوقتي لأن مسار الرفض مش بياخد سبب من الحكيم
-            // (نفس مسار رفض التبرع). الحقل جاهز في الحدث ولو اتضاف سبب هيتبعت زي ما هو.
+            // السبب بيتبعت زي ما الحكيم كتبه (أو null لو مفيش سبب)
             await caseUpdateService.NotifyPledgeRejectedAsync(
                 @case.Id, item.Id, pledge.Id, pledge.DonorId,
-                reason: null, itemName: item.Name, quantity: pledge.Quantity);
+                reason: pledge.RejectionReason, itemName: item.Name, quantity: pledge.Quantity);
         }
 
         return Result<bool>.Success(true, "تم رفض التعهد.");

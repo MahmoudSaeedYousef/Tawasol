@@ -12,6 +12,7 @@ using Tawasol.Application.Features.Donations.Commands.DonateToFund;
 using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectPledge;
+using Tawasol.Application.Features.Donations.Commands.SubmitPledgeProof;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
@@ -192,13 +193,37 @@ public static class DonationEndpoints
         })
         .WithName("AcceptPledge");
 
-        // رفض التعهد: مفيش كمية محجوزة ترجع
-        group.MapPatch("/pledges/{id:guid}/reject", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator, CancellationToken ct) =>
+        // رفض التعهد: مفيش كمية محجوزة ترجع.
+        // reason اختياري في الـ query (?reason=...) وبيوصل للمتعهد، والنداء القديم
+        // من غير reason شغال زي ما هو.
+        group.MapPatch("/pledges/{id:guid}/reject", [Authorize(Roles = "Hakim")] async (Guid id, [FromQuery] string? reason, ISender mediator, CancellationToken ct) =>
         {
-            var result = await mediator.Send(new RejectPledgeCommand(id), ct);
+            var result = await mediator.Send(new RejectPledgeCommand(id, reason), ct);
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
         })
         .WithName("RejectPledge");
+
+        // المتعهد بيرفع صورة إثبات التعهد بعد قبول الحكيم.
+        // multipart بصورة واحدة، وصاحب التعهد بيتحدد من التوكن.
+        group.MapPost("/pledges/{id:guid}/proof", [Authorize] async (Guid id, IFormFileCollection files, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        {
+            var donorIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(donorIdClaim)) return Results.Unauthorized();
+
+            var photo = files.FirstOrDefault();
+            if (photo == null || photo.Length == 0)
+                return Results.BadRequest(new[] { "صورة الإثبات مطلوبة." });
+
+            var command = new SubmitPledgeProofCommand(
+                id,
+                Guid.Parse(donorIdClaim),
+                new FileModel(photo.OpenReadStream(), photo.FileName, photo.ContentType));
+
+            var result = await mediator.Send(command, ct);
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
+        })
+        .DisableAntiforgery()
+        .WithName("SubmitPledgeProof");
 
         group.MapGet("/my-history", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
         {

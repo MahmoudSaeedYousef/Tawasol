@@ -172,7 +172,7 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasKey("Key");
 
-                    b.ToTable("AppSettings");
+                    b.ToTable("AppSettings", (string)null);
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
@@ -199,6 +199,10 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<decimal>("CollectedAmount")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CompletionNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -254,10 +258,6 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
-                    b.Property<string>("CompletionNote")
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedBy");
@@ -291,8 +291,8 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<DateTime>("UploadDate")
-                        .HasColumnType("datetime2");
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
 
                     b.Property<string>("OriginalFileName")
                         .HasMaxLength(255)
@@ -309,8 +309,8 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
-                    b.Property<bool>("IsDefault")
-                        .HasColumnType("bit");
+                    b.Property<DateTime>("UploadDate")
+                        .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
@@ -372,7 +372,7 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasIndex("CaseId", "OccurredAt");
 
-                    b.ToTable("CaseEvents");
+                    b.ToTable("CaseEvents", (string)null);
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.CaseItem", b =>
@@ -434,6 +434,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<int>("DonationPurpose")
+                        .HasColumnType("int");
+
                     b.Property<Guid>("DonorId")
                         .HasColumnType("uniqueidentifier");
 
@@ -453,9 +456,6 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<Guid?>("WalletId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("DonationPurpose")
-                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -499,8 +499,20 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<bool>("LocationVerificationSkipped")
                         .HasColumnType("bit");
 
+                    b.Property<DateTime?>("ProofDeadline")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProofPhotoUrl")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ProofSubmittedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
+
+                    b.Property<string>("RejectionReason")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime?>("ReminderSentAt")
                         .HasColumnType("datetime2");

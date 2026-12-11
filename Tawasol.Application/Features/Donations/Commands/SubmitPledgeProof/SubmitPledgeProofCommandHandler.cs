@@ -1,0 +1,48 @@
+using MediatR;
+using Tawasol.Application.Common.Models;
+using Tawasol.Application.Interfaces.Services;
+using Tawasol.Domain.Exceptions;
+using Tawasol.Domain.Interfaces;
+using Tawasol.Domain.Interfaces.Repositories;
+
+namespace Tawasol.Application.Features.Donations.Commands.SubmitPledgeProof;
+
+public class SubmitPledgeProofCommandHandler(
+    IFileService fileService,
+    IInKindDonationRepository inKindDonationRepository,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<SubmitPledgeProofCommand, Result<string>>
+{
+    public async Task<Result<string>> Handle(SubmitPledgeProofCommand request, CancellationToken ct)
+    {
+        var pledge = await inKindDonationRepository.GetByIdAsync(request.PledgeId, ct);
+        if (pledge == null) return Result<string>.Failure("التعهد مش موجود.");
+
+        // الفحص قبل حفظ الملف: لو الطلب مرفوض مايفضلش ملف يتيم على السيرفر
+        try
+        {
+            pledge.EnsureCanSubmitProof(request.DonorId);
+        }
+        catch (DomainException ex)
+        {
+            return Result<string>.Failure(ex.Message);
+        }
+
+        var proofUrl = await fileService.SaveFileAsync(
+            request.Photo.Stream, request.Photo.FileName, "pledge-proofs", ct);
+
+        try
+        {
+            pledge.SubmitProof(request.DonorId, proofUrl, DateTime.UtcNow);
+        }
+        catch (DomainException ex)
+        {
+            return Result<string>.Failure(ex.Message);
+        }
+
+        await inKindDonationRepository.Update(pledge, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+
+        return Result<string>.Success(proofUrl, "تم رفع صورة الإثبات.");
+    }
+}

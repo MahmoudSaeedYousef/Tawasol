@@ -102,7 +102,21 @@ public class GetMyPledgesQueryHandler(IMapper mapper,
                 Status = donation.Status.ToString(), 
             
                 Amount = null, // لأنها مساهمة عينية
-                CreatedAt = donation.CreatedAt
+                CreatedAt = donation.CreatedAt,
+
+                // ميعاد تأكيد التعهد والوقت الباقي (48 ساعة من الإنشاء)،
+                // وبيتعرضوا لو التعهد لسه Pending بس
+                ConfirmDeadline = donation.PendingConfirmationDeadline,
+                HoursLeftToConfirm = donation.PendingHoursLeftToConfirm(DateTime.UtcNow),
+
+                // سبب الرفض بيظهر لو التعهد مرفوض بس
+                RejectionReason = donation.RejectionReasonForDonor,
+
+                // إثبات التعهد: المطلوب والميعاد والصورة
+                RequiresProof = donation.RequiresProof,
+                ProofDeadline = donation.ProofDeadline,
+                ProofSubmitted = donation.ProofSubmitted,
+                ProofPhotoUrl = donation.ProofPhotoUrl
             });
         }
 

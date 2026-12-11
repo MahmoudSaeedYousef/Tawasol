@@ -1,130 +1,95 @@
-# B104 - حقول إثبات التعهد في my-pledges
-# الأساس: 7eb975a8eb3a00f7832c5f4f45a55cdd055e12eb (رأس pre-test)
-# الباتش اللي قبله: B103-pledge-proof-endpoint
-# التطبيق: git apply B104-my-pledges-proof-fields.patch
+# B107 - الإيصال في شاشة المراجعة وفي سجل المتبرع
+# الأساس: 008eaa1afec9fd41a7ef66eedb59b59f4da7d5bb (رأس pre-test)
+# الباتش اللي قبله: B106-donation-receipt-endpoint
+# التطبيق: git apply B107-donation-receipt-surfaces.patch
 #
-diff --git a/Tawasol.Application/DTOs/Donations/MyPledgeDto.cs b/Tawasol.Application/DTOs/Donations/MyPledgeDto.cs
-index c114bed..f4b07ca 100644
---- a/Tawasol.Application/DTOs/Donations/MyPledgeDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/MyPledgeDto.cs
-@@ -20,4 +20,16 @@ public class MyPledgeDto
- 
-     // سبب الرفض. null لو التعهد مش مرفوض أو الحكيم مكنش كتب سبب.
-     public string? RejectionReason { get; set; }
+diff --git a/Tawasol.Application/DTOs/Donations/DonationHistoryDto.cs b/Tawasol.Application/DTOs/Donations/DonationHistoryDto.cs
+index bf37c24..011bf05 100644
+--- a/Tawasol.Application/DTOs/Donations/DonationHistoryDto.cs
++++ b/Tawasol.Application/DTOs/Donations/DonationHistoryDto.cs
+@@ -10,5 +10,6 @@ public record DonationHistoryDto(
+     string? ItemName,
+     string? DeliveryPhotoUrl,
+     Guid? CaseId = null,        // الحالة اللي التبرع عليها، عشان التطبيق يفتحها من السجل
+-    Guid? CaseItemId = null     // بند الحالة للتبرع العيني، عشان يفتح البند
++    Guid? CaseItemId = null,    // بند الحالة للتبرع العيني، عشان يفتح البند
++    string? ReceiptUrl = null   // إيصال التبرع المالي لو المتبرع رفعه
+ );
+diff --git a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
+index 0187a6c..45c8ce3 100644
+--- a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
++++ b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
+@@ -12,5 +12,10 @@ public class PendingDonationDto
+     public Guid? CaseId { get; set; }
+     public string? CaseTitle { get; set; }
+     public string? ProofPictureUrl { get; set; }
 +
-+    // مطلوب من المتعهد يرفع صورة إثبات (التعهد مقبول ومفيش صورة لسه)
-+    public bool RequiresProof { get; set; }
++    // إيصال التبرع اللي المتبرع رفعه (اختياري)، عشان شاشة المراجعة تعرضه
++    public string? ReceiptUrl { get; set; }
++    public string? ReceiptContentType { get; set; }
 +
-+    // آخر وقت لرفع صورة الإثبات (UTC). null لو التعهد لسه ماتقبلش.
-+    public DateTime? ProofDeadline { get; set; }
-+
-+    // المتعهد رفع صورة الإثبات
-+    public bool ProofSubmitted { get; set; }
-+
-+    // رابط صورة الإثبات اللي رفعها المتعهد. null لو لسه مرفعهاش.
-+    public string? ProofPhotoUrl { get; set; }
+     public DateTime CreatedAt { get; set; }
  }
-\ No newline at end of file
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetMyPledges/GetMyPledgesQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetMyPledges/GetMyPledgesQueryHandler.cs
-index a0cec9a..5029d50 100644
---- a/Tawasol.Application/Features/Donations/Queries/GetMyPledges/GetMyPledgesQueryHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Queries/GetMyPledges/GetMyPledgesQueryHandler.cs
-@@ -110,7 +110,13 @@ public class GetMyPledgesQueryHandler(IMapper mapper,
-                 HoursLeftToConfirm = donation.PendingHoursLeftToConfirm(DateTime.UtcNow),
- 
-                 // سبب الرفض بيظهر لو التعهد مرفوض بس
--                RejectionReason = donation.RejectionReasonForDonor
-+                RejectionReason = donation.RejectionReasonForDonor,
-+
-+                // إثبات التعهد: المطلوب والميعاد والصورة
-+                RequiresProof = donation.RequiresProof,
-+                ProofDeadline = donation.ProofDeadline,
-+                ProofSubmitted = donation.ProofSubmitted,
-+                ProofPhotoUrl = donation.ProofPhotoUrl
-             });
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetDonorHistory/GetDonorHistoryQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetDonorHistory/GetDonorHistoryQueryHandler.cs
+index 2815994..997ccd0 100644
+--- a/Tawasol.Application/Features/Donations/Queries/GetDonorHistory/GetDonorHistoryQueryHandler.cs
++++ b/Tawasol.Application/Features/Donations/Queries/GetDonorHistory/GetDonorHistoryQueryHandler.cs
+@@ -45,7 +45,8 @@ public class GetDonorHistoryQueryHandler(
+                 null,
+                 t.ProofPictureUrl, // Include ProofPictureUrl as a fallback, though technically for donors it's their proof, not delivery
+                 t.CaseId,
+-                null
++                null,
++                t.ReceiptUrl
+             ));
          }
  
-diff --git a/Tawasol.Domain/Entities/InKindDonation.cs b/Tawasol.Domain/Entities/InKindDonation.cs
-index ec90bc6..eb7c557 100644
---- a/Tawasol.Domain/Entities/InKindDonation.cs
-+++ b/Tawasol.Domain/Entities/InKindDonation.cs
-@@ -53,6 +53,13 @@ public class InKindDonation
-     public int? PendingHoursLeftToConfirm(DateTime nowUtc) =>
-         Status == DonationStatus.Pending ? HoursLeftToConfirm(nowUtc) : null;
- 
-+    // المتعهد لسه مطلوب منه يرفع صورة الإثبات: التعهد مقبول ومفيش صورة
-+    public bool RequiresProof =>
-+        Status == DonationStatus.Verified && !ProofSubmittedAt.HasValue;
-+
-+    // المتعهد رفع صورة الإثبات
-+    public bool ProofSubmitted => ProofSubmittedAt.HasValue;
-+
-     // سبب الرفض اللي بيتعرض للمتعهد: بيظهر لو التعهد مرفوض بس
-     public string? RejectionReasonForDonor =>
-         Status == DonationStatus.Rejected ? RejectionReason : null;
-diff --git a/Tawasol.Tests/Domain/InKindDonationProofViewTests.cs b/Tawasol.Tests/Domain/InKindDonationProofViewTests.cs
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
+index 425f8c4..bc6a104 100644
+--- a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
++++ b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
+@@ -39,6 +39,8 @@ public class GetPendingDonationsQueryHandler(
+                 CaseId = donation.CaseId,
+                 CaseTitle = caseTitle,
+                 ProofPictureUrl = donation.ProofPictureUrl,
++                ReceiptUrl = donation.ReceiptUrl,
++                ReceiptContentType = donation.ReceiptContentType,
+                 CreatedAt = donation.CreatedAt
+             });
+         }
+diff --git a/Tawasol.Tests/Application/ReceiptVisibilityTests.cs b/Tawasol.Tests/Application/ReceiptVisibilityTests.cs
 new file mode 100644
-index 0000000..58b0082
+index 0000000..f874911
 --- /dev/null
-+++ b/Tawasol.Tests/Domain/InKindDonationProofViewTests.cs
-@@ -0,0 +1,60 @@
-+using Tawasol.Domain.Entities;
-+using Tawasol.Domain.Enums;
++++ b/Tawasol.Tests/Application/ReceiptVisibilityTests.cs
+@@ -0,0 +1,30 @@
++using Tawasol.Application.DTOs.Cases;
++using Tawasol.Application.DTOs.Donations;
 +using Xunit;
 +
-+namespace Tawasol.Tests.Domain;
++namespace Tawasol.Tests.Application;
 +
-+// اللي بيتعرض في «تعهداتي» عن إثبات التعهد
-+public class InKindDonationProofViewTests
++// الإيصال بيظهر في شاشة مراجعة الحكيم وفي سجل المتبرع نفسه بس،
++// ومش بيظهر في تفاصيل الحالة اللي أي متصفح بيشوفها.
++public class ReceiptVisibilityTests
 +{
-+    private static readonly Guid DonorId = Guid.NewGuid();
-+
-+    private static InKindDonation Pledge() =>
-+        new(DonorId, Guid.NewGuid(), ItemCondition.New, 1);
-+
 +    [Fact]
-+    public void A_pending_pledge_does_not_ask_for_a_proof_yet()
++    public void The_review_screen_carries_the_receipt()
 +    {
-+        var pledge = Pledge();
-+
-+        Assert.False(pledge.RequiresProof);
-+        Assert.False(pledge.ProofSubmitted);
-+        Assert.Null(pledge.ProofDeadline);
++        Assert.NotNull(typeof(PendingDonationDto).GetProperty("ReceiptUrl"));
++        Assert.NotNull(typeof(PendingDonationDto).GetProperty("ReceiptContentType"));
 +    }
 +
 +    [Fact]
-+    public void An_accepted_pledge_asks_for_a_proof_and_shows_the_deadline()
++    public void The_donor_history_carries_the_receipt()
 +    {
-+        var pledge = Pledge();
-+
-+        pledge.Verify();
-+
-+        Assert.True(pledge.RequiresProof);
-+        Assert.False(pledge.ProofSubmitted);
-+        Assert.NotNull(pledge.ProofDeadline);
++        Assert.NotNull(typeof(DonationHistoryDto).GetProperty("ReceiptUrl"));
 +    }
 +
 +    [Fact]
-+    public void A_pledge_with_a_proof_no_longer_asks_for_one()
++    public void The_case_donation_details_do_not_carry_the_receipt()
 +    {
-+        var pledge = Pledge();
-+        pledge.Verify();
-+
-+        pledge.SubmitProof(DonorId, "proofs/a.jpg", DateTime.UtcNow);
-+
-+        Assert.False(pledge.RequiresProof);
-+        Assert.True(pledge.ProofSubmitted);
-+        Assert.Equal("proofs/a.jpg", pledge.ProofPhotoUrl);
-+    }
-+
-+    [Fact]
-+    public void A_delivered_pledge_does_not_ask_for_a_proof()
-+    {
-+        var pledge = Pledge();
-+        pledge.Verify();
-+
-+        pledge.MarkAsDelivered("deliveries/a.jpg");
-+
-+        Assert.False(pledge.RequiresProof);
++        Assert.Null(typeof(DonationDto).GetProperty("ReceiptUrl"));
++        Assert.Null(typeof(DonationDto).GetProperty("ReceiptContentType"));
 +    }
 +}

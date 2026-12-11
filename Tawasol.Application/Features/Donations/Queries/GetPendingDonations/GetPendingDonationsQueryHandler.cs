@@ -39,6 +39,8 @@ public class GetPendingDonationsQueryHandler(
                 CaseId = donation.CaseId,
                 CaseTitle = caseTitle,
                 ProofPictureUrl = donation.ProofPictureUrl,
+                ReceiptUrl = donation.ReceiptUrl,
+                ReceiptContentType = donation.ReceiptContentType,
                 CreatedAt = donation.CreatedAt
             });
         }

@@ -13,6 +13,7 @@ using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectPledge;
 using Tawasol.Application.Features.Donations.Commands.SubmitPledgeProof;
+using Tawasol.Application.Features.Donations.Commands.UploadDonationReceipt;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
@@ -224,6 +225,28 @@ public static class DonationEndpoints
         })
         .DisableAntiforgery()
         .WithName("SubmitPledgeProof");
+
+        // إيصال التبرع المالي (اختياري): المتبرع بيرفعه أو يستبدله قبل المراجعة.
+        // multipart بملف واحد، وصاحب التبرع بيتحدد من التوكن.
+        group.MapPost("/{id:guid}/receipt", [Authorize] async (Guid id, IFormFileCollection files, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        {
+            var donorIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(donorIdClaim)) return Results.Unauthorized();
+
+            var file = files.FirstOrDefault();
+            if (file == null || file.Length == 0)
+                return Results.BadRequest(new[] { "ملف الإيصال مطلوب." });
+
+            var command = new UploadDonationReceiptCommand(
+                id,
+                Guid.Parse(donorIdClaim),
+                new FileModel(file.OpenReadStream(), file.FileName, file.ContentType));
+
+            var result = await mediator.Send(command, ct);
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
+        })
+        .DisableAntiforgery()
+        .WithName("UploadDonationReceipt");
 
         group.MapGet("/my-history", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
         {

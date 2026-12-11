@@ -10,5 +10,6 @@ public record DonationHistoryDto(
     string? ItemName,
     string? DeliveryPhotoUrl,
     Guid? CaseId = null,        // الحالة اللي التبرع عليها، عشان التطبيق يفتحها من السجل
-    Guid? CaseItemId = null     // بند الحالة للتبرع العيني، عشان يفتح البند
+    Guid? CaseItemId = null,    // بند الحالة للتبرع العيني، عشان يفتح البند
+    string? ReceiptUrl = null   // إيصال التبرع المالي لو المتبرع رفعه
 );

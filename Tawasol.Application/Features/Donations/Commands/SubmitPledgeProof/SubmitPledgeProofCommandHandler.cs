@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
@@ -28,8 +29,16 @@ public class SubmitPledgeProofCommandHandler(
             return Result<string>.Failure(ex.Message);
         }
 
-        var proofUrl = await fileService.SaveFileAsync(
-            request.Photo.Stream, request.Photo.FileName, "pledge-proofs", ct);
+        string proofUrl;
+        try
+        {
+            proofUrl = await fileService.SaveFileAsync(
+                request.Photo.Stream, request.Photo.FileName, "pledge-proofs", ct);
+        }
+        catch (DomainException ex)
+        {
+            return Result<string>.Failure(UploadErrors.ToArabic(ex));
+        }
 
         try
         {

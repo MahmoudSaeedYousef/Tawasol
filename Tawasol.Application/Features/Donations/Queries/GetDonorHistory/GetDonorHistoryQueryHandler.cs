@@ -45,7 +45,8 @@ public class GetDonorHistoryQueryHandler(
                 null,
                 t.ProofPictureUrl, // Include ProofPictureUrl as a fallback, though technically for donors it's their proof, not delivery
                 t.CaseId,
-                null
+                null,
+                t.ReceiptUrl
             ));
         }
 

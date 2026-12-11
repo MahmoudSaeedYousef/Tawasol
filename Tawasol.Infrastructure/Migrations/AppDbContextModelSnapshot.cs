@@ -446,6 +446,15 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<string>("ProofPictureUrl")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ReceiptContentType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ReceiptUploadedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReceiptUrl")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");

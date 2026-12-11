@@ -18,6 +18,13 @@ public class Donation
     public Guid? WalletId { get; private set; }
     
     public string? ProofPictureUrl { get; private set; }
+
+    // إيصال التبرع (اختياري): المتبرع بيرفعه بعد إنشاء التبرع، وممكن يستبدله
+    // لحد ما الحكيم يراجعه. حاجة تانية غير ProofPictureUrl اللي بتتبعت مع الإنشاء.
+    public string? ReceiptUrl { get; private set; }
+    public string? ReceiptContentType { get; private set; }
+    public DateTime? ReceiptUploadedAt { get; private set; }
+
     public DateTime CreatedAt { get; private set; }
 
     // المتبرع اختار يخفي هويته: الاسم بيتحجب عن الناس، والمبلغ بيفضل ظاهر،
@@ -86,6 +93,31 @@ public class Donation
             CaseItemId = caseItemId,
             CreatedAt = DateTime.UtcNow
         };
+    }
+
+    // المتبرع لسه يقدر يرفع أو يستبدل الإيصال: تبرع مالي لسه مستني المراجعة
+    public bool CanChangeReceipt =>
+        Type == DonationType.Financial && Status == DonationStatus.Pending;
+
+    // فحص إن المتبرع يقدر يرفع إيصال دلوقتي. بيتنادى قبل حفظ الملف عشان مايتسابش
+    // ملف يتيم على السيرفر لو الطلب مرفوض.
+    public void EnsureCanSetReceipt(Guid donorId)
+    {
+        if (DonorId != donorId) throw new DomainException("التبرع ده مش بتاعك.");
+        if (Type != DonationType.Financial) throw new DomainException("الإيصال بيتضاف للتبرعات المالية بس.");
+        if (Status != DonationStatus.Pending) throw new DomainException("الإيصال مبيتغيرش بعد ما التبرع يتراجع.");
+    }
+
+    // رفع الإيصال أو استبداله قبل المراجعة
+    public void SetReceipt(Guid donorId, string receiptUrl, string? receiptContentType, DateTime uploadedAtUtc)
+    {
+        EnsureCanSetReceipt(donorId);
+
+        if (string.IsNullOrWhiteSpace(receiptUrl)) throw new DomainException("ملف الإيصال مطلوب.");
+
+        ReceiptUrl = receiptUrl;
+        ReceiptContentType = receiptContentType;
+        ReceiptUploadedAt = uploadedAtUtc;
     }
 
     public void Verify()

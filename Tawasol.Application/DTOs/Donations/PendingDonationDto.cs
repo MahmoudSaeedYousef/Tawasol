@@ -12,5 +12,10 @@ public class PendingDonationDto
     public Guid? CaseId { get; set; }
     public string? CaseTitle { get; set; }
     public string? ProofPictureUrl { get; set; }
+
+    // إيصال التبرع اللي المتبرع رفعه (اختياري)، عشان شاشة المراجعة تعرضه
+    public string? ReceiptUrl { get; set; }
+    public string? ReceiptContentType { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }

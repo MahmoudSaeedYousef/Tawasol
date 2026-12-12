@@ -36,6 +36,17 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
             .ToListAsync(ct);
     }
 
+    public Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default)
+    {
+        return context.Donations.AnyAsync(d => d.ReferenceCode == referenceCode, ct);
+    }
+
+    public Task<int> CountGuestDonationsAsync(string fingerprint, DateTime sinceUtc, CancellationToken ct = default)
+    {
+        return context.Donations
+            .CountAsync(d => d.GuestFingerprint == fingerprint && d.CreatedAt >= sinceUtc, ct);
+    }
+
     public Task<decimal> SumPendingByCaseAsync(Guid caseId, CancellationToken ct = default)
     {
         return context.Donations

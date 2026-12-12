@@ -4,8 +4,13 @@ namespace Tawasol.Application.DTOs.Donations;
 public class PendingDonationDto
 {
     public Guid Id { get; set; }
-    public Guid DonorId { get; set; }
+    // null = تبرع ضيف من غير حساب
+    public Guid? DonorId { get; set; }
     public string DonorName { get; set; } = string.Empty;
+
+    // تبرع ضيف: مجهول، والكود المرجعي هو اللي الحكيم بيطابق بيه التحويل
+    public bool IsGuestDonation { get; set; }
+    public string? ReferenceCode { get; set; }
     // الحكيم بيشوف الاسم الحقيقي دايماً، والعلم ده للعرض بس
     public bool IsAnonymous { get; set; }
     public decimal Amount { get; set; }

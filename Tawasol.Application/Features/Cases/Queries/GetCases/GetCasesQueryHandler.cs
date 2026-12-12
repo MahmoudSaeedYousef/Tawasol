@@ -41,7 +41,10 @@ public class GetCasesQueryHandler(
             ct);
 
         var creatorIds = result.Cases.Select(c => c.CreatedBy);
-        var donorIds = result.Cases.SelectMany(c => c.Donations.Select(d => d.DonorId));
+        var donorIds = result.Cases
+            .SelectMany(c => c.Donations.Select(d => d.DonorId))
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value);
         
         var allRequiredUserIds = creatorIds.Concat(donorIds).Distinct().ToList();
 
@@ -54,8 +57,8 @@ public class GetCasesQueryHandler(
         {
             var caseDto = mapper.Map<CaseResponseDto>(c);
 
-            // عدد المتبرعين المختلفين: نفس المتبرع أكتر من مرة بيتحسب مرة.
-            caseDto.DonorsCount = c.Donations.Select(d => d.DonorId).Distinct().Count();
+            // عدد المتبرعين: القاعدة في الدومين (تبرع الضيف مايتحسبش قبل التأكيد)
+            caseDto.DonorsCount = c.DonorsCount;
 
             // المتعهد بيه من التبرعات المعلقة نفسها، عشان يشمل أي تبرع قديم
             caseDto.PledgedAmount = c.PledgedAmountFromDonations;
@@ -68,9 +71,11 @@ public class GetCasesQueryHandler(
             {
                 caseDto.Donations = caseDto.Donations.Select(donationDto => 
                 {
-                    var donorName = usersMap.TryGetValue(donationDto.DonorId, out var name) 
-                        ? name 
-                        : "فاعل خير";
+                    // تبرع الضيف مالوش حساب ولا اسم
+                    var donorName = donationDto.DonorId.HasValue
+                        && usersMap.TryGetValue(donationDto.DonorId.Value, out var name)
+                            ? name
+                            : "فاعل خير";
 
                     // نفس قاعدة التفاصيل: الحقيقي للحكيم ولصاحب التبرع، والبديل لغيرهما
                     donationDto.DonorName = DonorVisibility.ResolveName(

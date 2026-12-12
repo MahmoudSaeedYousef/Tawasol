@@ -60,7 +60,10 @@ public class DonationConfirmationExpiryJob(
     {
         var ct = CancellationToken.None;
 
-        var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
+        // تبرع الضيف مالوش حساب، فمفيش حد يتبعتله تذكير
+        var donor = donation.DonorId.HasValue
+            ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
+            : null;
         if (donor == null)
         {
             // مفيش مستخدم يتبعتله: بنعلّم التعهد عشان الجوب مايفضلش يحاول كل ساعة
@@ -126,14 +129,20 @@ public class DonationConfirmationExpiryJob(
             if (donation.CaseId.HasValue)
             {
                 owningCase = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
-                owningCase?.ReleasePledge(donation.Amount ?? 0);
+
+                // تبرع الضيف عمره ما دخل في المتعهد بيه، فمفيش حاجة تتحرر منه
+                if (!donation.IsGuestDonation)
+                    owningCase?.ReleasePledge(donation.Amount ?? 0);
             }
 
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
 
             // إشعار المتعهد بالتحرير
-            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
+            // تبرع الضيف مالوش حساب، فمفيش حد يتبعتله تذكير
+        var donor = donation.DonorId.HasValue
+            ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
+            : null;
             if (donor != null)
             {
                 var title = "اتلغى تعهدك";

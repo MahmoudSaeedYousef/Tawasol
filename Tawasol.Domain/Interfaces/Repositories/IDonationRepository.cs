@@ -21,6 +21,12 @@ public interface IDonationRepository
     // الداتابيز نفسها عشان بوابة التعهد ما تتأثرش بعمود قديم.
     Task<decimal> SumPendingByCaseAsync(Guid caseId, CancellationToken ct = default);
 
+    // هل الكود المرجعي مستخدم في تبرع ضيف قبل كده؟ (العمود فريد، ودي فحص مبكر)
+    Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default);
+
+    // عدد تبرعات الضيف من نفس البصمة بعد وقت معين (السقف اليومي)
+    Task<int> CountGuestDonationsAsync(string fingerprint, DateTime sinceUtc, CancellationToken ct = default);
+
     // عدد التعهدات المالية اللي لسه مستنية تأكيد الحكيم على حالة معينة.
     // بيتستخدم لمنع إقفال الحالة وفي طابور المراجعة.
     Task<int> CountPendingByCaseAsync(Guid caseId, CancellationToken ct = default);

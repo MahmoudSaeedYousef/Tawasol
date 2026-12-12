@@ -20,7 +20,10 @@ public class GetPendingDonationsQueryHandler(
         // الأقدم الأول، عشان اللي مستني أطول وقت يتراجع الأول
         foreach (var donation in pendingDonations.OrderBy(d => d.CreatedAt))
         {
-            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
+            // تبرع الضيف مالوش حساب ولا اسم، والكود المرجعي هو اللي بيطابق بيه
+            var donor = donation.DonorId.HasValue
+                ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
+                : null;
 
             string? caseTitle = null;
             if (donation.CaseId.HasValue)
@@ -33,7 +36,9 @@ public class GetPendingDonationsQueryHandler(
             {
                 Id = donation.Id,
                 DonorId = donation.DonorId,
-                DonorName = donor?.FullName ?? "متبرع",
+                DonorName = donation.IsGuestDonation ? "تبرع ضيف" : donor?.FullName ?? "متبرع",
+                IsGuestDonation = donation.IsGuestDonation,
+                ReferenceCode = donation.ReferenceCode,
                 IsAnonymous = donation.IsAnonymous,
                 Amount = donation.Amount ?? 0,
                 CaseId = donation.CaseId,

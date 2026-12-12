@@ -7,7 +7,22 @@ namespace Tawasol.Domain.Entities;
 public class Donation
 {
     public Guid Id { get; private set; }
-    public Guid DonorId { get; private set; }
+
+    // المتبرع المسجل. null = تبرع ضيف من غير حساب.
+    public Guid? DonorId { get; private set; }
+
+    // تبرع ضيف: من غير أي بيانات شخصية خالص (مفيش اسم ولا رقم).
+    // القيمة دي هي اللي بتفرّق بين تبرع ضيف وبين سطر ناقص، وهي كمان اللي
+    // بتستثنيه من الحسابات العامة (المتعهد بيه وعدد المتبرعين) لحد ما الحكيم يأكده.
+    public bool IsGuestDonation { get; private set; }
+
+    // الكود المرجعي القصير لتبرع الضيف: بيتقال للضيف بعد التبرع،
+    // والحكيم بيطابق بيه التحويل في طابور المراجعة.
+    public string? ReferenceCode { get; private set; }
+
+    // بصمة تقنية للجهاز/العنوان (هاش مش بيانات شخصية، ومبتظهرش في أي رد):
+    // بتمنع نفس الجهاز يعمل تبرعات ضيف بالمئات في يوم واحد.
+    public string? GuestFingerprint { get; private set; }
     public DonationType Type { get; private set; }
     public DonationStatus Status { get; set; }
     public decimal? Amount { get; private set; }
@@ -70,6 +85,7 @@ public class Donation
         IsAnonymous = isAnonymous;
         DonationPurpose = purpose;
         CreatedAt = DateTime.UtcNow;
+        EnsureDonorIdentity();
     }
 
     // Financial Donation Factory
@@ -79,7 +95,7 @@ public class Donation
         if (amount <= 0) throw new DomainException("Donation amount must be positive.");
         if (caseId == null && walletId == null) throw new DomainException("Financial donation must target a case or a wallet.");
 
-        return new Donation
+        var donation = new Donation
         {
             Id = Guid.NewGuid(),
             DonorId = donorId,
@@ -93,6 +109,68 @@ public class Donation
             DonationPurpose = purpose,
             CreatedAt = DateTime.UtcNow
         };
+
+        donation.EnsureDonorIdentity();
+
+        return donation;
+    }
+
+    // تبرع ضيف: نفس مسار التبرع المالي (Pending لحد ما الحكيم يأكد التحويل)،
+    // بس من غير أي حساب ومن غير أي بيانات شخصية. اللي بيعرّفه هو الكود
+    // المرجعي القصير اللي بيتقال للضيف وبيظهر للحكيم في طابور المراجعة.
+    public static Donation CreateGuest(
+        decimal amount,
+        Guid caseId,
+        string referenceCode,
+        string? guestFingerprint = null,
+        DonationPurpose purpose = DonationPurpose.Sadaqa)
+    {
+        if (amount <= 0) throw new DomainException("مبلغ التبرع لازم يكون أكبر من صفر.");
+        if (caseId == Guid.Empty) throw new DomainException("التبرع لازم يكون على حالة.");
+        if (!GuestReferenceCode.IsValid(referenceCode))
+            throw new DomainException("الكود المرجعي لازم يكون من ٦ لـ ٨ حروف من غير 0 و1 وO وI.");
+
+        var donation = new Donation
+        {
+            Id = Guid.NewGuid(),
+            DonorId = null,
+            IsGuestDonation = true,
+            ReferenceCode = GuestReferenceCode.Normalize(referenceCode),
+            GuestFingerprint = guestFingerprint,
+            Type = DonationType.Financial,
+            Status = DonationStatus.Pending,
+            Amount = amount,
+            CaseId = caseId,
+            // تبرع الضيف من غير صورة إثبات ومن غير أي بيانات شخصية
+            IsAnonymous = true,
+            DonationPurpose = purpose,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        donation.EnsureDonorIdentity();
+
+        return donation;
+    }
+
+    // قاعدة الهوية: كل تبرع إما لحساب مسجل أو تبرع ضيف، واحد بس من الاتنين.
+    // تبرع الضيف لازم يكون معاه كود مرجعي، والمسجل لازم يكون معاه DonorId.
+    private void EnsureDonorIdentity()
+    {
+        var hasUser = DonorId.HasValue && DonorId.Value != Guid.Empty;
+
+        if (IsGuestDonation)
+        {
+            if (hasUser)
+                throw new DomainException("تبرع الضيف مينفعش يتربط بحساب.");
+
+            if (!GuestReferenceCode.IsValid(ReferenceCode))
+                throw new DomainException("تبرع الضيف لازم يكون معاه كود مرجعي من ٤ لـ ٦ أرقام.");
+
+            return;
+        }
+
+        if (!hasUser)
+            throw new DomainException("التبرع لازم يكون لحساب مسجل أو تبرع ضيف بكود مرجعي.");
     }
 
     // الخزنة اللي الفلوس لازم تتحط فيها: بتتحسب من الغرض ووجود الحالة،
@@ -103,7 +181,7 @@ public class Donation
     // In-Kind Donation Factory
     public static Donation CreateInKind(Guid donorId, Guid caseItemId)
     {
-        return new Donation
+        var donation = new Donation
         {
             Id = Guid.NewGuid(),
             DonorId = donorId,
@@ -112,6 +190,10 @@ public class Donation
             CaseItemId = caseItemId,
             CreatedAt = DateTime.UtcNow
         };
+
+        donation.EnsureDonorIdentity();
+
+        return donation;
     }
 
     // المتبرع لسه يقدر يرفع أو يستبدل الإيصال: تبرع مالي لسه مستني المراجعة

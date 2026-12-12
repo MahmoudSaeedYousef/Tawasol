@@ -7,6 +7,14 @@ public class DonationOptions
 {
     public const string SectionName = "Donations";
 
+    // أقل وأقصى مبلغ لتبرع الضيف: حماية من التبرعات الوهمية الصغيرة،
+    // وسقف للمرة الواحدة. المسجل مش داخل في الحدود دي.
+    public decimal GuestMinAmount { get; set; } = 10m;
+    public decimal GuestMaxAmount { get; set; } = 50_000m;
+
+    // أقصى عدد تبرعات ضيف من نفس الجهاز/العنوان في ٢٤ ساعة
+    public int GuestDailyCap { get; set; } = 10;
+
     // إيصال التحويل إلزامي مع تعهد الحالة. مقفول افتراضياً عشان النسخ القديمة
     // من الموبايل (اللي مش بتبعت إيصال مع التعهد) ماتتكسرش، وبيتفتح لما
     // الموبايل الجديد ينزل.

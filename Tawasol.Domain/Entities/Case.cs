@@ -177,10 +177,21 @@ public class Case
 
     // المتعهد بيه محسوب من التبرعات نفسها: مجموع التبرعات المالية المعلقة.
     // ده اللي بيتعرض في الرد، عشان مايفرقش لو العمود اتأخر أو اتملا بباك-فيل.
+    // تبرع الضيف مستثنى: مجهول ومش مؤكد، فمش بيدخل في رقم بيتعرض للناس
+    // ولا في شريط التقدم قبل ما الحكيم يأكد التحويل.
     public decimal PledgedAmountFromDonations =>
         Donations
-            .Where(d => d.Type == DonationType.Financial && d.Status == DonationStatus.Pending)
+            .Where(d => d.Type == DonationType.Financial
+                        && d.Status == DonationStatus.Pending
+                        && !d.IsGuestDonation)
             .Sum(d => d.Amount ?? 0);
+
+    // عدد المتبرعين: المتبرع المسجل بيتحسب مرة واحدة مهما تبرع، وتبرع الضيف
+    // بيتحسب متبرع لوحده بس بعد ما الحكيم يأكد التحويل. المعلق مش داخل الحساب.
+    public int DonorsCount =>
+        Donations.Where(d => d.DonorId.HasValue).Select(d => d.DonorId!.Value).Distinct().Count()
+        + Donations.Count(d => d.IsGuestDonation
+                               && d.Status is DonationStatus.Verified or DonationStatus.Delivered);
 
     // إصلاح العمود من التبرعات: بيتنادى قبل التعهد الجديد عشان البوابة تشوف
     // الحقيقة لو العمود قديم أو ناقص

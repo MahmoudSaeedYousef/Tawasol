@@ -34,7 +34,7 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
 
         // عدد المتبرعين المختلفين: شاشة التفاصيل كانت بترجعه صفر دايمًا
         // (كان بيتحسب في قايمة الحالات بس)، والزائر بيشوفه في الشكل العام
-        response.DonorsCount = @case.Donations.Select(d => d.DonorId).Distinct().Count();
+        response.DonorsCount = @case.DonorsCount;
 
         var creator = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
         response.CreatorName = creator?.FullName ?? "مستخدم غير معروف";
@@ -45,15 +45,21 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
         // مش موجود (حساب محذوف) عشان الموبايل يحط الـ fallback بتاعه.
         if (response.Donations.Count != 0)
         {
-            var donorIds = response.Donations.Select(d => d.DonorId).Distinct().ToList();
+            var donorIds = response.Donations
+                .Where(d => d.DonorId.HasValue)
+                .Select(d => d.DonorId!.Value)
+                .Distinct()
+                .ToList();
             var donors = await userRepository.GetByIdsAsync(donorIds, ct);
             var donorsMap = donors.ToDictionary(u => u.Id, u => u.FullName);
 
             foreach (var donation in response.Donations)
             {
-                var donorName = donorsMap.TryGetValue(donation.DonorId, out var name)
-                    ? name
-                    : string.Empty;
+                // تبرع الضيف مالوش حساب ولا اسم
+                var donorName = donation.DonorId.HasValue
+                    && donorsMap.TryGetValue(donation.DonorId.Value, out var name)
+                        ? name
+                        : string.Empty;
 
                 // الاسم الحقيقي للحكيم ولصاحب التبرع، والنص البديل لأي حد تاني
                 donation.DonorName = DonorVisibility.ResolveName(

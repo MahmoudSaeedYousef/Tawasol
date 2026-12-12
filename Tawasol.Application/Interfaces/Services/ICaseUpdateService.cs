@@ -42,10 +42,10 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyCaseReportSubmittedAsync(Guid caseId, Guid reportId, bool isUrgent, int photoCount, DateTime createdAt);
         Task NotifyCaseResearchRequestedAsync(Guid caseId, Guid requestedBy);
         // اسم المتبرع زي التعهد: للحكيم وللمتبرع بس.
-        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId, string? donorName = null, string? caseTitle = null);
-        Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId, decimal amount = 0);
-        Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId);
-        Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId);
+        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid? donorId, string? donorName = null, string? caseTitle = null);
+        Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid? donorId, decimal amount = 0);
+        Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid? donorId);
+        Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId);
         // اسم البند للشريط الطاير، و DonorId بيفضل للحكيم وللمتبرع بس.
         Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId, string? itemName = null);
         Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message);

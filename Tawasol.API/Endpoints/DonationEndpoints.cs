@@ -10,6 +10,7 @@ using Tawasol.Application.Features.Donations.Commands.ConfirmDelivery;
 using Tawasol.Application.Features.Donations.Commands.Donate;
 using Tawasol.Application.Features.Donations.Commands.DonateToFund;
 using Tawasol.Application.Features.Donations.Commands.ExtendDonationDeadline;
+using Tawasol.Application.Features.Donations.Commands.GuestDonate;
 using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectPledge;
@@ -34,6 +35,37 @@ public static class DonationEndpoints
     public static void MapDonationEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/donations");
+
+        // تبرع ضيف من غير تسجيل: الحالة والمبلغ بس، والرد فيه الكود المرجعي
+        // اللي الضيف بيقوله للحكيم عشان يطابق التحويل.
+        // المسار عام ومحدود بمعدل طلبات لكل عنوان، ومفيش فيه أي بيانات شخصية.
+        group.MapPost("/guest", async ([FromBody] GuestDonateRequestDto body, HttpContext http, ISender mediator, CancellationToken ct) =>
+            {
+                // بصمة تقنية (هاش) للسقف اليومي: العنوان، ومعرّف الجهاز لو الموبايل بعته
+                var fingerprint = GuestFingerprint.Compute(
+                    http.Connection.RemoteIpAddress?.ToString(),
+                    http.Request.Headers["X-Device-Id"].FirstOrDefault());
+
+                var result = await mediator.Send(new GuestDonateCommand(body.CaseId, body.Amount, fingerprint), ct);
+
+                if (result.IsSuccess)
+                    return Results.Ok(result);
+
+                // أكواد واضحة للموبايل: 404 مش موجودة، 409 مقفولة، 429 محاولات كتير، 400 مدخلات
+                return result.Errors?.FirstOrDefault() switch
+                {
+                    GuestDonateCommandHandler.CaseNotFound =>
+                        Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+                    GuestDonateCommandHandler.CaseNotOpen =>
+                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+                    GuestDonateCommandHandler.TooMany =>
+                        Results.Json(result, statusCode: StatusCodes.Status429TooManyRequests),
+                    _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
+                };
+            })
+            .AllowAnonymous()
+            .RequireRateLimiting("guest-donation")
+            .WithName("GuestDonate");
 
         // Existing Financial Donation
         group.MapPost("/", [Authorize] async (IFormCollection form, ClaimsPrincipal user, ISender mediator) =>

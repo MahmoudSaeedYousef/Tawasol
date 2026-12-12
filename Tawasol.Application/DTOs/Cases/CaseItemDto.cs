@@ -19,7 +19,10 @@ public record CaseItemDto(
 public class DonationDto
 {
     public Guid Id { get; set; }
-    public Guid DonorId { get; set; }
+    // null = تبرع ضيف من غير حساب
+    public Guid? DonorId { get; set; }
+    // تبرع ضيف: مجهول ومش بيدخل في المتعهد بيه ولا عدد المتبرعين قبل تأكيد الحكيم
+    public bool IsGuestDonation { get; set; }
     // الاسم الجاهز للعرض: الحقيقي للحكيم ولصاحب التبرع، والنص البديل لغيرهما
     public string DonorName { get; set; } = string.Empty;
     // هل المتبرع فعّل إخفاء هويته؟ (عشان الشاشة تعرض «تبرع جديد بـ» بالشكل الصح)

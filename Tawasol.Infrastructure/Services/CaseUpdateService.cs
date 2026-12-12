@@ -250,12 +250,16 @@ namespace Tawasol.Infrastructure.Services
 
         // نفس تقسيم التعهد: الاسم للحكيم وللمتبرع بس، ومجموعة الحالة بتاخد نسخة
         // من غير اسم المتبرع ومن غير الـ id بتاعه.
-        public async Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId, string? donorName = null, string? caseTitle = null)
+        public async Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid? donorId, string? donorName = null, string? caseTitle = null)
         {
+            // تبرع الضيف مالوش مستخدم يتبعت له، فبتروح للحكيم ومجموعة الحالة بس
+            var donorGroups = new List<string> { RealtimeGroups.Role("Hakim") };
+            if (donorId.HasValue) donorGroups.Add(RealtimeGroups.User(donorId.Value));
+
             await PublishAsync(
                 new CaseEventEnvelope("DonationVerified", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { DonationId = donationId, CaseId = caseId, Amount = amount, CollectedAmount = collectedAmount, DonorId = donorId, DonorName = donorName, Title = caseTitle }),
-                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+                donorGroups.ToArray());
 
             if (caseId.HasValue)
             {
@@ -268,12 +272,15 @@ namespace Tawasol.Infrastructure.Services
 
         // نفس تقسيم التعهد المرفوض: DonorId والسبب للحكيم وللمتبرع نفسه بس،
         // ومجموعة الحالة بتاخد السبب من غير DonorId.
-        public async Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId, decimal amount = 0)
+        public async Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid? donorId, decimal amount = 0)
         {
+            var donorGroups = new List<string> { RealtimeGroups.Role("Hakim") };
+            if (donorId.HasValue) donorGroups.Add(RealtimeGroups.User(donorId.Value));
+
             await PublishAsync(
                 new CaseEventEnvelope("DonationRejected", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { DonationId = donationId, CaseId = caseId, Reason = reason, Amount = amount, DonorId = donorId }),
-                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+                donorGroups.ToArray());
 
             if (caseId.HasValue)
             {
@@ -285,7 +292,7 @@ namespace Tawasol.Infrastructure.Services
         }
 
         // تبرع مالي جديد مستني مراجعة: الحكيم لازم يعرف بيه من غير ما يفتح الشاشة
-        public Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId)
+        public Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId)
         {
             var groups = new List<string> { RealtimeGroups.Role("Hakim") };
             if (caseId.HasValue) groups.Add(RealtimeGroups.Case(caseId.Value));
@@ -296,11 +303,16 @@ namespace Tawasol.Infrastructure.Services
                 groups.ToArray());
         }
 
-        public Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId) =>
-            PublishAsync(
+        public Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid? donorId)
+        {
+            var donorGroups = new List<string> { RealtimeGroups.Role("Hakim") };
+            if (donorId.HasValue) donorGroups.Add(RealtimeGroups.User(donorId.Value));
+
+            return PublishAsync(
                 new CaseEventEnvelope("FundDonationCreated", null, DateTime.UtcNow, EnvelopeVersion,
                     new { DonationId = donationId, Amount = amount, DonorId = donorId }),
-                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+                donorGroups.ToArray());
+        }
 
         public Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message) =>
             PublishAsync(

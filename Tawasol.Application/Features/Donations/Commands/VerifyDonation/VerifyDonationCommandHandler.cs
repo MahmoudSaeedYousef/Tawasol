@@ -55,8 +55,12 @@ public class VerifyDonationCommandHandler(
                 var wasFulfilled = @case?.Status == CaseStatus.Fulfilled;
 
                 // المبلغ بيتنقل من المتعهد بيه للمستلم، ولو المستلم وصل الهدف
-                // الحالة بتبقى Fulfilled (نفس قاعدة AddContribution)
-                @case?.ConfirmPledge(donation.Amount ?? 0);
+                // الحالة بتبقى Fulfilled (نفس قاعدة AddContribution).
+                // تبرع الضيف عمره ما دخل في المتعهد بيه، فمينفعش ننقصه منه هنا.
+                if (donation.IsGuestDonation)
+                    @case?.AddContribution(donation.Amount ?? 0);
+                else
+                    @case?.ConfirmPledge(donation.Amount ?? 0);
                 collectedAmount = @case?.CollectedAmount ?? 0;
 
                 // التحصيل لما يوصل الهدف بيخلّي الحالة Fulfilled، والحدث بيتبعت بعد الـ commit
@@ -88,7 +92,10 @@ public class VerifyDonationCommandHandler(
             await transactionRepository.AddAsync(ledgerEntry, ct);
             
             // 6. نظام المكافآت (Gamification) والتنبيهات للمتبرع
-            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
+            // تبرع الضيف مالوش حساب: مفيش نقاط ولا إشعار للمتبرع، بس تأكيد التحويل نفسه
+            var donor = donation.DonorId.HasValue
+                ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
+                : null;
             Notification? createdNotification = null;
             if (donor != null)
             {

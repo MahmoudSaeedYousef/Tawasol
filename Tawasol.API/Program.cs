@@ -173,6 +173,8 @@ builder.Services.AddAuthorization();
 var rateLimitWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:WindowSeconds") ?? 60;
 var publicReadLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicRead:PermitLimit") ?? 90;
 var publicMediaLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicMedia:PermitLimit") ?? 240;
+var guestDonationLimit = builder.Configuration.GetValue<int?>("RateLimiting:GuestDonation:PermitLimit") ?? 5;
+var guestDonationWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:GuestDonation:WindowSeconds") ?? 3600;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -200,6 +202,17 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = publicReadLimit,
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
+    // تبرع الضيف: لكل عنوان، ومفيش طابور (الطلب الزيادة بياخد 429 على طول)
+    options.AddPolicy("guest-donation", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = guestDonationLimit,
+            Window = TimeSpan.FromSeconds(guestDonationWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
         }));

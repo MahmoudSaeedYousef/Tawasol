@@ -1,470 +1,2337 @@
-# B120 - وضع الضيف: صور عامة مقيدة بالحالة + حقول عامة + حد لطلبات المسارات العامة
-# الأساس: 3190714 (رأس pre-test الحالي)
-# الباتش اللي قبله: B119
-# التطبيق: git apply B120.patch
+# B121 - تبرع ضيف من غير حساب: دومين + ميجريشن + endpoint عام
+# الأساس: 3f6d353 (رأس pre-test الحالي)
+# الباتش اللي قبله: B120
+# التطبيق: git apply B121.patch
 #
-diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
-index 649ba94..f1f04ad 100644
---- a/Tawasol.API/Endpoints/CaseEndpoints.cs
-+++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
-@@ -82,7 +82,7 @@ public static class CaseEndpoints
-                 if (user.Identity?.IsAuthenticated != true)
-                 {
-                     return Results.Ok(PagedResult<CasePublicDto>.Success(
--                        result.Data?.Select(ToPublic) ?? Enumerable.Empty<CasePublicDto>(),
-+                        result.Data?.Select(c => ToPublic(c).WithGuestView(c)) ?? Enumerable.Empty<CasePublicDto>(),
-                         result.TotalCount,
-                         result.PageNumber,
-                         result.PageSize));
-@@ -90,6 +90,8 @@ public static class CaseEndpoints
- 
-                 return Results.Ok(result);
-             })
-+            // المسار ده عام (الزائر بيقرأ منه)، فمحدود بمعدل طلبات لكل عميل
-+            .RequireRateLimiting("public-read")
-             .WithName("GetCases");
-         
-         // حالات المستخدم اللي أنشأها بنفسه، بأي status، بنفس شكل قائمة الحالات والباجينيشن
-@@ -176,11 +178,12 @@ public static class CaseEndpoints
-                 // الزائر غير المسجل: بيانات عامة فقط
-                 if (user.Identity?.IsAuthenticated != true && data is not null)
-                 {
--                    return Results.Ok(Result<CasePublicDto>.Success(ToPublic(data)));
-+                    return Results.Ok(Result<CasePublicDto>.Success(ToPublic(data).WithGuestView(data)));
-                 }
- 
-                 return Results.Ok(result);
-             })
-+            .RequireRateLimiting("public-read")
-             .WithName("GetCaseById");
- 
-         group.MapPost("/{id:guid}/attachments", [Authorize(Roles = "Hakim")]
-diff --git a/Tawasol.API/Endpoints/CaseShareEndpoints.cs b/Tawasol.API/Endpoints/CaseShareEndpoints.cs
-index ea1a302..5aaa647 100644
---- a/Tawasol.API/Endpoints/CaseShareEndpoints.cs
-+++ b/Tawasol.API/Endpoints/CaseShareEndpoints.cs
-@@ -59,6 +59,8 @@ public static class CaseShareEndpoints
-                 return Results.Content(CaseSharePage.Render(info, pageUrl, image), HtmlContentType);
-             })
-             .AllowAnonymous()
-+            // المسار عام، فمحدود بمعدل طلبات لكل عميل (فيسبوك وواتساب بيقروا الصفحة مرة)
-+            .RequireRateLimiting("public-read")
-             .ExcludeFromDescription()
-             .WithName("CaseSharePage");
-     }
-diff --git a/Tawasol.API/Endpoints/CaseShareImageEndpoints.cs b/Tawasol.API/Endpoints/CaseShareImageEndpoints.cs
-index 936fc3f..adb690c 100644
---- a/Tawasol.API/Endpoints/CaseShareImageEndpoints.cs
-+++ b/Tawasol.API/Endpoints/CaseShareImageEndpoints.cs
-@@ -30,8 +30,17 @@ public static class CaseShareImageEndpoints
+diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
+index 98d7470..fe1df43 100644
+--- a/Tawasol.API/Endpoints/DonationEndpoints.cs
++++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
+@@ -10,6 +10,7 @@ using Tawasol.Application.Features.Donations.Commands.ConfirmDelivery;
+ using Tawasol.Application.Features.Donations.Commands.Donate;
+ using Tawasol.Application.Features.Donations.Commands.DonateToFund;
+ using Tawasol.Application.Features.Donations.Commands.ExtendDonationDeadline;
++using Tawasol.Application.Features.Donations.Commands.GuestDonate;
+ using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
+ using Tawasol.Application.Features.Donations.Commands.RejectDonation;
+ using Tawasol.Application.Features.Donations.Commands.RejectPledge;
+@@ -35,6 +36,37 @@ public static class DonationEndpoints
      {
-         app.MapGet("/c/{id}/image", Image)
-             .AllowAnonymous()
-+            .RequireRateLimiting("public-media")
-             .ExcludeFromDescription()
-             .WithName("CaseShareImage");
+         var group = app.MapGroup("/api/donations");
+ 
++        // تبرع ضيف من غير تسجيل: الحالة والمبلغ بس، والرد فيه الكود المرجعي
++        // اللي الضيف بيقوله للحكيم عشان يطابق التحويل.
++        // المسار عام ومحدود بمعدل طلبات لكل عنوان، ومفيش فيه أي بيانات شخصية.
++        group.MapPost("/guest", async ([FromBody] GuestDonateRequestDto body, HttpContext http, ISender mediator, CancellationToken ct) =>
++            {
++                // بصمة تقنية (هاش) للسقف اليومي: العنوان، ومعرّف الجهاز لو الموبايل بعته
++                var fingerprint = GuestFingerprint.Compute(
++                    http.Connection.RemoteIpAddress?.ToString(),
++                    http.Request.Headers["X-Device-Id"].FirstOrDefault());
 +
-+        // صور الحالة للزائر: صورة واحدة بمعرّفها، على نفس قواعد ظهور الحالة.
-+        // ده بديل المسار المحمي /uploads/... اللي الزائر ما يقدرش يقراه.
-+        app.MapGet("/c/{id}/images/{attachmentId}", PublicCaseImage)
++                var result = await mediator.Send(new GuestDonateCommand(body.CaseId, body.Amount, fingerprint), ct);
++
++                if (result.IsSuccess)
++                    return Results.Ok(result);
++
++                // أكواد واضحة للموبايل: 404 مش موجودة، 409 مقفولة، 429 محاولات كتير، 400 مدخلات
++                return result.Errors?.FirstOrDefault() switch
++                {
++                    GuestDonateCommandHandler.CaseNotFound =>
++                        Results.Json(result, statusCode: StatusCodes.Status404NotFound),
++                    GuestDonateCommandHandler.CaseNotOpen =>
++                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
++                    GuestDonateCommandHandler.TooMany =>
++                        Results.Json(result, statusCode: StatusCodes.Status429TooManyRequests),
++                    _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
++                };
++            })
 +            .AllowAnonymous()
-+            .RequireRateLimiting("public-media")
-+            .ExcludeFromDescription()
-+            .WithName("CaseShareAttachmentImage");
-     }
- 
-     // بيانات الصورة لصفحة المشاركة: رابط مطلق + أبعاد حقيقية.
-@@ -74,8 +83,7 @@ public static class CaseShareImageEndpoints
- 
-         var @case = await caseRepository.GetWithAttachmentsAsync(caseId, ct);
- 
--        // نفس قاعدة الزائر: الحالة لازم تكون منشورة وفي مرحلة عامة
--        if (@case is null || !@case.IsPublished || !CaseAccess.PublicStatuses.Contains(@case.Status))
-+        if (!IsPublicCase(@case))
-             return Results.NotFound();
- 
-         var attachment = PublicImage(@case);
-@@ -100,6 +108,52 @@ public static class CaseShareImageEndpoints
-             enableRangeProcessing: false);
-     }
- 
-+    // صورة مرفق للحالة، للزائر: بترجع الصور العادية بس.
-+    // مش الـPDF، ومش الأصل المطموس (المسار المحفوظ هو النسخة المطموسة بس)،
-+    // ومش صور الإثبات ولا الإيصالات ولا مستندات الهوية (دي في جداول تانية أصلاً).
-+    private static async Task<IResult> PublicCaseImage(
-+        string id,
-+        string attachmentId,
-+        HttpContext http,
-+        ICaseRepository caseRepository,
-+        IConfiguration configuration,
-+        IWebHostEnvironment environment,
-+        CancellationToken ct)
-+    {
-+        if (!Guid.TryParse(id, out var caseId) || !Guid.TryParse(attachmentId, out var imageId))
-+            return Results.NotFound();
++            .RequireRateLimiting("guest-donation")
++            .WithName("GuestDonate");
 +
-+        var @case = await caseRepository.GetWithAttachmentsAsync(caseId, ct);
-+
-+        // حالة مش موجودة أو مش عامة: 404 (مش 403) عشان ما نأكدش وجودها
-+        if (!IsPublicCase(@case))
-+            return Results.NotFound();
-+
-+        // المرفق لازم يكون تابع للحالة دي نفسه، وميكونش غير صورة
-+        var attachment = @case!.Attachments.FirstOrDefault(a => a.Id == imageId && a.IsImage);
-+        var fullPath = attachment is null ? null : ResolveStoredPath(configuration, environment, attachment.FilePath);
-+        var contentType = fullPath is null ? null : ContentTypes.GetValueOrDefault(Path.GetExtension(fullPath));
-+
-+        if (fullPath is null || contentType is null || !File.Exists(fullPath))
-+            return Results.NotFound();
-+
-+        var file = new FileInfo(fullPath);
-+        http.Response.Headers["X-Content-Type-Options"] = "nosniff";
-+        http.Response.Headers.CacheControl = "public, max-age=86400";
-+
-+        return Results.File(
-+            fullPath,
-+            contentType,
-+            lastModified: new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero),
-+            entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue(
-+                $"\"{file.Length:x}-{file.LastWriteTimeUtc.Ticks:x}\""),
-+            enableRangeProcessing: false);
-+    }
-+
-+    // الحالة مسموح تتعرض للزائر: منشورة ومرحلتها عامة
-+    private static bool IsPublicCase(Case? @case) =>
-+        @case is not null && @case.IsPublished && CaseAccess.PublicStatuses.Contains(@case.Status);
-+
-     private static CaseShareImageInfo BrandImageInfo(string pageUrl) =>
-         new($"{pageUrl}/image?v=brand", "image/png", CaseShareImage.Width, CaseShareImage.Height);
- 
+         // Existing Financial Donation
+         group.MapPost("/", [Authorize] async (IFormCollection form, ClaimsPrincipal user, ISender mediator) =>
+         {
 diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
-index 8304b40..55aa015 100644
+index 55aa015..98ef6a8 100644
 --- a/Tawasol.API/Program.cs
 +++ b/Tawasol.API/Program.cs
-@@ -167,8 +167,24 @@ builder.Services.AddAuthentication(options =>
- builder.Services.AddAuthorization();
+@@ -173,6 +173,8 @@ builder.Services.AddAuthorization();
+ var rateLimitWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:WindowSeconds") ?? 60;
+ var publicReadLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicRead:PermitLimit") ?? 90;
+ var publicMediaLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicMedia:PermitLimit") ?? 240;
++var guestDonationLimit = builder.Configuration.GetValue<int?>("RateLimiting:GuestDonation:PermitLimit") ?? 5;
++var guestDonationWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:GuestDonation:WindowSeconds") ?? 3600;
  
- // Rate Limiting
-+// حدود المسارات العامة بتتقري من الإعداد (RateLimiting) عشان تتظبط من غير إعادة بناء.
-+// الحساب لكل عميل على حدة: المستخدم المسجل بيتحسب بمعرّفه، والزائر بعنوان IP
-+// (الـForwardedHeaders فوق بتخلي العنوان هو عنوان الزائر الحقيقي ورا الوكيل).
-+var rateLimitWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:WindowSeconds") ?? 60;
-+var publicReadLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicRead:PermitLimit") ?? 90;
-+var publicMediaLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicMedia:PermitLimit") ?? 240;
-+
  builder.Services.AddRateLimiter(options =>
  {
-+    // أي تجاوز بيرجع 429 (الافتراضي 503) ومعاه Retry-After بالثواني
-+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-+    options.OnRejected = (context, _) =>
-+    {
-+        context.HttpContext.Response.Headers.RetryAfter = rateLimitWindowSeconds.ToString();
-+
-+        return ValueTask.CompletedTask;
-+    };
-+
-     options.AddFixedWindowLimiter("fixed", opt =>
-     {
-         opt.PermitLimit = 10;
-@@ -176,8 +192,36 @@ builder.Services.AddRateLimiter(options =>
-         opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-         opt.QueueLimit = 2;
-     });
-+
-+    // قراءة عامة: قايمة الحالات وتفاصيل الحالة وصفحة المشاركة
-+    options.AddPolicy("public-read", context => RateLimitPartition.GetFixedWindowLimiter(
-+        PublicClientKey(context),
-+        _ => new FixedWindowRateLimiterOptions
-+        {
-+            PermitLimit = publicReadLimit,
-+            Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
-+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-+            QueueLimit = 0
-+        }));
-+
-+    // صور الحالة: صفحة واحدة بتطلب عشر صور، فالحد أعلى
-+    options.AddPolicy("public-media", context => RateLimitPartition.GetFixedWindowLimiter(
-+        PublicClientKey(context),
-+        _ => new FixedWindowRateLimiterOptions
-+        {
-+            PermitLimit = publicMediaLimit,
-+            Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
-+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-+            QueueLimit = 0
-+        }));
- });
+@@ -204,6 +206,17 @@ builder.Services.AddRateLimiter(options =>
+             QueueLimit = 0
+         }));
  
-+// مفتاح الحد: المستخدم المسجل لوحده، والزائر بعنوانه
-+static string PublicClientKey(HttpContext context) =>
-+    context.User.Identity?.IsAuthenticated == true
-+        ? $"user:{context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "unknown"}"
-+        : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
++    // تبرع الضيف: لكل عنوان، ومفيش طابور (الطلب الزيادة بياخد 429 على طول)
++    options.AddPolicy("guest-donation", context => RateLimitPartition.GetFixedWindowLimiter(
++        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
++        _ => new FixedWindowRateLimiterOptions
++        {
++            PermitLimit = guestDonationLimit,
++            Window = TimeSpan.FromSeconds(guestDonationWindowSeconds),
++            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
++            QueueLimit = 0
++        }));
 +
- // Health Checks
- builder.Services.AddHealthChecks()
-     .AddCheck<DatabaseHealthCheck>("database");
+     // صور الحالة: صفحة واحدة بتطلب عشر صور، فالحد أعلى
+     options.AddPolicy("public-media", context => RateLimitPartition.GetFixedWindowLimiter(
+         PublicClientKey(context),
 diff --git a/Tawasol.API/appsettings.json b/Tawasol.API/appsettings.json
-index 231356e..5e88817 100644
+index 5e88817..c3f9bfd 100644
 --- a/Tawasol.API/appsettings.json
 +++ b/Tawasol.API/appsettings.json
-@@ -35,6 +35,15 @@
-       "Enabled": false
+@@ -28,7 +28,10 @@
+     "ErrorLogsPhones": [ "+201033187700" ]
+   },
+   "Donations": {
+-    "RequireReceiptForCaseDonation": false
++    "RequireReceiptForCaseDonation": false,
++    "GuestMinAmount": 10,
++    "GuestMaxAmount": 50000,
++    "GuestDailyCap": 10
+   },
+   "DangerousOperations": {
+     "CaseDeletion": {
+@@ -42,6 +45,10 @@
+     },
+     "PublicMedia": {
+       "PermitLimit": 240
++    },
++    "GuestDonation": {
++      "PermitLimit": 5,
++      "WindowSeconds": 3600
      }
    },
-+  "RateLimiting": {
-+    "WindowSeconds": 60,
-+    "PublicRead": {
-+      "PermitLimit": 90
-+    },
-+    "PublicMedia": {
-+      "PermitLimit": 240
-+    }
-+  },
    "Uploads": {
-     "ImageTargetBytes": 307200,
-     "ImageMaxBytes": 1228800,
-diff --git a/Tawasol.Application/DTOs/Cases/CasePublicDto.Guest.cs b/Tawasol.Application/DTOs/Cases/CasePublicDto.Guest.cs
-new file mode 100644
-index 0000000..40f497d
---- /dev/null
-+++ b/Tawasol.Application/DTOs/Cases/CasePublicDto.Guest.cs
-@@ -0,0 +1,51 @@
-+using Tawasol.Domain.Enums;
-+
-+namespace Tawasol.Application.DTOs.Cases;
-+
-+// الجزء الخاص بشكل الزائر من عرض الحالة العام.
-+// الحقول دي مش موجودة في الشكل القديم، ومحمود وافق إنها تظهر لغير المسجل:
-+// المتعهد بيه والمتبقي وإعلان انتظار التأكيد وعدد المتبرعين والاستعجال.
-+// وكمان روابط الصور بتتحول من /uploads المحمي لمسار الصور العام المقيد بالحالة
-+// (/c/{id}/images/{attachmentId})، والصور بس: أي PDF أو أصل مطموس مش بيدخل.
-+public partial record CasePublicDto
-+{
-+    public decimal PledgedAmount { get; init; }
-+
-+    public decimal RemainingToPledge { get; init; }
-+
-+    public bool IsAwaitingConfirmation { get; init; }
-+
-+    public int DonorsCount { get; init; }
-+
-+    public bool IsUrgent { get; init; }
-+
-+    public CasePublicDto WithGuestView(CaseResponseDto source)
-+    {
-+        var images = source.Attachments
-+            .Where(IsPublicImage)
-+            .ToList();
-+
-+        var defaultImage = images.FirstOrDefault(a => a.IsDefault) ?? images.FirstOrDefault();
-+
-+        return this with
-+        {
-+            AttachmentUrls = images.Select(a => PublicImageUrl(a.Id)).ToList(),
-+            DefaultImageUrl = defaultImage is null ? null : PublicImageUrl(defaultImage.Id),
-+            // المتعهد بيه من التبرعات المعلقة (المابينج بيحطه في المصدر)، والمتبقي
-+            // وإعلان التأكيد محسوبين من نفس الرقم عشان مايتناقضوش
-+            PledgedAmount = source.PledgedAmount,
-+            RemainingToPledge = Math.Max(0, source.TargetAmount - source.PledgedAmount),
-+            IsAwaitingConfirmation = source.Status == nameof(CaseStatus.Published)
-+                && source.TargetAmount > 0
-+                && source.PledgedAmount >= source.TargetAmount,
-+            DonorsCount = source.DonorsCount,
-+            IsUrgent = source.IsUrgent
-+        };
-+    }
-+
-+    private string PublicImageUrl(Guid attachmentId) => $"/c/{Id}/images/{attachmentId}";
-+
-+    private static bool IsPublicImage(CaseAttachmentDto attachment) =>
-+        !string.IsNullOrWhiteSpace(attachment.ContentType)
-+        && attachment.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
-+}
-diff --git a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
-index eba0a63..b940c75 100644
---- a/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
-+++ b/Tawasol.Application/DTOs/Cases/CasePublicDto.cs
-@@ -11,7 +11,7 @@ public record CasePublicItemDto(
-     int FulfilledAmount,
-     string Status);
+diff --git a/Tawasol.Application/BackgroundJobs/DonationConfirmationExpiryJob.cs b/Tawasol.Application/BackgroundJobs/DonationConfirmationExpiryJob.cs
+index 7dda0e2..7941ddc 100644
+--- a/Tawasol.Application/BackgroundJobs/DonationConfirmationExpiryJob.cs
++++ b/Tawasol.Application/BackgroundJobs/DonationConfirmationExpiryJob.cs
+@@ -60,7 +60,10 @@ public class DonationConfirmationExpiryJob(
+     {
+         var ct = CancellationToken.None;
  
--public record CasePublicDto(
-+public partial record CasePublicDto(
-     Guid Id,
-     string Title,
-     string Description,
+-        var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
++        // تبرع الضيف مالوش حساب، فمفيش حد يتبعتله تذكير
++        var donor = donation.DonorId.HasValue
++            ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
++            : null;
+         if (donor == null)
+         {
+             // مفيش مستخدم يتبعتله: بنعلّم التعهد عشان الجوب مايفضلش يحاول كل ساعة
+@@ -126,14 +129,20 @@ public class DonationConfirmationExpiryJob(
+             if (donation.CaseId.HasValue)
+             {
+                 owningCase = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
+-                owningCase?.ReleasePledge(donation.Amount ?? 0);
++
++                // تبرع الضيف عمره ما دخل في المتعهد بيه، فمفيش حاجة تتحرر منه
++                if (!donation.IsGuestDonation)
++                    owningCase?.ReleasePledge(donation.Amount ?? 0);
+             }
+ 
+             await unitOfWork.SaveChangesAsync(ct);
+             await unitOfWork.CommitTransactionAsync(ct);
+ 
+             // إشعار المتعهد بالتحرير
+-            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
++            // تبرع الضيف مالوش حساب، فمفيش حد يتبعتله تذكير
++        var donor = donation.DonorId.HasValue
++            ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
++            : null;
+             if (donor != null)
+             {
+                 var title = "اتلغى تعهدك";
+diff --git a/Tawasol.Application/Common/Security/DonorVisibility.cs b/Tawasol.Application/Common/Security/DonorVisibility.cs
+index b5fc12e..69e0112 100644
+--- a/Tawasol.Application/Common/Security/DonorVisibility.cs
++++ b/Tawasol.Application/Common/Security/DonorVisibility.cs
+@@ -10,7 +10,7 @@ public static class DonorVisibility
+     public const string AnonymousPledgeLabel = "تعهد جديد بـ";
+ 
+     // الاسم الحقيقي: للحكيم، ولصاحب التبرع نفسه، ولأي تبرع مش مخفي
+-    public static bool SeesRealName(bool isAnonymous, Guid donorId, Guid? viewerId, string? viewerRole)
++    public static bool SeesRealName(bool isAnonymous, Guid? donorId, Guid? viewerId, string? viewerRole)
+     {
+         if (!isAnonymous)
+             return true;
+@@ -18,7 +18,8 @@ public static class DonorVisibility
+         if (CaseAccess.IsHakim(viewerRole))
+             return true;
+ 
+-        return viewerId.HasValue && viewerId.Value == donorId;
++        // تبرع ضيف مالوش صاحب حساب، فالاسم بيظهر للحكيم بس
++        return donorId.HasValue && viewerId.HasValue && viewerId.Value == donorId.Value;
+     }
+ 
+     // الاسم الجاهز للعرض: الحقيقي أو النص البديل حسب النوع (مالي / عيني)
+@@ -26,7 +27,7 @@ public static class DonorVisibility
+         bool isAnonymous,
+         string? donorName,
+         bool isInKind,
+-        Guid donorId,
++        Guid? donorId,
+         Guid? viewerId,
+         string? viewerRole)
+     {
+diff --git a/Tawasol.Application/Common/Security/GuestFingerprint.cs b/Tawasol.Application/Common/Security/GuestFingerprint.cs
+new file mode 100644
+index 0000000..8851af0
+--- /dev/null
++++ b/Tawasol.Application/Common/Security/GuestFingerprint.cs
+@@ -0,0 +1,23 @@
++using System.Security.Cryptography;
++using System.Text;
++
++namespace Tawasol.Application.Common.Security;
++
++// بصمة تقنية لتبرع الضيف: هاش من عنوان الشبكة ومعرّف الجهاز (لو الموبايل بعته).
++// مش بيانات شخصية، ومبتظهرش في أي رد ولا في أي شاشة، وبتستخدم بس لسقف
++// التبرعات اليومي ومنع التكرار من نفس الجهاز.
++public static class GuestFingerprint
++{
++    public static string? Compute(string? ipAddress, string? deviceId)
++    {
++        var hasIp = !string.IsNullOrWhiteSpace(ipAddress);
++        var hasDevice = !string.IsNullOrWhiteSpace(deviceId);
++
++        if (!hasIp && !hasDevice) return null;
++
++        var source = $"{ipAddress?.Trim()}|{deviceId?.Trim()}";
++        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(source));
++
++        return Convert.ToHexString(hash);
++    }
++}
+diff --git a/Tawasol.Application/Common/Settings/DonationOptions.cs b/Tawasol.Application/Common/Settings/DonationOptions.cs
+index 7968cd2..7f7ca65 100644
+--- a/Tawasol.Application/Common/Settings/DonationOptions.cs
++++ b/Tawasol.Application/Common/Settings/DonationOptions.cs
+@@ -7,6 +7,14 @@ public class DonationOptions
+ {
+     public const string SectionName = "Donations";
+ 
++    // أقل وأقصى مبلغ لتبرع الضيف: حماية من التبرعات الوهمية الصغيرة،
++    // وسقف للمرة الواحدة. المسجل مش داخل في الحدود دي.
++    public decimal GuestMinAmount { get; set; } = 10m;
++    public decimal GuestMaxAmount { get; set; } = 50_000m;
++
++    // أقصى عدد تبرعات ضيف من نفس الجهاز/العنوان في ٢٤ ساعة
++    public int GuestDailyCap { get; set; } = 10;
++
+     // إيصال التحويل إلزامي مع تعهد الحالة. مقفول افتراضياً عشان النسخ القديمة
+     // من الموبايل (اللي مش بتبعت إيصال مع التعهد) ماتتكسرش، وبيتفتح لما
+     // الموبايل الجديد ينزل.
+diff --git a/Tawasol.Application/DTOs/Cases/CaseItemDto.cs b/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
+index 205c9b0..02dd958 100644
+--- a/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
++++ b/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
+@@ -19,7 +19,10 @@ public record CaseItemDto(
+ public class DonationDto
+ {
+     public Guid Id { get; set; }
+-    public Guid DonorId { get; set; }
++    // null = تبرع ضيف من غير حساب
++    public Guid? DonorId { get; set; }
++    // تبرع ضيف: مجهول ومش بيدخل في المتعهد بيه ولا عدد المتبرعين قبل تأكيد الحكيم
++    public bool IsGuestDonation { get; set; }
+     // الاسم الجاهز للعرض: الحقيقي للحكيم ولصاحب التبرع، والنص البديل لغيرهما
+     public string DonorName { get; set; } = string.Empty;
+     // هل المتبرع فعّل إخفاء هويته؟ (عشان الشاشة تعرض «تبرع جديد بـ» بالشكل الصح)
+diff --git a/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs b/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs
+new file mode 100644
+index 0000000..ae9972c
+--- /dev/null
++++ b/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs
+@@ -0,0 +1,8 @@
++namespace Tawasol.Application.DTOs.Donations;
++
++// جسم طلب تبرع الضيف: الحالة والمبلغ بس.
++// مفيش اسم ولا رقم ولا صورة إثبات ولا أي حقل شخصي.
++public record GuestDonateRequestDto(Guid CaseId, decimal Amount);
++
++// رد تبرع الضيف: الكود المرجعي اللي الضيف بيقوله للحكيم أو بيكتبه في التحويل.
++public record GuestDonationResponseDto(Guid Id, string ReferenceCode, string Status);
+diff --git a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
+index 4f9b68d..7f7b099 100644
+--- a/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
++++ b/Tawasol.Application/DTOs/Donations/PendingDonationDto.cs
+@@ -4,8 +4,13 @@ namespace Tawasol.Application.DTOs.Donations;
+ public class PendingDonationDto
+ {
+     public Guid Id { get; set; }
+-    public Guid DonorId { get; set; }
++    // null = تبرع ضيف من غير حساب
++    public Guid? DonorId { get; set; }
+     public string DonorName { get; set; } = string.Empty;
++
++    // تبرع ضيف: مجهول، والكود المرجعي هو اللي الحكيم بيطابق بيه التحويل
++    public bool IsGuestDonation { get; set; }
++    public string? ReferenceCode { get; set; }
+     // الحكيم بيشوف الاسم الحقيقي دايماً، والعلم ده للعرض بس
+     public bool IsAnonymous { get; set; }
+     public decimal Amount { get; set; }
 diff --git a/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs b/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-index 8fe3974..7f8de43 100644
+index 7f8de43..4f8cb7a 100644
 --- a/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
 +++ b/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-@@ -32,6 +32,10 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
-         // المتعهد بيه من التبرعات المعلقة نفسها، عشان يشمل أي تبرع قديم
-         response.PledgedAmount = @case.PledgedAmountFromDonations;
+@@ -34,7 +34,7 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
  
-+        // عدد المتبرعين المختلفين: شاشة التفاصيل كانت بترجعه صفر دايمًا
-+        // (كان بيتحسب في قايمة الحالات بس)، والزائر بيشوفه في الشكل العام
-+        response.DonorsCount = @case.Donations.Select(d => d.DonorId).Distinct().Count();
-+
+         // عدد المتبرعين المختلفين: شاشة التفاصيل كانت بترجعه صفر دايمًا
+         // (كان بيتحسب في قايمة الحالات بس)، والزائر بيشوفه في الشكل العام
+-        response.DonorsCount = @case.Donations.Select(d => d.DonorId).Distinct().Count();
++        response.DonorsCount = @case.DonorsCount;
+ 
          var creator = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
          response.CreatorName = creator?.FullName ?? "مستخدم غير معروف";
+@@ -45,15 +45,21 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
+         // مش موجود (حساب محذوف) عشان الموبايل يحط الـ fallback بتاعه.
+         if (response.Donations.Count != 0)
+         {
+-            var donorIds = response.Donations.Select(d => d.DonorId).Distinct().ToList();
++            var donorIds = response.Donations
++                .Where(d => d.DonorId.HasValue)
++                .Select(d => d.DonorId!.Value)
++                .Distinct()
++                .ToList();
+             var donors = await userRepository.GetByIdsAsync(donorIds, ct);
+             var donorsMap = donors.ToDictionary(u => u.Id, u => u.FullName);
  
-diff --git a/Tawasol.Tests/Application/CasePublicGuestViewTests.cs b/Tawasol.Tests/Application/CasePublicGuestViewTests.cs
+             foreach (var donation in response.Donations)
+             {
+-                var donorName = donorsMap.TryGetValue(donation.DonorId, out var name)
+-                    ? name
+-                    : string.Empty;
++                // تبرع الضيف مالوش حساب ولا اسم
++                var donorName = donation.DonorId.HasValue
++                    && donorsMap.TryGetValue(donation.DonorId.Value, out var name)
++                        ? name
++                        : string.Empty;
+ 
+                 // الاسم الحقيقي للحكيم ولصاحب التبرع، والنص البديل لأي حد تاني
+                 donation.DonorName = DonorVisibility.ResolveName(
+diff --git a/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs b/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
+index 2a40b88..69bca50 100644
+--- a/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
++++ b/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
+@@ -41,7 +41,10 @@ public class GetCasesQueryHandler(
+             ct);
+ 
+         var creatorIds = result.Cases.Select(c => c.CreatedBy);
+-        var donorIds = result.Cases.SelectMany(c => c.Donations.Select(d => d.DonorId));
++        var donorIds = result.Cases
++            .SelectMany(c => c.Donations.Select(d => d.DonorId))
++            .Where(id => id.HasValue)
++            .Select(id => id!.Value);
+         
+         var allRequiredUserIds = creatorIds.Concat(donorIds).Distinct().ToList();
+ 
+@@ -54,8 +57,8 @@ public class GetCasesQueryHandler(
+         {
+             var caseDto = mapper.Map<CaseResponseDto>(c);
+ 
+-            // عدد المتبرعين المختلفين: نفس المتبرع أكتر من مرة بيتحسب مرة.
+-            caseDto.DonorsCount = c.Donations.Select(d => d.DonorId).Distinct().Count();
++            // عدد المتبرعين: القاعدة في الدومين (تبرع الضيف مايتحسبش قبل التأكيد)
++            caseDto.DonorsCount = c.DonorsCount;
+ 
+             // المتعهد بيه من التبرعات المعلقة نفسها، عشان يشمل أي تبرع قديم
+             caseDto.PledgedAmount = c.PledgedAmountFromDonations;
+@@ -68,9 +71,11 @@ public class GetCasesQueryHandler(
+             {
+                 caseDto.Donations = caseDto.Donations.Select(donationDto => 
+                 {
+-                    var donorName = usersMap.TryGetValue(donationDto.DonorId, out var name) 
+-                        ? name 
+-                        : "فاعل خير";
++                    // تبرع الضيف مالوش حساب ولا اسم
++                    var donorName = donationDto.DonorId.HasValue
++                        && usersMap.TryGetValue(donationDto.DonorId.Value, out var name)
++                            ? name
++                            : "فاعل خير";
+ 
+                     // نفس قاعدة التفاصيل: الحقيقي للحكيم ولصاحب التبرع، والبديل لغيرهما
+                     donationDto.DonorName = DonorVisibility.ResolveName(
+diff --git a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommand.cs b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommand.cs
 new file mode 100644
-index 0000000..1d69f52
+index 0000000..52bf36a
 --- /dev/null
-+++ b/Tawasol.Tests/Application/CasePublicGuestViewTests.cs
-@@ -0,0 +1,154 @@
-+using Tawasol.Application.DTOs.Cases;
++++ b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommand.cs
+@@ -0,0 +1,10 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Donations;
++
++namespace Tawasol.Application.Features.Donations.Commands.GuestDonate;
++
++// تبرع ضيف من غير حساب. البصمة بتيجي من الـendpoint (هاش العنوان/الجهاز)،
++// ومش بتتخزن كبيانات شخصية ولا بتظهر في أي رد.
++public record GuestDonateCommand(Guid CaseId, decimal Amount, string? Fingerprint)
++    : IRequest<Result<GuestDonationResponseDto>>;
+diff --git a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
+new file mode 100644
+index 0000000..b5ab111
+--- /dev/null
++++ b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
+@@ -0,0 +1,90 @@
++using MediatR;
++using Microsoft.Extensions.Options;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.DTOs.Donations;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++using Tawasol.Domain.ValueObjects;
++
++namespace Tawasol.Application.Features.Donations.Commands.GuestDonate;
++
++public class GuestDonateCommandHandler(
++    ICaseRepository caseRepository,
++    IDonationRepository donationRepository,
++    IUnitOfWork unitOfWork,
++    ICaseUpdateService caseUpdateService,
++    IOptions<DonationOptions> options)
++    : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>
++{
++    // أكواد الأخطاء اللي الـendpoint بيحوّلها لكود HTTP واضح
++    public const string CaseNotFound = "CASE_NOT_FOUND";
++    public const string CaseNotOpen = "CASE_NOT_OPEN";
++    public const string AmountOutOfRange = "AMOUNT_OUT_OF_RANGE";
++    public const string TooMany = "TOO_MANY_GUEST_DONATIONS";
++
++    private const int CodeAttempts = 5;
++
++    public async Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct)
++    {
++        var settings = options.Value;
++
++        if (request.Amount < settings.GuestMinAmount || request.Amount > settings.GuestMaxAmount)
++            return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
++                $"المبلغ لازم يكون بين {settings.GuestMinAmount} و{settings.GuestMaxAmount} جنيه.");
++
++        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
++
++        // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
++        if (@case is null || !@case.IsPublished)
++            return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
++
++        // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
++        if (@case.Status != CaseStatus.Published)
++            return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
++
++        // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
++        if (!string.IsNullOrEmpty(request.Fingerprint))
++        {
++            var since = DateTime.UtcNow.AddHours(-24);
++            var recent = await donationRepository.CountGuestDonationsAsync(request.Fingerprint, since, ct);
++
++            if (recent >= settings.GuestDailyCap)
++                return Result<GuestDonationResponseDto>.Failure(TooMany,
++                    "عدد كبير من التبرعات من نفس الجهاز. جرّب تاني بعد شوية.");
++        }
++
++        var referenceCode = await NextFreeReferenceCodeAsync(ct);
++
++        var donation = Donation.CreateGuest(request.Amount, @case.Id, referenceCode, request.Fingerprint);
++
++        await donationRepository.AddAsync(donation, ct);
++        await unitOfWork.SaveChangesAsync(ct);
++
++        // الحكيم يعرف إن فيه تبرع ضيف مستني مطابقة التحويل (من غير أي بيانات شخصية)
++        await caseUpdateService.NotifyDonationPendingCreatedAsync(
++            donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
++
++        return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
++            donation.Id,
++            donation.ReferenceCode ?? referenceCode,
++            donation.Status.ToString()));
++    }
++
++    // كود فريد لكل تبرع: بنجرّب كام مرة، والفهرس الفريد على العمود هو الضمان الأخير
++    private async Task<string> NextFreeReferenceCodeAsync(CancellationToken ct)
++    {
++        for (var attempt = 0; attempt < CodeAttempts; attempt++)
++        {
++            var code = GuestReferenceCode.Generate();
++
++            if (!await donationRepository.ReferenceCodeExistsAsync(code, ct))
++                return code;
++        }
++
++        return GuestReferenceCode.Generate();
++    }
++}
+diff --git a/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs
+index b25c9ce..6489d0e 100644
+--- a/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/RejectDonation/RejectDonationCommandHandler.cs
+@@ -40,8 +40,9 @@ public class RejectDonationCommandHandler(
+             }
+ 
+             // المبلغ المتعهد بيه بيرجع للمتبقي، ولو الحالة كانت معلنة اكتمال
+-            // بترجع تتفتح لوحدها (الإقفال محسوب من المتعهد بيه)
+-            if (donation.CaseId.HasValue)
++            // بترجع تتفتح لوحدها (الإقفال محسوب من المتعهد بيه).
++            // تبرع الضيف عمره ما دخل في المتعهد بيه، فمفيش حاجة تتحرر منه.
++            if (donation.CaseId.HasValue && !donation.IsGuestDonation)
+             {
+                 var @case = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
+                 @case?.ReleasePledge(donation.Amount ?? 0);
+diff --git a/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
+index 53fbcbb..d88768a 100644
+--- a/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/VerifyDonation/VerifyDonationCommandHandler.cs
+@@ -55,8 +55,12 @@ public class VerifyDonationCommandHandler(
+                 var wasFulfilled = @case?.Status == CaseStatus.Fulfilled;
+ 
+                 // المبلغ بيتنقل من المتعهد بيه للمستلم، ولو المستلم وصل الهدف
+-                // الحالة بتبقى Fulfilled (نفس قاعدة AddContribution)
+-                @case?.ConfirmPledge(donation.Amount ?? 0);
++                // الحالة بتبقى Fulfilled (نفس قاعدة AddContribution).
++                // تبرع الضيف عمره ما دخل في المتعهد بيه، فمينفعش ننقصه منه هنا.
++                if (donation.IsGuestDonation)
++                    @case?.AddContribution(donation.Amount ?? 0);
++                else
++                    @case?.ConfirmPledge(donation.Amount ?? 0);
+                 collectedAmount = @case?.CollectedAmount ?? 0;
+ 
+                 // التحصيل لما يوصل الهدف بيخلّي الحالة Fulfilled، والحدث بيتبعت بعد الـ commit
+@@ -88,7 +92,10 @@ public class VerifyDonationCommandHandler(
+             await transactionRepository.AddAsync(ledgerEntry, ct);
+             
+             // 6. نظام المكافآت (Gamification) والتنبيهات للمتبرع
+-            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
++            // تبرع الضيف مالوش حساب: مفيش نقاط ولا إشعار للمتبرع، بس تأكيد التحويل نفسه
++            var donor = donation.DonorId.HasValue
++                ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
++                : null;
+             Notification? createdNotification = null;
+             if (donor != null)
+             {
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
+index 40e468a..63b8376 100644
+--- a/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
++++ b/Tawasol.Application/Features/Donations/Queries/GetPendingDonations/GetPendingDonationsQueryHandler.cs
+@@ -20,7 +20,10 @@ public class GetPendingDonationsQueryHandler(
+         // الأقدم الأول، عشان اللي مستني أطول وقت يتراجع الأول
+         foreach (var donation in pendingDonations.OrderBy(d => d.CreatedAt))
+         {
+-            var donor = await userRepository.GetByIdAsync(donation.DonorId, ct);
++            // تبرع الضيف مالوش حساب ولا اسم، والكود المرجعي هو اللي بيطابق بيه
++            var donor = donation.DonorId.HasValue
++                ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
++                : null;
+ 
+             string? caseTitle = null;
+             if (donation.CaseId.HasValue)
+@@ -33,7 +36,9 @@ public class GetPendingDonationsQueryHandler(
+             {
+                 Id = donation.Id,
+                 DonorId = donation.DonorId,
+-                DonorName = donor?.FullName ?? "متبرع",
++                DonorName = donation.IsGuestDonation ? "تبرع ضيف" : donor?.FullName ?? "متبرع",
++                IsGuestDonation = donation.IsGuestDonation,
++                ReferenceCode = donation.ReferenceCode,
+                 IsAnonymous = donation.IsAnonymous,
+                 Amount = donation.Amount ?? 0,
+                 CaseId = donation.CaseId,
+diff --git a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+index 99e151b..9ab1416 100644
+--- a/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
++++ b/Tawasol.Application/Interfaces/Services/ICaseUpdateService.cs
+@@ -42,10 +42,10 @@ namespace Tawasol.Application.Interfaces.Services
+         Task NotifyCaseReportSubmittedAsync(Guid caseId, Guid reportId, bool isUrgent, int photoCount, DateTime createdAt);
+         Task NotifyCaseResearchRequestedAsync(Guid caseId, Guid requestedBy);
+         // اسم المتبرع زي التعهد: للحكيم وللمتبرع بس.
+-        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId, string? donorName = null, string? caseTitle = null);
+-        Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId, decimal amount = 0);
+-        Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId);
+-        Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId);
++        Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid? donorId, string? donorName = null, string? caseTitle = null);
++        Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid? donorId, decimal amount = 0);
++        Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid? donorId);
++        Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId);
+         // اسم البند للشريط الطاير، و DonorId بيفضل للحكيم وللمتبرع بس.
+         Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId, string? itemName = null);
+         Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message);
+diff --git a/Tawasol.Domain/Entities/Case.cs b/Tawasol.Domain/Entities/Case.cs
+index 2c35bf8..fe30350 100644
+--- a/Tawasol.Domain/Entities/Case.cs
++++ b/Tawasol.Domain/Entities/Case.cs
+@@ -177,11 +177,22 @@ public class Case
+ 
+     // المتعهد بيه محسوب من التبرعات نفسها: مجموع التبرعات المالية المعلقة.
+     // ده اللي بيتعرض في الرد، عشان مايفرقش لو العمود اتأخر أو اتملا بباك-فيل.
++    // تبرع الضيف مستثنى: مجهول ومش مؤكد، فمش بيدخل في رقم بيتعرض للناس
++    // ولا في شريط التقدم قبل ما الحكيم يأكد التحويل.
+     public decimal PledgedAmountFromDonations =>
+         Donations
+-            .Where(d => d.Type == DonationType.Financial && d.Status == DonationStatus.Pending)
++            .Where(d => d.Type == DonationType.Financial
++                        && d.Status == DonationStatus.Pending
++                        && !d.IsGuestDonation)
+             .Sum(d => d.Amount ?? 0);
+ 
++    // عدد المتبرعين: المتبرع المسجل بيتحسب مرة واحدة مهما تبرع، وتبرع الضيف
++    // بيتحسب متبرع لوحده بس بعد ما الحكيم يأكد التحويل. المعلق مش داخل الحساب.
++    public int DonorsCount =>
++        Donations.Where(d => d.DonorId.HasValue).Select(d => d.DonorId!.Value).Distinct().Count()
++        + Donations.Count(d => d.IsGuestDonation
++                               && d.Status is DonationStatus.Verified or DonationStatus.Delivered);
++
+     // إصلاح العمود من التبرعات: بيتنادى قبل التعهد الجديد عشان البوابة تشوف
+     // الحقيقة لو العمود قديم أو ناقص
+     public void SetPledgedAmount(decimal pledgedAmount)
+diff --git a/Tawasol.Domain/Entities/Donation.cs b/Tawasol.Domain/Entities/Donation.cs
+index cbb8519..b51ec60 100644
+--- a/Tawasol.Domain/Entities/Donation.cs
++++ b/Tawasol.Domain/Entities/Donation.cs
+@@ -7,7 +7,22 @@ namespace Tawasol.Domain.Entities;
+ public class Donation
+ {
+     public Guid Id { get; private set; }
+-    public Guid DonorId { get; private set; }
++
++    // المتبرع المسجل. null = تبرع ضيف من غير حساب.
++    public Guid? DonorId { get; private set; }
++
++    // تبرع ضيف: من غير أي بيانات شخصية خالص (مفيش اسم ولا رقم).
++    // القيمة دي هي اللي بتفرّق بين تبرع ضيف وبين سطر ناقص، وهي كمان اللي
++    // بتستثنيه من الحسابات العامة (المتعهد بيه وعدد المتبرعين) لحد ما الحكيم يأكده.
++    public bool IsGuestDonation { get; private set; }
++
++    // الكود المرجعي القصير لتبرع الضيف: بيتقال للضيف بعد التبرع،
++    // والحكيم بيطابق بيه التحويل في طابور المراجعة.
++    public string? ReferenceCode { get; private set; }
++
++    // بصمة تقنية للجهاز/العنوان (هاش مش بيانات شخصية، ومبتظهرش في أي رد):
++    // بتمنع نفس الجهاز يعمل تبرعات ضيف بالمئات في يوم واحد.
++    public string? GuestFingerprint { get; private set; }
+     public DonationType Type { get; private set; }
+     public DonationStatus Status { get; set; }
+     public decimal? Amount { get; private set; }
+@@ -70,6 +85,7 @@ public class Donation
+         IsAnonymous = isAnonymous;
+         DonationPurpose = purpose;
+         CreatedAt = DateTime.UtcNow;
++        EnsureDonorIdentity();
+     }
+ 
+     // Financial Donation Factory
+@@ -79,7 +95,7 @@ public class Donation
+         if (amount <= 0) throw new DomainException("Donation amount must be positive.");
+         if (caseId == null && walletId == null) throw new DomainException("Financial donation must target a case or a wallet.");
+ 
+-        return new Donation
++        var donation = new Donation
+         {
+             Id = Guid.NewGuid(),
+             DonorId = donorId,
+@@ -93,6 +109,68 @@ public class Donation
+             DonationPurpose = purpose,
+             CreatedAt = DateTime.UtcNow
+         };
++
++        donation.EnsureDonorIdentity();
++
++        return donation;
++    }
++
++    // تبرع ضيف: نفس مسار التبرع المالي (Pending لحد ما الحكيم يأكد التحويل)،
++    // بس من غير أي حساب ومن غير أي بيانات شخصية. اللي بيعرّفه هو الكود
++    // المرجعي القصير اللي بيتقال للضيف وبيظهر للحكيم في طابور المراجعة.
++    public static Donation CreateGuest(
++        decimal amount,
++        Guid caseId,
++        string referenceCode,
++        string? guestFingerprint = null,
++        DonationPurpose purpose = DonationPurpose.Sadaqa)
++    {
++        if (amount <= 0) throw new DomainException("مبلغ التبرع لازم يكون أكبر من صفر.");
++        if (caseId == Guid.Empty) throw new DomainException("التبرع لازم يكون على حالة.");
++        if (!GuestReferenceCode.IsValid(referenceCode))
++            throw new DomainException("الكود المرجعي لازم يكون من ٦ لـ ٨ حروف من غير 0 و1 وO وI.");
++
++        var donation = new Donation
++        {
++            Id = Guid.NewGuid(),
++            DonorId = null,
++            IsGuestDonation = true,
++            ReferenceCode = GuestReferenceCode.Normalize(referenceCode),
++            GuestFingerprint = guestFingerprint,
++            Type = DonationType.Financial,
++            Status = DonationStatus.Pending,
++            Amount = amount,
++            CaseId = caseId,
++            // تبرع الضيف من غير صورة إثبات ومن غير أي بيانات شخصية
++            IsAnonymous = true,
++            DonationPurpose = purpose,
++            CreatedAt = DateTime.UtcNow
++        };
++
++        donation.EnsureDonorIdentity();
++
++        return donation;
++    }
++
++    // قاعدة الهوية: كل تبرع إما لحساب مسجل أو تبرع ضيف، واحد بس من الاتنين.
++    // تبرع الضيف لازم يكون معاه كود مرجعي، والمسجل لازم يكون معاه DonorId.
++    private void EnsureDonorIdentity()
++    {
++        var hasUser = DonorId.HasValue && DonorId.Value != Guid.Empty;
++
++        if (IsGuestDonation)
++        {
++            if (hasUser)
++                throw new DomainException("تبرع الضيف مينفعش يتربط بحساب.");
++
++            if (!GuestReferenceCode.IsValid(ReferenceCode))
++                throw new DomainException("تبرع الضيف لازم يكون معاه كود مرجعي من ٤ لـ ٦ أرقام.");
++
++            return;
++        }
++
++        if (!hasUser)
++            throw new DomainException("التبرع لازم يكون لحساب مسجل أو تبرع ضيف بكود مرجعي.");
+     }
+ 
+     // الخزنة اللي الفلوس لازم تتحط فيها: بتتحسب من الغرض ووجود الحالة،
+@@ -103,7 +181,7 @@ public class Donation
+     // In-Kind Donation Factory
+     public static Donation CreateInKind(Guid donorId, Guid caseItemId)
+     {
+-        return new Donation
++        var donation = new Donation
+         {
+             Id = Guid.NewGuid(),
+             DonorId = donorId,
+@@ -112,6 +190,10 @@ public class Donation
+             CaseItemId = caseItemId,
+             CreatedAt = DateTime.UtcNow
+         };
++
++        donation.EnsureDonorIdentity();
++
++        return donation;
+     }
+ 
+     // المتبرع لسه يقدر يرفع أو يستبدل الإيصال: تبرع مالي لسه مستني المراجعة
+diff --git a/Tawasol.Domain/Interfaces/Repositories/IDonationRepository.cs b/Tawasol.Domain/Interfaces/Repositories/IDonationRepository.cs
+index d022181..bf30ff7 100644
+--- a/Tawasol.Domain/Interfaces/Repositories/IDonationRepository.cs
++++ b/Tawasol.Domain/Interfaces/Repositories/IDonationRepository.cs
+@@ -21,6 +21,12 @@ public interface IDonationRepository
+     // الداتابيز نفسها عشان بوابة التعهد ما تتأثرش بعمود قديم.
+     Task<decimal> SumPendingByCaseAsync(Guid caseId, CancellationToken ct = default);
+ 
++    // هل الكود المرجعي مستخدم في تبرع ضيف قبل كده؟ (العمود فريد، ودي فحص مبكر)
++    Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default);
++
++    // عدد تبرعات الضيف من نفس البصمة بعد وقت معين (السقف اليومي)
++    Task<int> CountGuestDonationsAsync(string fingerprint, DateTime sinceUtc, CancellationToken ct = default);
++
+     // عدد التعهدات المالية اللي لسه مستنية تأكيد الحكيم على حالة معينة.
+     // بيتستخدم لمنع إقفال الحالة وفي طابور المراجعة.
+     Task<int> CountPendingByCaseAsync(Guid caseId, CancellationToken ct = default);
+diff --git a/Tawasol.Domain/ValueObjects/GuestReferenceCode.cs b/Tawasol.Domain/ValueObjects/GuestReferenceCode.cs
+new file mode 100644
+index 0000000..e02fd93
+--- /dev/null
++++ b/Tawasol.Domain/ValueObjects/GuestReferenceCode.cs
+@@ -0,0 +1,38 @@
++using System.Security.Cryptography;
++
++namespace Tawasol.Domain.ValueObjects;
++
++// الكود المرجعي لتبرع الضيف: قصير، بيتكتب بالإيد، وبيتقال للضيف بعد التبرع
++// عشان الحكيم يطابق بيه التحويل البنكي.
++// الحروف المستخدمة من غير 0/O و1/I عشان مايتلخبطوش في الكتابة أو التليفون.
++public static class GuestReferenceCode
++{
++    public const int Length = 6;
++    public const int MaxLength = 8;
++
++    // ٣٢ حرف: أرقام وحروف إنجليزي، من غير 0 و1 وO وI
++    public const string Alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
++
++    public static string Generate()
++    {
++        var chars = new char[Length];
++
++        for (var i = 0; i < Length; i++)
++            chars[i] = Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)];
++
++        return new string(chars);
++    }
++
++    // الكود لازم يكون من ٦ لـ ٨ حروف من نفس الأبجدية، والحروف الصغيرة بتتحول لكبيرة
++    public static bool IsValid(string? code)
++    {
++        if (string.IsNullOrWhiteSpace(code)) return false;
++
++        var normalized = code.Trim().ToUpperInvariant();
++
++        return normalized.Length is >= Length and <= MaxLength
++            && normalized.All(c => Alphabet.Contains(c, StringComparison.Ordinal));
++    }
++
++    public static string Normalize(string code) => code.Trim().ToUpperInvariant();
++}
+diff --git a/Tawasol.Infrastructure/Migrations/20261212135321_AddGuestDonationSupport.Designer.cs b/Tawasol.Infrastructure/Migrations/20261212135321_AddGuestDonationSupport.Designer.cs
+new file mode 100644
+index 0000000..6e6a3d2
+--- /dev/null
++++ b/Tawasol.Infrastructure/Migrations/20261212135321_AddGuestDonationSupport.Designer.cs
+@@ -0,0 +1,1084 @@
++﻿// <auto-generated />
++using System;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Metadata;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
++using Tawasol.Infrastructure.Persistence;
++
++#nullable disable
++
++namespace Tawasol.Infrastructure.Migrations
++{
++    [DbContext(typeof(AppDbContext))]
++    [Migration("20261212135321_AddGuestDonationSupport")]
++    partial class AddGuestDonationSupport
++    {
++        /// <inheritdoc />
++        protected override void BuildTargetModel(ModelBuilder modelBuilder)
++        {
++#pragma warning disable 612, 618
++            modelBuilder
++                .HasAnnotation("ProductVersion", "10.0.7")
++                .HasAnnotation("Relational:MaxIdentifierLength", 128);
++
++            SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("ConcurrencyStamp")
++                        .IsConcurrencyToken()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Name")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("NormalizedName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("NormalizedName")
++                        .IsUnique()
++                        .HasDatabaseName("RoleNameIndex")
++                        .HasFilter("[NormalizedName] IS NOT NULL");
++
++                    b.ToTable("AspNetRoles", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("int");
++
++                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
++
++                    b.Property<string>("ClaimType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ClaimValue")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("RoleId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("RoleId");
++
++                    b.ToTable("AspNetRoleClaims", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("int");
++
++                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
++
++                    b.Property<string>("ClaimType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ClaimValue")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("AspNetUserClaims", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++                {
++                    b.Property<string>("LoginProvider")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("ProviderKey")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("ProviderDisplayName")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("LoginProvider", "ProviderKey");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("AspNetUserLogins", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++                {
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("RoleId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("UserId", "RoleId");
++
++                    b.HasIndex("RoleId");
++
++                    b.ToTable("AspNetUserRoles", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++                {
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("LoginProvider")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("Name")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("Value")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.HasKey("UserId", "LoginProvider", "Name");
++
++                    b.ToTable("AspNetUserTokens", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.AppSetting", b =>
++                {
++                    b.Property<string>("Key")
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<DateTime>("UpdatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("UpdatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Value")
++                        .IsRequired()
++                        .HasMaxLength(2000)
++                        .HasColumnType("nvarchar(2000)");
++
++                    b.HasKey("Key");
++
++                    b.ToTable("AppSettings", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ApprovedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("ApprovedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("CaseType")
++                        .HasMaxLength(50)
++                        .HasColumnType("int");
++
++                    b.Property<DateTime?>("ClosedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("ClosedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("CollectedAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("CompletionNote")
++                        .HasMaxLength(2000)
++                        .HasColumnType("nvarchar(2000)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid>("CreatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("Deadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ExtraDetails")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("FulfilledAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("HideContact")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("HideName")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("IsPublished")
++                        .HasColumnType("bit");
++
++                    b.Property<decimal>("PledgedAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<int?>("Priority")
++                        .HasColumnType("int");
++
++                    b.Property<DateTime?>("RejectedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("RejectedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Status")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("nvarchar(30)");
++
++                    b.Property<decimal>("TargetAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("Title")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CreatedBy");
++
++                    b.HasIndex("Status", "CreatedAt");
++
++                    b.ToTable("Cases");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseAttachment", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("FileName")
++                        .IsRequired()
++                        .HasMaxLength(255)
++                        .HasColumnType("nvarchar(255)");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("FileType")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<bool>("IsDefault")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("OriginalFileName")
++                        .HasMaxLength(255)
++                        .HasColumnType("nvarchar(255)");
++
++                    b.Property<string>("OriginalFilePath")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("OriginalFileType")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<int>("SortOrder")
++                        .HasColumnType("int");
++
++                    b.Property<DateTime>("UploadDate")
++                        .HasColumnType("datetime2");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("CaseAttachment");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseEvent", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("ActorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("ActorRole")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Data")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid?>("EntityId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("EntityType")
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<string>("EventType")
++                        .IsRequired()
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<string>("FromStatus")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.Property<DateTime>("OccurredAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Summary")
++                        .IsRequired()
++                        .HasMaxLength(512)
++                        .HasColumnType("nvarchar(512)");
++
++                    b.Property<string>("ToStatus")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("ActorId");
++
++                    b.HasIndex("CaseId", "OccurredAt");
++
++                    b.ToTable("CaseEvents", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseItem", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<int>("FulfilledAmount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<int>("PledgedAmount")
++                        .HasColumnType("int");
++
++                    b.Property<int>("Status")
++                        .HasColumnType("int");
++
++                    b.Property<int>("TargetAmount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("CaseItems");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Donation", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal?>("Amount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("CaseItemId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ConfirmDeadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("DonationPurpose")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("DonorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ExtendedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime?>("FinalReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("GuestFingerprint")
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<bool>("IsAnonymous")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("IsGuestDonation")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("ProofPictureUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ReceiptContentType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReceiptUploadedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("ReceiptUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ReferenceCode")
++                        .HasMaxLength(8)
++                        .HasColumnType("nvarchar(8)");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Status")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid?>("WalletId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.HasIndex("DonorId");
++
++                    b.HasIndex("ReferenceCode")
++                        .IsUnique()
++                        .HasFilter("[ReferenceCode] IS NOT NULL");
++
++                    b.HasIndex("GuestFingerprint", "CreatedAt");
++
++                    b.ToTable("Donations");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.InKindDonation", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseItemId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("DeliveryPhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("DonorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("EvidencePhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("FinalReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("IsAnonymous")
++                        .HasColumnType("bit");
++
++                    b.Property<int>("ItemCondition")
++                        .HasColumnType("int");
++
++                    b.Property<bool>("LocationVerificationSkipped")
++                        .HasColumnType("bit");
++
++                    b.Property<DateTime?>("ProofDeadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("ProofPhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ProofSubmittedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Quantity")
++                        .HasColumnType("int");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Status")
++                        .HasColumnType("int");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseItemId", "Status");
++
++                    b.ToTable("InKindDonations");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("IsRead")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("Message")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Title")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("Notifications");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.PendingFileDeletion", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("Attempts")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("LastError")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CreatedAt");
++
++                    b.ToTable("PendingFileDeletions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.PointsTransaction", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Points")
++                        .HasColumnType("int");
++
++                    b.Property<int>("Reason")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("ReferenceId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int?>("ReferenceType")
++                        .HasColumnType("int");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("UserId", "CreatedAt");
++
++                    b.ToTable("PointsTransactions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.RefreshToken", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime>("ExpiresAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime?>("RevokedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("TokenHash")
++                        .IsRequired()
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("TokenHash")
++                        .IsUnique();
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("RefreshTokens");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Transaction", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("Amount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<int>("Type")
++                        .HasColumnType("int");
++
++                    b.Property<Guid>("WalletId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("WalletId");
++
++                    b.ToTable("Transactions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.User", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("AccessFailedCount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("ConcurrencyStamp")
++                        .IsConcurrencyToken()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("DeviceToken")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Email")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<bool>("EmailConfirmed")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("FullName")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("nvarchar(150)");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("LockoutEnabled")
++                        .HasColumnType("bit");
++
++                    b.Property<DateTimeOffset?>("LockoutEnd")
++                        .HasColumnType("datetimeoffset");
++
++                    b.Property<string>("NormalizedEmail")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("NormalizedUserName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("PasswordHash")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("PhoneNumber")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("nvarchar(20)");
++
++                    b.Property<bool>("PhoneNumberConfirmed")
++                        .HasColumnType("bit");
++
++                    b.Property<int>("Points")
++                        .HasColumnType("int");
++
++                    b.Property<string>("SecurityStamp")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<bool>("TwoFactorEnabled")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("UserName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<int>("VerifiedDeliveriesCount")
++                        .HasColumnType("int");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("NormalizedEmail")
++                        .HasDatabaseName("EmailIndex");
++
++                    b.HasIndex("NormalizedUserName")
++                        .IsUnique()
++                        .HasDatabaseName("UserNameIndex")
++                        .HasFilter("[NormalizedUserName] IS NOT NULL");
++
++                    b.HasIndex("PhoneNumber")
++                        .IsUnique();
++
++                    b.ToTable("AspNetUsers", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("FieldNotes")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<bool>("IsUrgent")
++                        .HasColumnType("bit");
++
++                    b.Property<Guid>("ResearcherId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("VerificationReports");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReportAttachment", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("VerificationReportId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("VerificationReportId");
++
++                    b.ToTable("VerificationReportsAttachments", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Wallet", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("Balance")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("Category")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("nvarchar(30)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("Category")
++                        .IsUnique();
++
++                    b.ToTable("Wallets");
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++                {
++                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                        .WithMany()
++                        .HasForeignKey("RoleId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++                {
++                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                        .WithMany()
++                        .HasForeignKey("RoleId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("CreatedBy")
++                        .OnDelete(DeleteBehavior.Restrict)
++                        .IsRequired();
++
++                    b.OwnsOne("Tawasol.Domain.ValueObjects.Location", "Location", b1 =>
++                        {
++                            b1.Property<Guid>("CaseId")
++                                .HasColumnType("uniqueidentifier");
++
++                            b1.Property<double>("Latitude")
++                                .HasColumnType("float")
++                                .HasColumnName("Location_Latitude");
++
++                            b1.Property<double>("Longitude")
++                                .HasColumnType("float")
++                                .HasColumnName("Location_Longitude");
++
++                            b1.HasKey("CaseId");
++
++                            b1.ToTable("Cases");
++
++                            b1.WithOwner()
++                                .HasForeignKey("CaseId");
++                        });
++
++                    b.Navigation("Location");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseAttachment", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Attachments")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseEvent", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany()
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseItem", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Items")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Donation", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Donations")
++                        .HasForeignKey("CaseId");
++
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("DonorId")
++                        .OnDelete(DeleteBehavior.Restrict);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.RefreshToken", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Transaction", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Wallet", "Wallet")
++                        .WithMany()
++                        .HasForeignKey("WalletId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Wallet");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("VerificationReports")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReportAttachment", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.VerificationReport", null)
++                        .WithMany("Attachments")
++                        .HasForeignKey("VerificationReportId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.Navigation("Attachments");
++
++                    b.Navigation("Donations");
++
++                    b.Navigation("Items");
++
++                    b.Navigation("VerificationReports");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.Navigation("Attachments");
++                });
++#pragma warning restore 612, 618
++        }
++    }
++}
+diff --git a/Tawasol.Infrastructure/Migrations/20261212135321_AddGuestDonationSupport.cs b/Tawasol.Infrastructure/Migrations/20261212135321_AddGuestDonationSupport.cs
+new file mode 100644
+index 0000000..fbc40b2
+--- /dev/null
++++ b/Tawasol.Infrastructure/Migrations/20261212135321_AddGuestDonationSupport.cs
+@@ -0,0 +1,100 @@
++using System;
++using Microsoft.EntityFrameworkCore.Migrations;
++
++#nullable disable
++
++namespace Tawasol.Infrastructure.Migrations
++{
++    /// <inheritdoc />
++    public partial class AddGuestDonationSupport : Migration
++    {
++        /// <inheritdoc />
++        protected override void Up(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.AlterColumn<Guid>(
++                name: "DonorId",
++                table: "Donations",
++                type: "uniqueidentifier",
++                nullable: true,
++                oldClrType: typeof(Guid),
++                oldType: "uniqueidentifier");
++
++            migrationBuilder.AddColumn<string>(
++                name: "GuestFingerprint",
++                table: "Donations",
++                type: "nvarchar(64)",
++                maxLength: 64,
++                nullable: true);
++
++            migrationBuilder.AddColumn<bool>(
++                name: "IsGuestDonation",
++                table: "Donations",
++                type: "bit",
++                nullable: false,
++                defaultValue: false);
++
++            migrationBuilder.AddColumn<string>(
++                name: "ReferenceCode",
++                table: "Donations",
++                type: "nvarchar(8)",
++                maxLength: 8,
++                nullable: true);
++
++            migrationBuilder.CreateIndex(
++                name: "IX_Donations_GuestFingerprint_CreatedAt",
++                table: "Donations",
++                columns: new[] { "GuestFingerprint", "CreatedAt" });
++
++            migrationBuilder.CreateIndex(
++                name: "IX_Donations_ReferenceCode",
++                table: "Donations",
++                column: "ReferenceCode",
++                unique: true,
++                filter: "[ReferenceCode] IS NOT NULL");
++
++            // قاعدة الهوية على مستوى الداتابيز كمان، مش في الدومين بس:
++            // كل تبرع إما لحساب مسجل (DonorId) أو تبرع ضيف بكود مرجعي، مش الاتنين مع بعض.
++            migrationBuilder.Sql(@"
++ALTER TABLE [Donations] ADD CONSTRAINT [CK_Donations_DonorOrGuest] CHECK (
++    ([IsGuestDonation] = 0 AND [DonorId] IS NOT NULL)
++    OR ([IsGuestDonation] = 1 AND [DonorId] IS NULL AND [ReferenceCode] IS NOT NULL)
++);");
++        }
++
++        /// <inheritdoc />
++        protected override void Down(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.Sql("ALTER TABLE [Donations] DROP CONSTRAINT [CK_Donations_DonorOrGuest];");
++
++            migrationBuilder.DropIndex(
++                name: "IX_Donations_GuestFingerprint_CreatedAt",
++                table: "Donations");
++
++            migrationBuilder.DropIndex(
++                name: "IX_Donations_ReferenceCode",
++                table: "Donations");
++
++            migrationBuilder.DropColumn(
++                name: "GuestFingerprint",
++                table: "Donations");
++
++            migrationBuilder.DropColumn(
++                name: "IsGuestDonation",
++                table: "Donations");
++
++            migrationBuilder.DropColumn(
++                name: "ReferenceCode",
++                table: "Donations");
++
++            migrationBuilder.AlterColumn<Guid>(
++                name: "DonorId",
++                table: "Donations",
++                type: "uniqueidentifier",
++                nullable: false,
++                defaultValue: new Guid("00000000-0000-0000-0000-000000000000"),
++                oldClrType: typeof(Guid),
++                oldType: "uniqueidentifier",
++                oldNullable: true);
++        }
++    }
++}
+diff --git a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
+index 9dc9dcc..8910a02 100644
+--- a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
++++ b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
+@@ -443,7 +443,7 @@ namespace Tawasol.Infrastructure.Migrations
+                     b.Property<int>("DonationPurpose")
+                         .HasColumnType("int");
+ 
+-                    b.Property<Guid>("DonorId")
++                    b.Property<Guid?>("DonorId")
+                         .HasColumnType("uniqueidentifier");
+ 
+                     b.Property<DateTime?>("ExtendedAt")
+@@ -452,9 +452,16 @@ namespace Tawasol.Infrastructure.Migrations
+                     b.Property<DateTime?>("FinalReminderSentAt")
+                         .HasColumnType("datetime2");
+ 
++                    b.Property<string>("GuestFingerprint")
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
+                     b.Property<bool>("IsAnonymous")
+                         .HasColumnType("bit");
+ 
++                    b.Property<bool>("IsGuestDonation")
++                        .HasColumnType("bit");
++
+                     b.Property<string>("ProofPictureUrl")
+                         .HasColumnType("nvarchar(max)");
+ 
+@@ -467,6 +474,10 @@ namespace Tawasol.Infrastructure.Migrations
+                     b.Property<string>("ReceiptUrl")
+                         .HasColumnType("nvarchar(max)");
+ 
++                    b.Property<string>("ReferenceCode")
++                        .HasMaxLength(8)
++                        .HasColumnType("nvarchar(8)");
++
+                     b.Property<string>("RejectionReason")
+                         .HasColumnType("nvarchar(max)");
+ 
+@@ -490,6 +501,12 @@ namespace Tawasol.Infrastructure.Migrations
+ 
+                     b.HasIndex("DonorId");
+ 
++                    b.HasIndex("ReferenceCode")
++                        .IsUnique()
++                        .HasFilter("[ReferenceCode] IS NOT NULL");
++
++                    b.HasIndex("GuestFingerprint", "CreatedAt");
++
+                     b.ToTable("Donations");
+                 });
+ 
+@@ -993,8 +1010,7 @@ namespace Tawasol.Infrastructure.Migrations
+                     b.HasOne("Tawasol.Domain.Entities.User", null)
+                         .WithMany()
+                         .HasForeignKey("DonorId")
+-                        .OnDelete(DeleteBehavior.Restrict)
+-                        .IsRequired();
++                        .OnDelete(DeleteBehavior.Restrict);
+                 });
+ 
+             modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>
+diff --git a/Tawasol.Infrastructure/Persistence/Configurations/DonationGuestConfiguration.cs b/Tawasol.Infrastructure/Persistence/Configurations/DonationGuestConfiguration.cs
+new file mode 100644
+index 0000000..31cce69
+--- /dev/null
++++ b/Tawasol.Infrastructure/Persistence/Configurations/DonationGuestConfiguration.cs
+@@ -0,0 +1,26 @@
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.ValueObjects;
++
++namespace Tawasol.Infrastructure.Persistence.Configurations;
++
++// إعدادات تبرع الضيف (منفصلة عن DonationConfiguration عشان الملف الأصلي يفضل زي ما هو).
++// العلاقة مع المستخدم بقت اختيارية لوحدها لأن DonorId بقى nullable،
++// فمحتاجين هنا بس الكود المرجعي والبصمة.
++public class DonationGuestConfiguration : IEntityTypeConfiguration<Donation>
++{
++    public void Configure(EntityTypeBuilder<Donation> builder)
++    {
++        // الكود المرجعي اللي الحكيم بيطابق بيه التحويل: فريد لكل تبرع ضيف.
++        // الفهرس مفلتر عشان كل التبرعات المسجلة عندها null.
++        builder.Property(x => x.ReferenceCode).HasMaxLength(GuestReferenceCode.MaxLength);
++        builder.HasIndex(x => x.ReferenceCode)
++            .IsUnique()
++            .HasFilter("[ReferenceCode] IS NOT NULL");
++
++        // بصمة الجهاز/العنوان (هاش): سقف التبرعات اليومي لنفس الجهاز
++        builder.Property(x => x.GuestFingerprint).HasMaxLength(64);
++        builder.HasIndex(x => new { x.GuestFingerprint, x.CreatedAt });
++    }
++}
+diff --git a/Tawasol.Infrastructure/Persistence/Repositories/DonationRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/DonationRepository.cs
+index 8c107c7..e3313c2 100644
+--- a/Tawasol.Infrastructure/Persistence/Repositories/DonationRepository.cs
++++ b/Tawasol.Infrastructure/Persistence/Repositories/DonationRepository.cs
+@@ -36,6 +36,17 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
+             .ToListAsync(ct);
+     }
+ 
++    public Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default)
++    {
++        return context.Donations.AnyAsync(d => d.ReferenceCode == referenceCode, ct);
++    }
++
++    public Task<int> CountGuestDonationsAsync(string fingerprint, DateTime sinceUtc, CancellationToken ct = default)
++    {
++        return context.Donations
++            .CountAsync(d => d.GuestFingerprint == fingerprint && d.CreatedAt >= sinceUtc, ct);
++    }
++
+     public Task<decimal> SumPendingByCaseAsync(Guid caseId, CancellationToken ct = default)
+     {
+         return context.Donations
+diff --git a/Tawasol.Infrastructure/Services/CaseUpdateService.cs b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+index b6ff7a4..ae4cb06 100644
+--- a/Tawasol.Infrastructure/Services/CaseUpdateService.cs
++++ b/Tawasol.Infrastructure/Services/CaseUpdateService.cs
+@@ -250,12 +250,16 @@ namespace Tawasol.Infrastructure.Services
+ 
+         // نفس تقسيم التعهد: الاسم للحكيم وللمتبرع بس، ومجموعة الحالة بتاخد نسخة
+         // من غير اسم المتبرع ومن غير الـ id بتاعه.
+-        public async Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid donorId, string? donorName = null, string? caseTitle = null)
++        public async Task NotifyDonationVerifiedAsync(Guid? caseId, Guid donationId, decimal amount, decimal collectedAmount, Guid? donorId, string? donorName = null, string? caseTitle = null)
+         {
++            // تبرع الضيف مالوش مستخدم يتبعت له، فبتروح للحكيم ومجموعة الحالة بس
++            var donorGroups = new List<string> { RealtimeGroups.Role("Hakim") };
++            if (donorId.HasValue) donorGroups.Add(RealtimeGroups.User(donorId.Value));
++
+             await PublishAsync(
+                 new CaseEventEnvelope("DonationVerified", caseId, DateTime.UtcNow, EnvelopeVersion,
+                     new { DonationId = donationId, CaseId = caseId, Amount = amount, CollectedAmount = collectedAmount, DonorId = donorId, DonorName = donorName, Title = caseTitle }),
+-                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
++                donorGroups.ToArray());
+ 
+             if (caseId.HasValue)
+             {
+@@ -268,12 +272,15 @@ namespace Tawasol.Infrastructure.Services
+ 
+         // نفس تقسيم التعهد المرفوض: DonorId والسبب للحكيم وللمتبرع نفسه بس،
+         // ومجموعة الحالة بتاخد السبب من غير DonorId.
+-        public async Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid donorId, decimal amount = 0)
++        public async Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid? donorId, decimal amount = 0)
+         {
++            var donorGroups = new List<string> { RealtimeGroups.Role("Hakim") };
++            if (donorId.HasValue) donorGroups.Add(RealtimeGroups.User(donorId.Value));
++
+             await PublishAsync(
+                 new CaseEventEnvelope("DonationRejected", caseId, DateTime.UtcNow, EnvelopeVersion,
+                     new { DonationId = donationId, CaseId = caseId, Reason = reason, Amount = amount, DonorId = donorId }),
+-                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
++                donorGroups.ToArray());
+ 
+             if (caseId.HasValue)
+             {
+@@ -285,7 +292,7 @@ namespace Tawasol.Infrastructure.Services
+         }
+ 
+         // تبرع مالي جديد مستني مراجعة: الحكيم لازم يعرف بيه من غير ما يفتح الشاشة
+-        public Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid donorId)
++        public Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId)
+         {
+             var groups = new List<string> { RealtimeGroups.Role("Hakim") };
+             if (caseId.HasValue) groups.Add(RealtimeGroups.Case(caseId.Value));
+@@ -296,11 +303,16 @@ namespace Tawasol.Infrastructure.Services
+                 groups.ToArray());
+         }
+ 
+-        public Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid donorId) =>
+-            PublishAsync(
++        public Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid? donorId)
++        {
++            var donorGroups = new List<string> { RealtimeGroups.Role("Hakim") };
++            if (donorId.HasValue) donorGroups.Add(RealtimeGroups.User(donorId.Value));
++
++            return PublishAsync(
+                 new CaseEventEnvelope("FundDonationCreated", null, DateTime.UtcNow, EnvelopeVersion,
+                     new { DonationId = donationId, Amount = amount, DonorId = donorId }),
+-                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
++                donorGroups.ToArray());
++        }
+ 
+         public Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message) =>
+             PublishAsync(
+diff --git a/Tawasol.Tests/Domain/GuestDonationTests.cs b/Tawasol.Tests/Domain/GuestDonationTests.cs
+new file mode 100644
+index 0000000..d5a1669
+--- /dev/null
++++ b/Tawasol.Tests/Domain/GuestDonationTests.cs
+@@ -0,0 +1,157 @@
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Exceptions;
++using Tawasol.Domain.ValueObjects;
 +using Xunit;
 +
-+namespace Tawasol.Tests.Application;
++namespace Tawasol.Tests.Domain;
 +
-+// الشكل اللي الزائر بيشوفه: روابط الصور بقت على المسار العام المقيد بالحالة
-+// بدل /uploads المحمي، ومعاها المتعهد بيه والمتبقي وعدد المتبرعين والاستعجال.
-+// أي صورة مش عادية (PDF) لازم تختفي من القايمة دي.
-+public class CasePublicGuestViewTests
++// تبرع الضيف: من غير أي بيانات شخصية (مفيش اسم ولا رقم ولا حساب).
++// اللي بيعرّفه هو كود مرجعي قصير، ومش بيدخل في المتعهد بيه ولا عدد المتبرعين
++// ولا شريط التقدم قبل ما الحكيم يأكد التحويل.
++public class GuestDonationTests
 +{
 +    private static readonly Guid CaseId = Guid.Parse("11111111-2222-3333-4444-555555555555");
 +
-+    private static CaseAttachmentDto Attachment(string contentType, bool isDefault = false) => new()
-+    {
-+        Id = Guid.NewGuid(),
-+        Url = "/uploads/cases/file",
-+        FileName = "file",
-+        ContentType = contentType,
-+        IsDefault = isDefault
-+    };
-+
-+    private static CaseResponseDto Source(params CaseAttachmentDto[] attachments) => new()
-+    {
-+        Id = CaseId,
-+        Title = "عملية قلب مفتوح",
-+        Description = "وصف",
-+        TargetAmount = 60_000m,
-+        CollectedAmount = 40_430m,
-+        PledgedAmount = 19_570m,
-+        Status = "Published",
-+        CaseType = "Medical",
-+        AttachmentUrls = attachments.Select(a => a.Url).ToList(),
-+        Attachments = attachments.ToList(),
-+        DonorsCount = 7,
-+        IsUrgent = true
-+    };
-+
-+    private static CasePublicDto BaseDto(CaseResponseDto source) => new(
-+        source.Id,
-+        source.Title,
-+        source.Description,
-+        source.TargetAmount,
-+        source.CollectedAmount,
-+        source.Status,
-+        source.CaseType,
-+        DateTime.UtcNow,
-+        null,
-+        source.AttachmentUrls.ToList(),
-+        []);
++    private static Donation Guest(decimal amount = 500m, string code = "48293A") =>
++        Donation.CreateGuest(amount, CaseId, code);
 +
 +    [Fact]
-+    public void Guest_image_urls_point_at_the_public_case_route()
++    public void A_guest_donation_has_no_account_and_no_personal_data()
 +    {
-+        var jpg = Attachment("image/jpeg");
-+        var png = Attachment("image/png");
-+        var source = Source(jpg, png);
++        var donation = Guest();
 +
-+        var guest = BaseDto(source).WithGuestView(source);
++        Assert.Null(donation.DonorId);
++        Assert.True(donation.IsGuestDonation);
++        Assert.Equal("48293A", donation.ReferenceCode);
++        Assert.Equal(DonationType.Financial, donation.Type);
++        Assert.Equal(DonationStatus.Pending, donation.Status);
++        Assert.Equal(500m, donation.Amount);
++        // مالوش اسم، فبيتعامل كمجول في أي عرض
++        Assert.True(donation.IsAnonymous);
++    }
 +
-+        Assert.Equal(2, guest.AttachmentUrls.Count);
-+        Assert.Equal($"/c/{CaseId}/images/{jpg.Id}", guest.AttachmentUrls[0]);
-+        Assert.Equal($"/c/{CaseId}/images/{png.Id}", guest.AttachmentUrls[1]);
-+        Assert.All(guest.AttachmentUrls, url => Assert.DoesNotContain("/uploads/", url));
++    [Theory]
++    [InlineData(null)]
++    [InlineData("")]
++    [InlineData("4829")]        // أقصر من ٦
++    [InlineData("123456")]      // فيها 1 (مش في الأبجدية)
++    [InlineData("0O1I23")]      // الحروف الممنوعة
++    [InlineData("4829-3A")]     // رمز مش من الأبجدية
++    public void A_guest_donation_needs_a_readable_reference_code(string? code)
++    {
++        Assert.Throws<DomainException>(() => Donation.CreateGuest(500m, CaseId, code!));
 +    }
 +
 +    [Fact]
-+    public void A_pdf_is_never_exposed_to_guests()
++    public void A_guest_donation_must_be_on_a_case()
 +    {
-+        var pdf = Attachment("application/pdf", isDefault: true);
-+        var jpg = Attachment("image/jpeg");
-+        var source = Source(pdf, jpg);
-+
-+        var guest = BaseDto(source).WithGuestView(source);
-+
-+        Assert.Single(guest.AttachmentUrls);
-+        Assert.Equal($"/c/{CaseId}/images/{jpg.Id}", guest.AttachmentUrls[0]);
-+        // الافتراضي كان PDF، فبيتجاهل وياخد أول صورة
-+        Assert.Equal($"/c/{CaseId}/images/{jpg.Id}", guest.DefaultImageUrl);
++        Assert.Throws<DomainException>(() => Donation.CreateGuest(500m, Guid.Empty, "482913"));
 +    }
 +
 +    [Fact]
-+    public void The_starred_image_is_the_default_one()
++    public void A_guest_donation_without_an_amount_is_refused()
 +    {
-+        var first = Attachment("image/jpeg");
-+        var starred = Attachment("image/jpeg", isDefault: true);
-+        var source = Source(first, starred);
-+
-+        var guest = BaseDto(source).WithGuestView(source);
-+
-+        Assert.Equal($"/c/{CaseId}/images/{starred.Id}", guest.DefaultImageUrl);
++        Assert.Throws<DomainException>(() => Donation.CreateGuest(0m, CaseId, "482913"));
 +    }
 +
 +    [Fact]
-+    public void A_case_without_images_has_no_default_image()
++    public void A_registered_donation_still_needs_a_donor()
 +    {
-+        var source = Source();
-+
-+        var guest = BaseDto(source).WithGuestView(source);
-+
-+        Assert.Empty(guest.AttachmentUrls);
-+        Assert.Null(guest.DefaultImageUrl);
++        Assert.Throws<DomainException>(() => new Donation(Guid.Empty, 500m, null, CaseId));
 +    }
 +
 +    [Fact]
-+    public void The_pledge_fields_and_donors_count_are_filled_for_guests()
++    public void The_reference_code_generator_avoids_confusing_characters()
 +    {
-+        var source = Source(Attachment("image/jpeg"));
++        for (var i = 0; i < 100; i++)
++        {
++            var code = GuestReferenceCode.Generate();
 +
-+        var guest = BaseDto(source).WithGuestView(source);
-+
-+        Assert.Equal(19_570m, guest.PledgedAmount);
-+        // 60,000 - 19,570
-+        Assert.Equal(40_430m, guest.RemainingToPledge);
-+        // لسه ما وصلتش الهدف، فمفيش إعلان انتظار تأكيد
-+        Assert.False(guest.IsAwaitingConfirmation);
-+        Assert.Equal(7, guest.DonorsCount);
-+        Assert.True(guest.IsUrgent);
++            Assert.Equal(6, code.Length);
++            Assert.True(GuestReferenceCode.IsValid(code));
++            Assert.DoesNotContain('0', code);
++            Assert.DoesNotContain('O', code);
++            Assert.DoesNotContain('1', code);
++            Assert.DoesNotContain('I', code);
++        }
 +    }
 +
 +    [Fact]
-+    public void A_case_covered_by_pledges_announces_it_is_waiting_for_confirmation()
++    public void A_lowercase_code_is_normalised_to_uppercase()
 +    {
-+        var source = Source(Attachment("image/jpeg"));
-+        source.PledgedAmount = 60_000m;
++        var donation = Donation.CreateGuest(500m, CaseId, "ab34cd");
 +
-+        var guest = BaseDto(source).WithGuestView(source);
-+
-+        Assert.Equal(0m, guest.RemainingToPledge);
-+        Assert.True(guest.IsAwaitingConfirmation);
++        Assert.Equal("AB34CD", donation.ReferenceCode);
 +    }
 +
 +    [Fact]
-+    public void A_fulfilled_case_is_not_announced_as_waiting_for_confirmation()
++    public void Guest_donations_do_not_count_in_the_pledged_amount()
 +    {
-+        var source = Source(Attachment("image/jpeg"));
-+        source.PledgedAmount = 60_000m;
-+        source.Status = "Fulfilled";
++        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
 +
-+        var guest = BaseDto(source).WithGuestView(source);
++        @case.Donations.Add(Guest(1_500m));
++        @case.Donations.Add(Donation.CreateFinancial(Guid.NewGuid(), 2_500m, null, @case.Id));
 +
-+        Assert.False(guest.IsAwaitingConfirmation);
++        // تبرع الضيف معلق ومجهول، فمش داخل في الرقم اللي بيتعرض للناس
++        Assert.Equal(2_500m, @case.PledgedAmountFromDonations);
 +    }
 +
 +    [Fact]
-+    public void Remaining_never_goes_negative()
++    public void A_pending_guest_donation_does_not_count_as_a_donor()
 +    {
-+        var source = Source();
-+        source.PledgedAmount = 70_000m;
++        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
 +
-+        var guest = BaseDto(source).WithGuestView(source);
++        @case.Donations.Add(Guest(1_500m));
 +
-+        Assert.Equal(0m, guest.RemainingToPledge);
++        Assert.Equal(0, @case.DonorsCount);
++    }
++
++    [Fact]
++    public void A_guest_donation_counts_as_a_donor_only_after_the_hakim_confirms_it()
++    {
++        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
++        var guest = Guest(1_500m);
++        @case.Donations.Add(guest);
++
++        guest.Status = DonationStatus.Verified;
++
++        Assert.Equal(1, @case.DonorsCount);
++        // والمبلغ دخل المستلم، مش المتعهد بيه
++        Assert.Equal(0m, @case.PledgedAmountFromDonations);
++    }
++
++    [Fact]
++    public void A_registered_donor_counts_once_no_matter_how_many_donations()
++    {
++        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
++        var donorId = Guid.NewGuid();
++
++        @case.Donations.Add(Donation.CreateFinancial(donorId, 1_000m, null, @case.Id));
++        @case.Donations.Add(Donation.CreateFinancial(donorId, 1_000m, null, @case.Id));
++        @case.Donations.Add(Guest(500m));
++
++        Assert.Equal(1, @case.DonorsCount);
++        Assert.Equal(2_000m, @case.PledgedAmountFromDonations);
++    }
++
++    [Fact]
++    public void Confirming_a_guest_donation_adds_to_collected_without_touching_pledged()
++    {
++        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
++        // الحالة لازم تكون منشورة عشان تقبل تحصيل (نفس شرط AddContribution)
++        @case.TransitionTo(CaseStatus.Researched);
++        @case.TransitionTo(CaseStatus.Published);
++
++        var guest = Guest(1_500m);
++        @case.Donations.Add(guest);
++
++        // نفس اللي بيحصل في تأكيد الحكيم لتبرع ضيف
++        @case.AddContribution(guest.Amount ?? 0);
++        guest.Status = DonationStatus.Verified;
++
++        Assert.Equal(1_500m, @case.CollectedAmount);
++        Assert.Equal(0m, @case.PledgedAmountFromDonations);
++        Assert.Equal(0m, @case.PledgedAmount);
 +    }
 +}

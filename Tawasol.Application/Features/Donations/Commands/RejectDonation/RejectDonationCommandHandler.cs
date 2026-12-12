@@ -40,8 +40,9 @@ public class RejectDonationCommandHandler(
             }
 
             // المبلغ المتعهد بيه بيرجع للمتبقي، ولو الحالة كانت معلنة اكتمال
-            // بترجع تتفتح لوحدها (الإقفال محسوب من المتعهد بيه)
-            if (donation.CaseId.HasValue)
+            // بترجع تتفتح لوحدها (الإقفال محسوب من المتعهد بيه).
+            // تبرع الضيف عمره ما دخل في المتعهد بيه، فمفيش حاجة تتحرر منه.
+            if (donation.CaseId.HasValue && !donation.IsGuestDonation)
             {
                 var @case = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
                 @case?.ReleasePledge(donation.Amount ?? 0);

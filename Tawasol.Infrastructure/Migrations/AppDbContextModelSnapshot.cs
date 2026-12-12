@@ -443,7 +443,7 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<int>("DonationPurpose")
                         .HasColumnType("int");
 
-                    b.Property<Guid>("DonorId")
+                    b.Property<Guid?>("DonorId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime?>("ExtendedAt")
@@ -452,7 +452,14 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<DateTime?>("FinalReminderSentAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("GuestFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<bool>("IsAnonymous")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsGuestDonation")
                         .HasColumnType("bit");
 
                     b.Property<string>("ProofPictureUrl")
@@ -466,6 +473,10 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<string>("ReceiptUrl")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ReferenceCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
 
                     b.Property<string>("RejectionReason")
                         .HasColumnType("nvarchar(max)");
@@ -489,6 +500,12 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasIndex("CaseId");
 
                     b.HasIndex("DonorId");
+
+                    b.HasIndex("ReferenceCode")
+                        .IsUnique()
+                        .HasFilter("[ReferenceCode] IS NOT NULL");
+
+                    b.HasIndex("GuestFingerprint", "CreatedAt");
 
                     b.ToTable("Donations");
                 });
@@ -993,8 +1010,7 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasOne("Tawasol.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("DonorId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>

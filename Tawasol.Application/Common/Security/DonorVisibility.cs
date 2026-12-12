@@ -10,7 +10,7 @@ public static class DonorVisibility
     public const string AnonymousPledgeLabel = "تعهد جديد بـ";
 
     // الاسم الحقيقي: للحكيم، ولصاحب التبرع نفسه، ولأي تبرع مش مخفي
-    public static bool SeesRealName(bool isAnonymous, Guid donorId, Guid? viewerId, string? viewerRole)
+    public static bool SeesRealName(bool isAnonymous, Guid? donorId, Guid? viewerId, string? viewerRole)
     {
         if (!isAnonymous)
             return true;
@@ -18,7 +18,8 @@ public static class DonorVisibility
         if (CaseAccess.IsHakim(viewerRole))
             return true;
 
-        return viewerId.HasValue && viewerId.Value == donorId;
+        // تبرع ضيف مالوش صاحب حساب، فالاسم بيظهر للحكيم بس
+        return donorId.HasValue && viewerId.HasValue && viewerId.Value == donorId.Value;
     }
 
     // الاسم الجاهز للعرض: الحقيقي أو النص البديل حسب النوع (مالي / عيني)
@@ -26,7 +27,7 @@ public static class DonorVisibility
         bool isAnonymous,
         string? donorName,
         bool isInKind,
-        Guid donorId,
+        Guid? donorId,
         Guid? viewerId,
         string? viewerRole)
     {

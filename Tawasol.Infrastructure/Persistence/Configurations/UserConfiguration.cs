@@ -31,6 +31,10 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         // طابور المراجعة بيدور على Pending، والفهرس بيسرعه
         builder.HasIndex(u => u.IdentityStatus);
 
+        // سبب التعطيل اللي الحكيم بيكتبه: نص قصير، بيتشال لما الحساب يرجع شغال
+        builder.Property(u => u.SuspensionReason)
+            .HasMaxLength(500);
+
         builder.Property(u => u.FullName)
             .IsRequired()
             .HasMaxLength(150);

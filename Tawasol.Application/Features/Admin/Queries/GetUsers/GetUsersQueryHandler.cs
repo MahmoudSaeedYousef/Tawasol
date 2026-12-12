@@ -15,5 +15,7 @@ public class GetUsersQueryHandler(IUserAdminService userAdminService)
             request.Search,
             request.Role,
             request.Status,
+            request.IdentityStatus,
+            request.Sort,
             ct);
 }

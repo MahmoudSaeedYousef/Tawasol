@@ -5,6 +5,7 @@ using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Admin;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Infrastructure.Persistence;
 
 namespace Tawasol.Infrastructure.Services;
@@ -25,6 +26,8 @@ public class UserAdminService(
         string? search,
         string? role,
         string? status,
+        string? identityStatus,
+        string? sort,
         CancellationToken ct = default)
     {
         if (pageNumber < 1) pageNumber = 1;
@@ -49,6 +52,14 @@ public class UserAdminService(
             query = query.Where(u => !u.IsActive);
         }
 
+        // فلترة بحالة الهوية: بتتدمج مع role وstatus (مثال: باحثين غير موثّقين).
+        // القيمة اللي مش معروفة بتتجاهل بدل ما ترجع قايمة فاضية بالغلط.
+        if (!string.IsNullOrWhiteSpace(identityStatus)
+            && Enum.TryParse<UserIdentityStatus>(identityStatus.Trim(), ignoreCase: true, out UserIdentityStatus wantedIdentity))
+        {
+            query = query.Where(u => u.IdentityStatus == wantedIdentity);
+        }
+
         if (!string.IsNullOrWhiteSpace(role))
         {
             string wanted = role.Trim();
@@ -63,8 +74,18 @@ public class UserAdminService(
 
         int total = await query.CountAsync(ct);
 
-        var page = await query
-            .OrderByDescending(u => u.CreatedAt)
+        // الترتيب على السيرفر قبل الصفحات: newest (الافتراضي) / oldest / points /
+        // deliveries / name. أي قيمة تانية بترجع للأحدث.
+        IQueryable<User> ordered = (sort ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "oldest" => query.OrderBy(u => u.CreatedAt),
+            "points" => query.OrderByDescending(u => u.Points),
+            "deliveries" => query.OrderByDescending(u => u.VerifiedDeliveriesCount),
+            "name" => query.OrderBy(u => u.FullName),
+            _ => query.OrderByDescending(u => u.CreatedAt)
+        };
+
+        var page = await ordered
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .Select(u => new
@@ -75,7 +96,10 @@ public class UserAdminService(
                 u.IsActive,
                 u.Points,
                 u.VerifiedDeliveriesCount,
-                u.CreatedAt
+                u.CreatedAt,
+                u.IdentityStatus,
+                u.LastActiveAt,
+                u.SuspensionReason
             })
             .ToListAsync(ct);
 
@@ -96,6 +120,9 @@ public class UserAdminService(
                 p.FullName,
                 p.PhoneNumber ?? string.Empty,
                 roles.TryGetValue(p.Id, out string? roleName) ? roleName : null,
+                p.IdentityStatus.ToString(),
+                p.LastActiveAt,
+                p.SuspensionReason,
                 p.IsActive,
                 p.Points,
                 p.VerifiedDeliveriesCount,
@@ -166,9 +193,25 @@ public class UserAdminService(
         return Result<bool>.Success(true, "اتحفظت بيانات المستخدم.");
     }
 
-    public async Task<Result<bool>> SetUserActiveAsync(
+    public Task<Result<bool>> SetUserActiveAsync(
         Guid userId,
         bool isActive,
+        Guid actorId,
+        CancellationToken ct = default)
+        => SetUserActiveCoreAsync(userId, isActive, null, actorId, ct);
+
+    // تعطيل بسب اختياري: السبب بيتحفظ مع وقت التعطيل، وبيتشال لما الحساب يرجع شغال
+    public Task<Result<bool>> SuspendUserAsync(
+        Guid userId,
+        string? reason,
+        Guid actorId,
+        CancellationToken ct = default)
+        => SetUserActiveCoreAsync(userId, false, reason, actorId, ct);
+
+    private async Task<Result<bool>> SetUserActiveCoreAsync(
+        Guid userId,
+        bool isActive,
+        string? reason,
         Guid actorId,
         CancellationToken ct = default)
     {
@@ -198,8 +241,8 @@ public class UserAdminService(
             }
         }
 
-        if (isActive) user.Activate();
-        else user.Deactivate();
+        if (isActive) user.Reactivate();
+        else user.Suspend(reason, DateTime.UtcNow);
 
         IdentityResult update = await userManager.UpdateAsync(user);
         if (!update.Succeeded)

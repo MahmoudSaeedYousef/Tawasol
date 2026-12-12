@@ -140,6 +140,35 @@ public class User : IdentityUser<Guid>
         IdentityRejectedReason = string.IsNullOrWhiteSpace(rejectionReason) ? null : rejectionReason.Trim();
     }
 
+    // ===== النشاط والتعطيل =====
+    // آخر نشاط: بيتحدث عند الدخول الناجح وتجديد التوكن. null = مفيش نشاط مسجل.
+    public DateTime? LastActiveAt { get; private set; }
+
+    // تعطيل الحساب من لوحة الحكيم: وقت التعطيل والسبب (اختياري) بيتحفظوا معاه،
+    // وبيتشالوا لما الحساب يرجع شغال.
+    public DateTime? SuspendedAt { get; private set; }
+    public string? SuspensionReason { get; private set; }
+
+    public void MarkActive(DateTime at)
+    {
+        LastActiveAt = at;
+    }
+
+    public void Suspend(string? reason, DateTime at)
+    {
+        IsActive = false;
+        SuspendedAt = at;
+        SuspensionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+    }
+
+    // رجوع الحساب شغال: سبب التعطيل ووقته بيتشالوا
+    public void Reactivate()
+    {
+        IsActive = true;
+        SuspendedAt = null;
+        SuspensionReason = null;
+    }
+
     public void Deactivate()
     {
         IsActive = false;

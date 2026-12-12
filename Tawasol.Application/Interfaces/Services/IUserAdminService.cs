@@ -12,6 +12,8 @@ public interface IUserAdminService
         string? search,
         string? role,
         string? status,
+        string? identityStatus,
+        string? sort,
         CancellationToken ct = default);
 
     Task<Result<bool>> UpdateUserAsync(
@@ -19,6 +21,13 @@ public interface IUserAdminService
         string fullName,
         string phoneNumber,
         string? role,
+        Guid actorId,
+        CancellationToken ct = default);
+
+    // تعطيل بسب اختياري: السبب بيتحفظ مع وقت التعطيل
+    Task<Result<bool>> SuspendUserAsync(
+        Guid userId,
+        string? reason,
         Guid actorId,
         CancellationToken ct = default);
 

@@ -6,6 +6,11 @@ public record UserListItemDto(
     string FullName,
     string PhoneNumber,
     string? Role,
+    // حالة تأكيد الهوية (NotSubmitted/Pending/Verified/Rejected) للحكيم
+    string IdentityStatus,
+    // آخر نشاط (دخول أو تجديد توكن)، وسبب التعطيل لو الحساب موقوف
+    DateTime? LastActiveAt,
+    string? SuspensionReason,
     bool IsActive,
     int Points,
     int VerifiedDeliveriesCount,

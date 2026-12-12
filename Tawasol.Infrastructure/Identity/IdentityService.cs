@@ -73,6 +73,10 @@ public class IdentityService(
             return Result<AuthResponseDto>.Failure("الحساب موقوف. كلّم إدارة واصل.");
         }
 
+        // آخر نشاط: بيتسجل مع كل دخول ناجح وبيظهر للحكيم في قايمة المستخدمين
+        user.MarkActive(DateTime.UtcNow);
+        await dbContext.SaveChangesAsync();
+
         var roles = await userManager.GetRolesAsync(user);
         return await GenerateAuthResponse(user, roles);
     }
@@ -119,6 +123,9 @@ public class IdentityService(
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user == null || !user.IsActive || await userManager.IsLockedOutAsync(user))
             return Result<AuthResponseDto>.Failure("Invalid refresh token");
+
+        // تجديد التوكن نشاط كمان: المستخدم فاتح التطبيق وبيستخدمه
+        user.MarkActive(DateTime.UtcNow);
 
         // تدوير: الرمز القديم يُبطل ويصدر رمز جديد (GenerateAuthResponse يحفظ الجديد ويحفظ هذا الإبطال معه)
         stored.Revoke();

@@ -18,7 +18,8 @@ namespace Tawasol.API.Endpoints;
 public record ChangeRoleRequest(string Role);
 public record DeliveryLocationVerificationRequest(bool Enabled);
 public record UpdateUserRequest(string FullName, string PhoneNumber, string? Role);
-public record SetUserActiveRequest(bool IsActive);
+// سبب التعطيل اختياري: بيتحفظ مع وقت التعطيل وبيظهر في قايمة المستخدمين
+public record SetUserActiveRequest(bool IsActive, string? Reason = null);
 
 public static class AdminEndpoints
 {
@@ -87,14 +88,17 @@ public static class AdminEndpoints
         // صفحة المستخدمين والباحثين: قائمة وبحث، تعديل بيانات، وتعطيل/تفعيل.
         // مفيش حذف نهائي: التعطيل بيقفل الدخول وبيحفظ التاريخ المربوط بالحساب.
         app.MapGet("/api/admin/users", [Authorize(Roles = "Hakim")]
-                async (int? pageNumber, int? pageSize, string? search, string? role, string? status, ISender mediator) =>
+                async (int? pageNumber, int? pageSize, string? search, string? role, string? status,
+                    string? identityStatus, string? sort, ISender mediator) =>
                 {
                     var result = await mediator.Send(new GetUsersQuery(
-                        pageNumber ?? 1,
-                        pageSize ?? 25,
-                        search,
-                        role,
-                        status));
+                        PageNumber: pageNumber ?? 1,
+                        PageSize: pageSize ?? 25,
+                        Search: search,
+                        IdentityStatus: identityStatus,
+                        Sort: sort,
+                        Role: role,
+                        Status: status));
                     return Results.Ok(result);
                 })
             .WithName("GetUsers");
@@ -113,7 +117,12 @@ public static class AdminEndpoints
             Guid id, [FromBody] SetUserActiveRequest body, ClaimsPrincipal user, ISender mediator) =>
         {
             var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-            var result = await mediator.Send(new SetUserActiveCommand(id, body.IsActive, actorId));
+
+            // التعطيل ليه كوماند بسب؛ التفعيل بيرجع الحساب شغال وبيمسح السبب
+            var result = body.IsActive
+                ? await mediator.Send(new SetUserActiveCommand(id, true, actorId))
+                : await mediator.Send(new SuspendUserCommand(id, body.Reason, actorId));
+
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("SetUserActive");

@@ -8,20 +8,27 @@ namespace Tawasol.Application.Features.Admin.Commands.SetUserActive;
 public class SetUserActiveCommandHandler(
     IUserAdminService userAdminService,
     ILogger<SetUserActiveCommandHandler> logger)
-    : IRequestHandler<SetUserActiveCommand, Result<bool>>
+    : IRequestHandler<SetUserActiveCommand, Result<bool>>,
+      IRequestHandler<SuspendUserCommand, Result<bool>>
 {
-    public async Task<Result<bool>> Handle(SetUserActiveCommand request, CancellationToken ct)
+    // تعطيل بسب: نفس المنطق، والسبب بيتحفظ على الحساب
+    public Task<Result<bool>> Handle(SuspendUserCommand request, CancellationToken ct)
+        => HandleCore(request.UserId, false, request.Reason, request.ActorId, ct);
+
+    public Task<Result<bool>> Handle(SetUserActiveCommand request, CancellationToken ct)
+        => HandleCore(request.UserId, request.IsActive, null, request.ActorId, ct);
+
+    private async Task<Result<bool>> HandleCore(
+        Guid userId, bool isActive, string? reason, Guid actorId, CancellationToken ct)
     {
-        var result = await userAdminService.SetUserActiveAsync(
-            request.UserId,
-            request.IsActive,
-            request.ActorId,
-            ct);
+        var result = reason is null
+            ? await userAdminService.SetUserActiveAsync(userId, isActive, actorId, ct)
+            : await userAdminService.SuspendUserAsync(userId, reason, actorId, ct);
 
         if (result.IsSuccess)
         {
-            logger.LogWarning("{Action} حساب مستخدم: {UserId} بواسطة {ActorId}",
-                request.IsActive ? "تفعيل" : "تعطيل", request.UserId, request.ActorId);
+            logger.LogWarning("{Action} حساب مستخدم: {UserId} بواسطة {ActorId} - السبب: {Reason}",
+                isActive ? "تفعيل" : "تعطيل", userId, actorId, reason ?? "غير مذكور");
         }
 
         return result;

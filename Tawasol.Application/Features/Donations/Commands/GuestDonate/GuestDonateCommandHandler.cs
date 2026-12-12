@@ -76,12 +76,14 @@ public class GuestDonateCommandHandler(
 
         // الإيصال (اختياري) بيتحفظ قبل إنشاء التبرع، عشان لو الملف مرفوض
         // مايتسابش تبرع من غير إيصال. نفس خدمة التخزين ونفس مجلد receipts.
-        string? receiptUrl = null;
+        SavedFile? savedReceipt = null;
         if (receipt is not null)
         {
             try
             {
-                receiptUrl = await fileService.SaveFileAsync(
+                // البصمة هي الحكم: النوع والامتداد من محتوى الملف، مش من اسمه
+                // ولا من الـContent-Type (الموبايل بيبعت application/octet-stream).
+                savedReceipt = await fileService.SaveSniffedFileAsync(
                     receipt.Stream, receipt.FileName, "receipts", ct);
             }
             catch (DomainException ex)
@@ -94,8 +96,8 @@ public class GuestDonateCommandHandler(
 
         var donation = Donation.CreateGuest(amount, @case.Id, referenceCode, fingerprint);
 
-        if (receiptUrl is not null)
-            donation.SetGuestReceipt(receiptUrl, receipt!.ContentType, DateTime.UtcNow);
+        if (savedReceipt is not null)
+            donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
 
         await donationRepository.AddAsync(donation, ct);
         await unitOfWork.SaveChangesAsync(ct);

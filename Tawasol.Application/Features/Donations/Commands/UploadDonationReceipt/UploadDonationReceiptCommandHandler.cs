@@ -30,11 +30,15 @@ public class UploadDonationReceiptCommandHandler(
         }
 
         string receiptUrl;
+        SavedFile saved;
         try
         {
-            // نفس خدمة الملفات: الامتدادات المسموحة والحدود والبصمة كلها فيها
-            receiptUrl = await fileService.SaveFileAsync(
+            // البصمة هي الحكم: النوع والامتداد من محتوى الملف، مش من اسمه ولا من
+            // الـContent-Type اللي الموبايل بيبعته (بيبقى application/octet-stream
+            // والصورة مضغوطة JPEG باسم .png).
+            saved = await fileService.SaveSniffedFileAsync(
                 request.File.Stream, request.File.FileName, "receipts", ct);
+            receiptUrl = saved.Path;
         }
         catch (DomainException ex)
         {
@@ -43,7 +47,7 @@ public class UploadDonationReceiptCommandHandler(
 
         try
         {
-            donation.SetReceipt(request.DonorId, receiptUrl, request.File.ContentType, DateTime.UtcNow);
+            donation.SetReceipt(request.DonorId, saved.Path, saved.ContentType, DateTime.UtcNow);
         }
         catch (DomainException ex)
         {

@@ -9,10 +9,15 @@ public static class UploadErrors
 {
     public const string UnsupportedFile = "الملف لازم يكون صورة (JPG أو PNG) أو PDF.";
     public const string BrokenFile = "الملف مش صورة أو PDF سليم.";
+    public const string UnknownContent = "محتوى الملف مش صورة JPG/PNG ولا PDF.";
 
     public static string ToArabic(DomainException exception)
     {
         var message = exception.Message ?? string.Empty;
+
+        // البصمة مش معروفة: مش صورة ولا PDF
+        if (message.StartsWith("Unsupported file content", StringComparison.OrdinalIgnoreCase))
+            return UnknownContent;
 
         if (message.StartsWith("Invalid file extension", StringComparison.OrdinalIgnoreCase))
             return UnsupportedFile;

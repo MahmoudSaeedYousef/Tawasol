@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Settings;
+using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 
@@ -127,6 +128,40 @@ public class LocalFileService : IFileService
             Console.WriteLine(e);
             throw;
         }
+    }
+
+    // حفظ بفحص البصمة: النوع من محتوى الملف، والامتداد المحفوظ هو اللي اتكشف.
+    // كده صورة JPEG اتبعتت باسم .png بتتحفظ .jpg ونوعها image/jpeg،
+    // وملف مش صورة ولا PDF بيترفض برسالة واضحة.
+    public async Task<SavedFile> SaveSniffedFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken ct = default)
+    {
+        var detected = await FileSignature.DetectAsync(fileStream, ct)
+            ?? throw new DomainException("Unsupported file content");
+
+        var extension = detected.Extension;
+
+        // الحد بيتحدد من النوع الحقيقي، مش من الامتداد اللي في اسم الملف
+        var limit = _uploads.MaxBytesFor(extension);
+        if (fileStream.CanSeek && fileStream.Length > limit)
+            throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
+
+        var uploadsFolder = UploadStorage.Resolve(UploadsRoot, folderName)
+            ?? throw new DomainException("Invalid upload folder.");
+
+        if (!Directory.Exists(uploadsFolder))
+            Directory.CreateDirectory(uploadsFolder);
+
+        var uniqueFileName = $"{Guid.NewGuid()}{extension}";
+        var filePath = Path.Combine(uploadsFolder, uniqueFileName);
+
+        if (fileStream.CanSeek) fileStream.Position = 0;
+
+        using (var stream = new FileStream(filePath, FileMode.Create))
+        {
+            await fileStream.CopyToAsync(stream, ct);
+        }
+
+        return new SavedFile($"/uploads/{folderName}/{uniqueFileName}", detected.ContentType);
     }
 
     public void DeleteFile(string filePath)

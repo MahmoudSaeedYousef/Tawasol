@@ -1,297 +1,313 @@
-# B122b - إيصال التحويل مع تبرع الضيف (اسم الحقل proofImage، وreceipt بديل)
-# الأساس: 839b2da (رأس pre-test الحالي، وفيه B121)
-# الباتش اللي قبله: B121
-# ملاحظة: B122b بديل كامل لـB122، يتطبق واحد منهم بس
-# التطبيق: git apply B122b.patch
+# B123 - فحص الإيصال بالبصمة بدل اسم الملف: صورة JPEG باسم .png بقت تتحفظ صح
+# الأساس: 5c1d1ec (رأس pre-test الحالي، وفيه B121 وB122b)
+# الباتش اللي قبله: B122b
+# التطبيق: git apply B123.patch
 #
-diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
-index fe1df43..38ebc4d 100644
---- a/Tawasol.API/Endpoints/DonationEndpoints.cs
-+++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
-@@ -1,3 +1,4 @@
-+using System.Globalization;
- using System.Security.Claims;
- using MediatR;
- using Microsoft.AspNetCore.Authorization;
-@@ -39,14 +40,51 @@ public static class DonationEndpoints
-         // تبرع ضيف من غير تسجيل: الحالة والمبلغ بس، والرد فيه الكود المرجعي
-         // اللي الضيف بيقوله للحكيم عشان يطابق التحويل.
-         // المسار عام ومحدود بمعدل طلبات لكل عنوان، ومفيش فيه أي بيانات شخصية.
--        group.MapPost("/guest", async ([FromBody] GuestDonateRequestDto body, HttpContext http, ISender mediator, CancellationToken ct) =>
-+        //
-+        // الطلب بيقبل شكلين:
-+        // • JSON: { amount, caseId } (من غير إيصال).
-+        // • multipart/form-data: amount وcaseId وproofImage (اختياري، نفس اسم /fund)،
-+        //   و«receipt» مقبول كاسم بديل، ولو الاتنين موجودين proofImage هو اللي يتحفظ.
-+        //   الإيصال بيروح مع إنشاء التبرع نفسه، مش خطوة رفع منفصلة.
-+        // الحدود اللي الموبايل بيطبقها قبل الرفع (GET /api/settings/uploads) هي هي
-+        // اللي السيرفر بيرفض بيها: صورة ١.٢ ميجا، PDF ٥ ميجا، برسالة عربية واضحة.
-+        // الهيدر الاختياري X-Device-Id بيستخدم في السقف اليومي.
-+        group.MapPost("/guest", async (HttpRequest request, HttpContext http, ISender mediator, CancellationToken ct) =>
-             {
-+                Guid caseId;
-+                decimal amount;
-+                FileModel? receipt = null;
+diff --git a/Tawasol.Application/Common/Uploads/FileSignature.cs b/Tawasol.Application/Common/Uploads/FileSignature.cs
+new file mode 100644
+index 0000000..e13bf5b
+--- /dev/null
++++ b/Tawasol.Application/Common/Uploads/FileSignature.cs
+@@ -0,0 +1,50 @@
++namespace Tawasol.Application.Common.Uploads;
 +
-+                // multipart لو فيه إيصال، أو JSON لو التبرع من غير إيصال (زي B121)
-+                if (request.HasFormContentType)
-+                {
-+                    var form = await request.ReadFormAsync(ct);
++// نوع الملف من محتواه نفسه (بصمة أول بايتات)، مش من اسمه ولا من الـContent-Type
++// اللي العميل بيبعته. الموبايل بيضغط الصور فبتطلع JPEG وساعات بيسيب الاسم .png،
++// وكمان بيبعت النوع application/octet-stream، فالبصمة هي الحكم.
++public static class FileSignature
++{
++    private const int HeaderLength = 8;
 +
-+                    Guid.TryParse(form["caseId"], out caseId);
-+                    decimal.TryParse(form["amount"], NumberStyles.Number, CultureInfo.InvariantCulture, out amount);
++    // بيرجع الامتداد الصح ونوع المحتوى، أو null لو مش نوع مدعوم
++    public static (string Extension, string ContentType)? Detect(ReadOnlySpan<byte> head)
++    {
++        // PNG: 89 50 4E 47 0D 0A 1A 0A
++        if (head.Length >= 8
++            && head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47
++            && head[4] == 0x0D && head[5] == 0x0A && head[6] == 0x1A && head[7] == 0x0A)
++            return (".png", "image/png");
 +
-+                    // proofImage هو الاسم اللي الموبايل بيبعته (ونفس اسم /fund)،
-+                    // وreceipt اسم بديل مقبول. لو الاتنين موجودين، proofImage بيكسب.
-+                    var uploaded = form.Files.GetFile("proofImage") ?? form.Files.GetFile("receipt");
-+                    if (uploaded is { Length: > 0 })
-+                        receipt = new FileModel(uploaded.OpenReadStream(), uploaded.FileName, uploaded.ContentType);
-+                }
-+                else
-+                {
-+                    var body = await request.ReadFromJsonAsync<GuestDonateRequestDto>(ct);
-+                    caseId = body?.CaseId ?? Guid.Empty;
-+                    amount = body?.Amount ?? 0;
-+                }
++        // JPEG: FF D8 FF
++        if (head.Length >= 3 && head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF)
++            return (".jpg", "image/jpeg");
 +
-                 // بصمة تقنية (هاش) للسقف اليومي: العنوان، ومعرّف الجهاز لو الموبايل بعته
-                 var fingerprint = GuestFingerprint.Compute(
-                     http.Connection.RemoteIpAddress?.ToString(),
-                     http.Request.Headers["X-Device-Id"].FirstOrDefault());
- 
--                var result = await mediator.Send(new GuestDonateCommand(body.CaseId, body.Amount, fingerprint), ct);
-+                // الإيصال اختياري: الطلب من غيره بيروح للكوماند القديم زي ما هو
-+                var result = receipt is null
-+                    ? await mediator.Send(new GuestDonateCommand(caseId, amount, fingerprint), ct)
-+                    : await mediator.Send(new GuestDonateWithReceiptCommand(caseId, amount, fingerprint, receipt), ct);
- 
-                 if (result.IsSuccess)
-                     return Results.Ok(result);
-@@ -65,6 +103,7 @@ public static class DonationEndpoints
-             })
-             .AllowAnonymous()
-             .RequireRateLimiting("guest-donation")
-+            .DisableAntiforgery()
-             .WithName("GuestDonate");
- 
-         // Existing Financial Donation
-diff --git a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
-index b5ab111..541dcdc 100644
---- a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
-@@ -2,10 +2,13 @@ using MediatR;
- using Microsoft.Extensions.Options;
- using Tawasol.Application.Common.Models;
- using Tawasol.Application.Common.Settings;
-+using Tawasol.Application.Common.Uploads;
- using Tawasol.Application.DTOs.Donations;
-+using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Domain.Entities;
- using Tawasol.Domain.Enums;
-+using Tawasol.Domain.Exceptions;
- using Tawasol.Domain.Interfaces;
- using Tawasol.Domain.Interfaces.Repositories;
- using Tawasol.Domain.ValueObjects;
-@@ -15,28 +18,42 @@ namespace Tawasol.Application.Features.Donations.Commands.GuestDonate;
- public class GuestDonateCommandHandler(
-     ICaseRepository caseRepository,
-     IDonationRepository donationRepository,
-+    IFileService fileService,
-     IUnitOfWork unitOfWork,
-     ICaseUpdateService caseUpdateService,
-     IOptions<DonationOptions> options)
--    : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>
-+    : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>,
-+      IRequestHandler<GuestDonateWithReceiptCommand, Result<GuestDonationResponseDto>>
- {
-     // أكواد الأخطاء اللي الـendpoint بيحوّلها لكود HTTP واضح
-     public const string CaseNotFound = "CASE_NOT_FOUND";
-     public const string CaseNotOpen = "CASE_NOT_OPEN";
-     public const string AmountOutOfRange = "AMOUNT_OUT_OF_RANGE";
-     public const string TooMany = "TOO_MANY_GUEST_DONATIONS";
-+    public const string ReceiptInvalid = "RECEIPT_INVALID";
- 
-     private const int CodeAttempts = 5;
- 
--    public async Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct)
-+    public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct) =>
-+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, ct);
++        // PDF: %PDF
++        if (head.Length >= 4 && head[0] == 0x25 && head[1] == 0x50 && head[2] == 0x44 && head[3] == 0x46)
++            return (".pdf", "application/pdf");
 +
-+    public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateWithReceiptCommand request, CancellationToken ct) =>
-+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, ct);
++        return null;
++    }
 +
-+    private async Task<Result<GuestDonationResponseDto>> HandleCore(
-+        Guid caseId,
-+        decimal amount,
-+        string? fingerprint,
-+        FileModel? receipt,
-+        CancellationToken ct)
-     {
-         var settings = options.Value;
- 
--        if (request.Amount < settings.GuestMinAmount || request.Amount > settings.GuestMaxAmount)
-+        if (amount < settings.GuestMinAmount || amount > settings.GuestMaxAmount)
-             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
-                 $"المبلغ لازم يكون بين {settings.GuestMinAmount} و{settings.GuestMaxAmount} جنيه.");
- 
--        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
-+        var @case = await caseRepository.GetByIdAsync(caseId, ct);
- 
-         // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
-         if (@case is null || !@case.IsPublished)
-@@ -47,19 +64,38 @@ public class GuestDonateCommandHandler(
-             return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
- 
-         // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
--        if (!string.IsNullOrEmpty(request.Fingerprint))
-+        if (!string.IsNullOrEmpty(fingerprint))
-         {
-             var since = DateTime.UtcNow.AddHours(-24);
--            var recent = await donationRepository.CountGuestDonationsAsync(request.Fingerprint, since, ct);
-+            var recent = await donationRepository.CountGuestDonationsAsync(fingerprint, since, ct);
- 
-             if (recent >= settings.GuestDailyCap)
-                 return Result<GuestDonationResponseDto>.Failure(TooMany,
-                     "عدد كبير من التبرعات من نفس الجهاز. جرّب تاني بعد شوية.");
-         }
- 
-+        // الإيصال (اختياري) بيتحفظ قبل إنشاء التبرع، عشان لو الملف مرفوض
-+        // مايتسابش تبرع من غير إيصال. نفس خدمة التخزين ونفس مجلد receipts.
-+        string? receiptUrl = null;
-+        if (receipt is not null)
++    // بيقرا أول البايتات من الستريم ويرجّع مكانه زي ما كان لو قابل للتنقل
++    public static async Task<(string Extension, string ContentType)?> DetectAsync(
++        Stream stream,
++        CancellationToken ct = default)
++    {
++        var header = new byte[HeaderLength];
++        var total = 0;
++
++        while (total < HeaderLength)
 +        {
-+            try
-+            {
-+                receiptUrl = await fileService.SaveFileAsync(
-+                    receipt.Stream, receipt.FileName, "receipts", ct);
-+            }
-+            catch (DomainException ex)
-+            {
-+                return Result<GuestDonationResponseDto>.Failure(ReceiptInvalid, UploadErrors.ToArabic(ex));
-+            }
++            var read = await stream.ReadAsync(header.AsMemory(total, HeaderLength - total), ct);
++            if (read == 0) break;
++
++            total += read;
 +        }
 +
-         var referenceCode = await NextFreeReferenceCodeAsync(ct);
- 
--        var donation = Donation.CreateGuest(request.Amount, @case.Id, referenceCode, request.Fingerprint);
-+        var donation = Donation.CreateGuest(amount, @case.Id, referenceCode, fingerprint);
++        if (stream.CanSeek) stream.Position = 0;
 +
-+        if (receiptUrl is not null)
-+            donation.SetGuestReceipt(receiptUrl, receipt!.ContentType, DateTime.UtcNow);
++        return Detect(header.AsSpan(0, total));
++    }
++}
+diff --git a/Tawasol.Application/Common/Uploads/UploadErrors.cs b/Tawasol.Application/Common/Uploads/UploadErrors.cs
+index a6d8b46..a091909 100644
+--- a/Tawasol.Application/Common/Uploads/UploadErrors.cs
++++ b/Tawasol.Application/Common/Uploads/UploadErrors.cs
+@@ -9,11 +9,16 @@ public static class UploadErrors
+ {
+     public const string UnsupportedFile = "الملف لازم يكون صورة (JPG أو PNG) أو PDF.";
+     public const string BrokenFile = "الملف مش صورة أو PDF سليم.";
++    public const string UnknownContent = "محتوى الملف مش صورة JPG/PNG ولا PDF.";
+ 
+     public static string ToArabic(DomainException exception)
+     {
+         var message = exception.Message ?? string.Empty;
+ 
++        // البصمة مش معروفة: مش صورة ولا PDF
++        if (message.StartsWith("Unsupported file content", StringComparison.OrdinalIgnoreCase))
++            return UnknownContent;
++
+         if (message.StartsWith("Invalid file extension", StringComparison.OrdinalIgnoreCase))
+             return UnsupportedFile;
+ 
+diff --git a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
+index 541dcdc..9e2ed70 100644
+--- a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
+@@ -76,12 +76,14 @@ public class GuestDonateCommandHandler(
+ 
+         // الإيصال (اختياري) بيتحفظ قبل إنشاء التبرع، عشان لو الملف مرفوض
+         // مايتسابش تبرع من غير إيصال. نفس خدمة التخزين ونفس مجلد receipts.
+-        string? receiptUrl = null;
++        SavedFile? savedReceipt = null;
+         if (receipt is not null)
+         {
+             try
+             {
+-                receiptUrl = await fileService.SaveFileAsync(
++                // البصمة هي الحكم: النوع والامتداد من محتوى الملف، مش من اسمه
++                // ولا من الـContent-Type (الموبايل بيبعت application/octet-stream).
++                savedReceipt = await fileService.SaveSniffedFileAsync(
+                     receipt.Stream, receipt.FileName, "receipts", ct);
+             }
+             catch (DomainException ex)
+@@ -94,8 +96,8 @@ public class GuestDonateCommandHandler(
+ 
+         var donation = Donation.CreateGuest(amount, @case.Id, referenceCode, fingerprint);
+ 
+-        if (receiptUrl is not null)
+-            donation.SetGuestReceipt(receiptUrl, receipt!.ContentType, DateTime.UtcNow);
++        if (savedReceipt is not null)
++            donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
  
          await donationRepository.AddAsync(donation, ct);
          await unitOfWork.SaveChangesAsync(ct);
-diff --git a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateWithReceiptCommand.cs b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateWithReceiptCommand.cs
+diff --git a/Tawasol.Application/Features/Donations/Commands/UploadDonationReceipt/UploadDonationReceiptCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/UploadDonationReceipt/UploadDonationReceiptCommandHandler.cs
+index 9d3f084..737d3ca 100644
+--- a/Tawasol.Application/Features/Donations/Commands/UploadDonationReceipt/UploadDonationReceiptCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/UploadDonationReceipt/UploadDonationReceiptCommandHandler.cs
+@@ -30,11 +30,15 @@ public class UploadDonationReceiptCommandHandler(
+         }
+ 
+         string receiptUrl;
++        SavedFile saved;
+         try
+         {
+-            // نفس خدمة الملفات: الامتدادات المسموحة والحدود والبصمة كلها فيها
+-            receiptUrl = await fileService.SaveFileAsync(
++            // البصمة هي الحكم: النوع والامتداد من محتوى الملف، مش من اسمه ولا من
++            // الـContent-Type اللي الموبايل بيبعته (بيبقى application/octet-stream
++            // والصورة مضغوطة JPEG باسم .png).
++            saved = await fileService.SaveSniffedFileAsync(
+                 request.File.Stream, request.File.FileName, "receipts", ct);
++            receiptUrl = saved.Path;
+         }
+         catch (DomainException ex)
+         {
+@@ -43,7 +47,7 @@ public class UploadDonationReceiptCommandHandler(
+ 
+         try
+         {
+-            donation.SetReceipt(request.DonorId, receiptUrl, request.File.ContentType, DateTime.UtcNow);
++            donation.SetReceipt(request.DonorId, saved.Path, saved.ContentType, DateTime.UtcNow);
+         }
+         catch (DomainException ex)
+         {
+diff --git a/Tawasol.Application/Interfaces/Services/IFileService.cs b/Tawasol.Application/Interfaces/Services/IFileService.cs
+index 4a9aed7..776337f 100644
+--- a/Tawasol.Application/Interfaces/Services/IFileService.cs
++++ b/Tawasol.Application/Interfaces/Services/IFileService.cs
+@@ -4,6 +4,10 @@ namespace Tawasol.Application.Interfaces.Services;
+ 
+ public interface IFileService
+ {
++    // حفظ بفحص البصمة: النوع والامتداد بيتحددوا من محتوى الملف نفسه،
++    // واسم الملف والـContent-Type اللي جايين من العميل مش مؤثرين.
++    Task<SavedFile> SaveSniffedFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken ct = default);
++
+     Task<string> SaveFileAsync(IFormFile file, string subFolder);
+     Task<string> SaveFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken ct = default);
+ 
+diff --git a/Tawasol.Application/Interfaces/Services/SavedFile.cs b/Tawasol.Application/Interfaces/Services/SavedFile.cs
 new file mode 100644
-index 0000000..81095f6
+index 0000000..f8230dd
 --- /dev/null
-+++ b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateWithReceiptCommand.cs
-@@ -0,0 +1,16 @@
-+using MediatR;
-+using Tawasol.Application.Common.Models;
-+using Tawasol.Application.DTOs.Donations;
-+using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
++++ b/Tawasol.Application/Interfaces/Services/SavedFile.cs
+@@ -0,0 +1,5 @@
++namespace Tawasol.Application.Interfaces.Services;
 +
-+namespace Tawasol.Application.Features.Donations.Commands.GuestDonate;
-+
-+// نفس تبرع الضيف، بس ومعاه إيصال التحويل (إنستاباي / فودافون كاش / حوالة).
-+// منفصل عن GuestDonateCommand عشان الطلب من غير إيصال يفضل زي ما هو،
-+// والاتنين بيوصلوا لنفس المنطق في الـhandler.
-+public record GuestDonateWithReceiptCommand(
-+    Guid CaseId,
-+    decimal Amount,
-+    string? Fingerprint,
-+    FileModel Receipt)
-+    : IRequest<Result<GuestDonationResponseDto>>;
-diff --git a/Tawasol.Domain/Entities/Donation.cs b/Tawasol.Domain/Entities/Donation.cs
-index b51ec60..9c2a9ef 100644
---- a/Tawasol.Domain/Entities/Donation.cs
-+++ b/Tawasol.Domain/Entities/Donation.cs
-@@ -205,6 +205,30 @@ public class Donation
-     public void EnsureCanSetReceipt(Guid donorId)
-     {
-         if (DonorId != donorId) throw new DomainException("التبرع ده مش بتاعك.");
-+
-+        EnsureReceiptWindow();
-+    }
-+
-+    // إيصال تبرع الضيف: مفيش صاحب حساب، فالإيصال بيتربط بالتبرع نفسه.
-+    // نفس شروط إيصال المسجل: تبرع مالي لسه مستني مراجعة الحكيم.
-+    public void EnsureCanSetGuestReceipt()
-+    {
-+        if (!IsGuestDonation) throw new DomainException("التبرع ده مش تبرع ضيف.");
-+
-+        EnsureReceiptWindow();
-+    }
-+
-+    public void SetGuestReceipt(string receiptUrl, string? receiptContentType, DateTime uploadedAtUtc)
-+    {
-+        EnsureCanSetGuestReceipt();
-+
-+        ReceiptUrl = receiptUrl;
-+        ReceiptContentType = receiptContentType;
-+        ReceiptUploadedAt = uploadedAtUtc;
-+    }
-+
-+    private void EnsureReceiptWindow()
-+    {
-         if (Type != DonationType.Financial) throw new DomainException("الإيصال بيتضاف للتبرعات المالية بس.");
-         if (Status != DonationStatus.Pending) throw new DomainException("الإيصال مبيتغيرش بعد ما التبرع يتراجع.");
-     }
-diff --git a/Tawasol.Tests/Domain/GuestDonationTests.cs b/Tawasol.Tests/Domain/GuestDonationTests.cs
-index d5a1669..e32fc3a 100644
---- a/Tawasol.Tests/Domain/GuestDonationTests.cs
-+++ b/Tawasol.Tests/Domain/GuestDonationTests.cs
-@@ -135,6 +135,51 @@ public class GuestDonationTests
-         Assert.Equal(2_000m, @case.PledgedAmountFromDonations);
++// نتيجة حفظ ملف بعد فحص بصمته: المسار المحفوظ ونوع المحتوى الحقيقي
++// (مش النوع اللي العميل بعته).
++public record SavedFile(string Path, string ContentType);
+diff --git a/Tawasol.Infrastructure/Services/LocalFileService.cs b/Tawasol.Infrastructure/Services/LocalFileService.cs
+index 4972c9d..823d5da 100644
+--- a/Tawasol.Infrastructure/Services/LocalFileService.cs
++++ b/Tawasol.Infrastructure/Services/LocalFileService.cs
+@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
+ using Microsoft.Extensions.Configuration;
+ using Microsoft.Extensions.Options;
+ using Tawasol.Application.Common.Settings;
++using Tawasol.Application.Common.Uploads;
+ using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Domain.Exceptions;
+ 
+@@ -129,6 +130,40 @@ public class LocalFileService : IFileService
+         }
      }
  
-+    [Fact]
-+    public void A_guest_donation_can_carry_a_receipt()
++    // حفظ بفحص البصمة: النوع من محتوى الملف، والامتداد المحفوظ هو اللي اتكشف.
++    // كده صورة JPEG اتبعتت باسم .png بتتحفظ .jpg ونوعها image/jpeg،
++    // وملف مش صورة ولا PDF بيترفض برسالة واضحة.
++    public async Task<SavedFile> SaveSniffedFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken ct = default)
 +    {
-+        var donation = Guest();
-+        var uploadedAt = DateTime.UtcNow;
++        var detected = await FileSignature.DetectAsync(fileStream, ct)
++            ?? throw new DomainException("Unsupported file content");
 +
-+        donation.SetGuestReceipt("/uploads/receipts/abc.pdf", "application/pdf", uploadedAt);
++        var extension = detected.Extension;
 +
-+        Assert.Equal("/uploads/receipts/abc.pdf", donation.ReceiptUrl);
-+        Assert.Equal("application/pdf", donation.ReceiptContentType);
-+        Assert.Equal(uploadedAt, donation.ReceiptUploadedAt);
++        // الحد بيتحدد من النوع الحقيقي، مش من الامتداد اللي في اسم الملف
++        var limit = _uploads.MaxBytesFor(extension);
++        if (fileStream.CanSeek && fileStream.Length > limit)
++            throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
++
++        var uploadsFolder = UploadStorage.Resolve(UploadsRoot, folderName)
++            ?? throw new DomainException("Invalid upload folder.");
++
++        if (!Directory.Exists(uploadsFolder))
++            Directory.CreateDirectory(uploadsFolder);
++
++        var uniqueFileName = $"{Guid.NewGuid()}{extension}";
++        var filePath = Path.Combine(uploadsFolder, uniqueFileName);
++
++        if (fileStream.CanSeek) fileStream.Position = 0;
++
++        using (var stream = new FileStream(filePath, FileMode.Create))
++        {
++            await fileStream.CopyToAsync(stream, ct);
++        }
++
++        return new SavedFile($"/uploads/{folderName}/{uniqueFileName}", detected.ContentType);
 +    }
 +
-+    [Fact]
-+    public void A_registered_donation_cannot_take_a_guest_receipt()
-+    {
-+        var donation = new Donation(Guid.NewGuid(), 500m, null, CaseId);
-+
-+        Assert.Throws<DomainException>(() =>
-+            donation.SetGuestReceipt("/uploads/receipts/abc.pdf", "application/pdf", DateTime.UtcNow));
-+    }
-+
-+    [Fact]
-+    public void A_guest_receipt_cannot_be_added_after_the_hakim_reviews_it()
-+    {
-+        var donation = Guest();
-+        donation.Status = DonationStatus.Verified;
-+
-+        Assert.Throws<DomainException>(() =>
-+            donation.SetGuestReceipt("/uploads/receipts/abc.pdf", "application/pdf", DateTime.UtcNow));
-+    }
-+
-+    [Fact]
-+    public void A_rejected_guest_donation_keeps_its_receipt_for_the_record()
-+    {
-+        var donation = Guest();
-+        donation.SetGuestReceipt("/uploads/receipts/abc.pdf", "application/pdf", DateTime.UtcNow);
-+
-+        donation.Reject("مبلغ غير مطابق");
-+
-+        // الإيصال بيفضل محفوظ (زي التبرع المسجل) عشان الحكيم يراجعه لو احتاجه
-+        Assert.Equal(DonationStatus.Rejected, donation.Status);
-+        Assert.Equal("/uploads/receipts/abc.pdf", donation.ReceiptUrl);
-+    }
-+
-     [Fact]
-     public void Confirming_a_guest_donation_adds_to_collected_without_touching_pledged()
+     public void DeleteFile(string filePath)
      {
+         // المسار المحفوظ بصيغة /uploads/<folder>/<name>: نحذف البادئة ونحل المسار داخل الجذر فقط
+diff --git a/Tawasol.Tests/Application/FileSignatureTests.cs b/Tawasol.Tests/Application/FileSignatureTests.cs
+new file mode 100644
+index 0000000..750f83b
+--- /dev/null
++++ b/Tawasol.Tests/Application/FileSignatureTests.cs
+@@ -0,0 +1,83 @@
++using System.Text;
++using Tawasol.Application.Common.Uploads;
++using Tawasol.Domain.Exceptions;
++using Xunit;
++
++namespace Tawasol.Tests.Application;
++
++// نوع الملف من محتواه مش من اسمه: الموبايل بيضغط الصورة لـJPEG وساعات بيسيب
++// الاسم .png، وكمان بيبعت النوع application/octet-stream.
++public class FileSignatureTests
++{
++    private static readonly byte[] PngHeader = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00];
++    private static readonly byte[] JpegHeader = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46];
++    private static readonly byte[] PdfHeader = [0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x37];
++
++    [Fact]
++    public void A_png_is_detected_from_its_bytes()
++    {
++        var detected = FileSignature.Detect(PngHeader);
++
++        Assert.NotNull(detected);
++        Assert.Equal(".png", detected!.Value.Extension);
++        Assert.Equal("image/png", detected.Value.ContentType);
++    }
++
++    [Fact]
++    public void A_jpeg_is_detected_from_its_bytes()
++    {
++        var detected = FileSignature.Detect(JpegHeader);
++
++        Assert.NotNull(detected);
++        Assert.Equal(".jpg", detected!.Value.Extension);
++        Assert.Equal("image/jpeg", detected.Value.ContentType);
++    }
++
++    [Fact]
++    public void A_pdf_is_detected_from_its_bytes()
++    {
++        var detected = FileSignature.Detect(PdfHeader);
++
++        Assert.NotNull(detected);
++        Assert.Equal(".pdf", detected!.Value.Extension);
++        Assert.Equal("application/pdf", detected.Value.ContentType);
++    }
++
++    [Fact]
++    public void Jpeg_content_named_png_is_saved_as_jpeg()
++    {
++        // دي بالظبط الحالة اللي كسرت رفع الإيصال: صورة مضغوطة JPEG باسم 8393.png
++        var detected = FileSignature.Detect(JpegHeader);
++
++        Assert.Equal(".jpg", detected!.Value.Extension);
++    }
++
++    [Theory]
++    [InlineData(new byte[0])]
++    [InlineData(new byte[] { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07 })]
++    [InlineData(new byte[] { 0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00 })] // RIFF (مش صورة مدعومة)
++    public void Unknown_content_has_no_type(byte[] head)
++    {
++        Assert.Null(FileSignature.Detect(head));
++    }
++
++    [Fact]
++    public async Task Detecting_from_a_stream_leaves_it_at_the_start()
++    {
++        await using var stream = new MemoryStream([.. JpegHeader, 0x11, 0x22, 0x33]);
++
++        var detected = await FileSignature.DetectAsync(stream);
++
++        Assert.Equal(".jpg", detected!.Value.Extension);
++        Assert.Equal(0, stream.Position);
++    }
++
++    [Fact]
++    public void An_unknown_file_gets_a_clear_arabic_message()
++    {
++        var message = UploadErrors.ToArabic(new DomainException("Unsupported file content"));
++
++        Assert.Equal(UploadErrors.UnknownContent, message);
++        Assert.Contains("مش صورة", message);
++    }
++}

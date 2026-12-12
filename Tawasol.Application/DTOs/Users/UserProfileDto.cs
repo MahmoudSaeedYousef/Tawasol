@@ -7,6 +7,8 @@ namespace Tawasol.Application.DTOs.Users
         Guid Id,
         string FullName,
         string PhoneNumber,
+        // تاريخ إنشاء الحساب (انضمام المستخدم) بتوقيت UTC
+        DateTime CreatedAt,
         int Points,
         string Title,
         string Role,
@@ -16,6 +18,8 @@ namespace Tawasol.Application.DTOs.Users
         string? IdentityRejectedReason,
         int TotalDonationsCount,
         List<string> Badges,
+        // وقت آخر قرار على صورة البطاقة (قبول أو رفض). null = لسه ماتراجعتش.
+        DateTime? IdentityReviewedAt,
         // نفس الاسم اللي التطبيق بيقراه: canViewLogs
         bool CanViewLogs
     );

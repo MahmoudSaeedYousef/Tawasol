@@ -36,6 +36,7 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
                 user.Id,
                 user.FullName,
                 user.PhoneNumber ?? string.Empty,
+                user.CreatedAt,
                 user.Points,
                 user.GetTitle(),
                 roles.FirstOrDefault() ?? nameof(UserRole.GeneralUser),
@@ -43,6 +44,7 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
                 user.IdentityRejectedReason,
                 donationsCount,
                 badges,
+                user.IdentityReviewedAt,
                 ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration));
 
             return Result<UserProfileDto>.Success(profile);

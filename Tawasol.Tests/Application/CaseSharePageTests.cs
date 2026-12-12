@@ -1,0 +1,118 @@
+using Xunit;
+using Tawasol.Application.Common.Sharing;
+using Tawasol.Domain.Enums;
+
+namespace Tawasol.Tests.Application;
+
+// صفحة مشاركة الحالة: لينك عام على /c/{id} بيفتح التطبيق على الحالة.
+// الاختبارات دي بتمسك الحاجات اللي لو باظت اللينك بيبقى بلا قيمة أو خطر:
+// سكيم التطبيق، اتجاه الصفحة، وسوم المعاينة، وحقن HTML من عنوان الحالة.
+public class CaseSharePageTests
+{
+    private static readonly Guid CaseId = Guid.Parse("11111111-2222-3333-4444-555555555555");
+
+    private static CaseShareInfo Info(
+        string title = "عملية قلب مفتوح",
+        string? description = "مريض محتاج عملية عاجلة",
+        decimal target = 60_000m,
+        decimal collected = 40_430m,
+        CaseStatus status = CaseStatus.Published) =>
+        new(CaseId, title, description, target, collected, status);
+
+    [Fact]
+    public void The_page_tries_to_open_the_app_on_the_case()
+    {
+        var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
+
+        Assert.Contains("wasel://case/11111111-2222-3333-4444-555555555555", html);
+        // زرار الفتح موجود كرابط للـdeep link، فيشتغل حتى لو الجافاسكريبت اتقفل
+        Assert.Contains("href=\"wasel://case/11111111-2222-3333-4444-555555555555\"", html);
+        Assert.Contains("افتح التطبيق", html);
+        Assert.Contains("نزّله", html);
+    }
+
+    [Fact]
+    public void The_page_is_arabic_and_right_to_left()
+    {
+        var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
+
+        Assert.Contains("lang=\"ar\"", html);
+        Assert.Contains("dir=\"rtl\"", html);
+        Assert.Contains("<meta charset=\"utf-8\">", html);
+    }
+
+    [Fact]
+    public void The_page_shows_the_title_and_the_progress()
+    {
+        var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
+
+        Assert.Contains("عملية قلب مفتوح", html);
+        // 40,430 من 60,000 = 67%
+        Assert.Contains(">67%<", html);
+        Assert.Contains("width: 67%", html);
+        Assert.Contains("40,430", html);
+        Assert.Contains("60,000", html);
+    }
+
+    [Fact]
+    public void The_page_has_open_graph_tags_for_the_whatsapp_preview()
+    {
+        var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
+
+        Assert.Contains("property=\"og:title\" content=\"عملية قلب مفتوح\"", html);
+        Assert.Contains("property=\"og:description\"", html);
+        // المعاينة فيها التقدم مش الوصف بس
+        Assert.Contains("(67%)", html);
+        Assert.Contains("property=\"og:url\" content=\"https://wasel.orderly365.top/c/" + CaseId + "\"", html);
+    }
+
+    [Fact]
+    public void A_title_or_description_cannot_inject_html()
+    {
+        var html = CaseSharePage.Render(
+            Info(title: "<script>alert(1)</script>", description: "<b>خطر</b>"),
+            "https://wasel.orderly365.top/c/" + CaseId);
+
+        Assert.DoesNotContain("<script>alert(1)</script>", html);
+        Assert.DoesNotContain("<b>خطر</b>", html);
+        Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", html);
+        Assert.Contains("&lt;b&gt;خطر&lt;/b&gt;", html);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]        // هدف صفر: مفيش قسمة على صفر
+    [InlineData(0, 60_000, 0)]
+    [InlineData(30_000, 60_000, 50)]
+    [InlineData(40_430, 60_000, 67)]
+    [InlineData(90_000, 60_000, 100)]  // تعدّى الهدف: بيتقفل على 100
+    public void The_progress_percentage_is_clamped(int collected, int target, int expected)
+    {
+        Assert.Equal(expected, CaseSharePage.Percent(collected, target));
+    }
+
+    [Fact]
+    public void A_closed_or_fulfilled_case_still_shows_a_label()
+    {
+        Assert.Contains("اكتملت", CaseSharePage.Render(Info(status: CaseStatus.Fulfilled), "https://x/c/1"));
+        Assert.Contains("مقفولة", CaseSharePage.Render(Info(status: CaseStatus.Closed), "https://x/c/1"));
+    }
+
+    [Fact]
+    public void The_not_found_page_says_the_case_is_missing_and_has_no_deep_link()
+    {
+        var html = CaseSharePage.RenderNotFound();
+
+        Assert.Contains("الحالة مش موجودة", html);
+        Assert.Contains("dir=\"rtl\"", html);
+        Assert.DoesNotContain("wasel://", html);
+    }
+
+    [Fact]
+    public void A_long_description_is_shortened()
+    {
+        var html = CaseSharePage.Render(Info(description: new string('ا', 500)), "https://x/c/1");
+
+        Assert.Contains("…", html);
+        Assert.DoesNotContain(new string('ا', 500), html);
+    }
+}

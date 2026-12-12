@@ -1,37 +1,718 @@
-# B117 - تصحيح باك-فيل المتعهد بيه: مقارنة نصية بدل رقمية
-# الأساس: 19656f93e5509211cf944ba551daf8cc8e34e21a (رأس pre-test)
-# الباتش اللي قبله: مفيش (بيتلزق على 19656f9 مباشرة)
-# التطبيق: git apply B117.patch
+# B119 - صورة المعاينة (og:image) ووصف قصير للينك المشاركة
+# الأساس: 5b21b39 + B118 مطبق
+# الباتش اللي قبله: B118 (لازم يكون متطبق الأول)
+# التطبيق: git apply B119.patch
 #
-diff --git a/Tawasol.Infrastructure/Migrations/20261212104839_BackfillCasePledgedAmount.cs b/Tawasol.Infrastructure/Migrations/20261212104839_BackfillCasePledgedAmount.cs
-index da58667..f7488b2 100644
---- a/Tawasol.Infrastructure/Migrations/20261212104839_BackfillCasePledgedAmount.cs
-+++ b/Tawasol.Infrastructure/Migrations/20261212104839_BackfillCasePledgedAmount.cs
-@@ -11,17 +11,21 @@ namespace Tawasol.Infrastructure.Migrations
-         protected override void Up(MigrationBuilder migrationBuilder)
-         {
-             // باك-فيل: المتعهد بيه لكل الحالات الموجودة = مجموع التبرعات المالية
--            // المعلقة (Pending = 0، Financial = 0). من غير كده، تبرعات اتعملت قبل
--            // ميزة المتعهد الفوري كانت هتفضل مش محسوبة.
-+            // المعلقة. من غير كده، تبرعات اتعملت قبل ميزة المتعهد الفوري كانت
-+            // هتفضل مش محسوبة.
-+            // مهم: Status وType متخزنين nvarchar (HasConversion<string> في
-+            // DonationConfiguration)، فالمقارنة بالنص زي ما EF بيعمل بالظبط
-+            // ([Status] = N'Pending'). أي مقارنة برقم بتفشل على الداتابيز الحقيقية.
-+            // آمن للتكرار: بيعيد الحساب من الأول كل مرة.
-             migrationBuilder.Sql(@"
- UPDATE c
- SET c.PledgedAmount = ISNULL(p.Total, 0)
- FROM [Cases] c
- LEFT JOIN (
--    SELECT CaseId, SUM(Amount) AS Total
--    FROM [Donations]
--    WHERE Status = 0 AND Type = 0 AND CaseId IS NOT NULL
--    GROUP BY CaseId
-+    SELECT d.CaseId, SUM(d.Amount) AS Total
-+    FROM [Donations] d
-+    WHERE d.Status = N'Pending' AND d.Type = N'Financial' AND d.CaseId IS NOT NULL
-+    GROUP BY d.CaseId
- ) p ON p.CaseId = c.Id;");
-         }
+diff --git a/Tawasol.API/Endpoints/CaseShareEndpoints.cs b/Tawasol.API/Endpoints/CaseShareEndpoints.cs
+index 508e7a0..ea1a302 100644
+--- a/Tawasol.API/Endpoints/CaseShareEndpoints.cs
++++ b/Tawasol.API/Endpoints/CaseShareEndpoints.cs
+@@ -1,3 +1,5 @@
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.Extensions.Configuration;
+ using Tawasol.Application.Common.Security;
+ using Tawasol.Application.Common.Sharing;
+ using Tawasol.Domain.Interfaces.Repositories;
+@@ -19,13 +21,15 @@ public static class CaseShareEndpoints
+                 string id,
+                 HttpContext http,
+                 ICaseRepository caseRepository,
++                IConfiguration configuration,
++                IWebHostEnvironment environment,
+                 CancellationToken ct) =>
+             {
+                 if (!Guid.TryParse(id, out var caseId))
+                     return Results.Content(CaseSharePage.RenderNotFound(), HtmlContentType,
+                         statusCode: StatusCodes.Status404NotFound);
  
+-                var @case = await caseRepository.GetByIdAsync(caseId, ct);
++                var @case = await caseRepository.GetWithAttachmentsAsync(caseId, ct);
+ 
+                 // نفس قاعدة الزائر: الحالة لازم تكون منشورة وفي مرحلة عامة،
+                 // وأي حالة تانية بتتعامل كإنها مش موجودة (مش 403) عشان ما نأكدش وجودها.
+@@ -48,7 +52,11 @@ public static class CaseShareEndpoints
+                 // الصفحة بتتغير مع كل تبرع، فمنع التخزين عند الوسطاء
+                 http.Response.Headers.CacheControl = "no-store";
+ 
+-                return Results.Content(CaseSharePage.Render(info, pageUrl), HtmlContentType);
++                // صورة المعاينة (og:image) بتيجي من مسار الصورة العام، وممكن تكون
++                // صورة الحالة نفسها أو الصورة الافتراضية بلون البراند
++                var image = CaseShareImageEndpoints.DescribeImage(@case, pageUrl, configuration, environment);
++
++                return Results.Content(CaseSharePage.Render(info, pageUrl, image), HtmlContentType);
+             })
+             .AllowAnonymous()
+             .ExcludeFromDescription()
+diff --git a/Tawasol.API/Endpoints/CaseShareImageEndpoints.cs b/Tawasol.API/Endpoints/CaseShareImageEndpoints.cs
+new file mode 100644
+index 0000000..936fc3f
+--- /dev/null
++++ b/Tawasol.API/Endpoints/CaseShareImageEndpoints.cs
+@@ -0,0 +1,155 @@
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.Extensions.Configuration;
++using Tawasol.Application.Common.Security;
++using Tawasol.Application.Common.Sharing;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Interfaces.Repositories;
++using Tawasol.Infrastructure.Services;
++
++namespace Tawasol.API.Endpoints;
++
++// صورة الحالة اللي بتغذي og:image في صفحة المشاركة.
++// فيسبوك وواتساب بيجيبوا الصورة من غير توكن، فالمسار عام بنفس قواعد ظهور الحالة:
++// منشورة وفي مرحلة عامة، وإلا 404.
++// الصورة الافتراضية للحالة (اللي عليها النجمة) بس — صور الإثبات والإيصالات
++// عمرها ما بتتقدم من هنا.
++public static class CaseShareImageEndpoints
++{
++    // أنواع الصور اللي مسموح تتقدم من المسار العام
++    private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
++    {
++        [".jpg"] = "image/jpeg",
++        [".jpeg"] = "image/jpeg",
++        [".png"] = "image/png"
++    };
++
++    // أول بايتات بنقراها من الصورة عشان نعرف أبعادها (كفاية لأي هيدر JPEG/PNG)
++    private const int DimensionProbeBytes = 64 * 1024;
++
++    public static void MapCaseShareImageEndpoints(this IEndpointRouteBuilder app)
++    {
++        app.MapGet("/c/{id}/image", Image)
++            .AllowAnonymous()
++            .ExcludeFromDescription()
++            .WithName("CaseShareImage");
++    }
++
++    // بيانات الصورة لصفحة المشاركة: رابط مطلق + أبعاد حقيقية.
++    // لو الحالة مفيهاش صورة (أو مرفقها مش صورة) بنستخدم الصورة الافتراضية بلون البراند.
++    public static CaseShareImageInfo DescribeImage(
++        Case @case,
++        string pageUrl,
++        IConfiguration configuration,
++        IWebHostEnvironment environment)
++    {
++        var attachment = PublicImage(@case);
++        var fullPath = attachment is null ? null : ResolveStoredPath(configuration, environment, attachment.FilePath);
++        var contentType = fullPath is null ? null : ContentTypes.GetValueOrDefault(Path.GetExtension(fullPath));
++        var dimensions = fullPath is null || contentType is null || !File.Exists(fullPath)
++            ? null
++            : TryReadDimensions(fullPath);
++
++        if (attachment is null || dimensions is null)
++            return BrandImageInfo(pageUrl);
++
++        // نسخة الصورة في الرابط بتتغير مع تغيير الصورة نفسها، عشان فيسبوك مايفضلش
++        // معلّق على معاينة قديمة بعد ما الحكيم يغيّر الصورة
++        return new CaseShareImageInfo(
++            $"{pageUrl}/image?v={attachment.Id:N}",
++            contentType!,
++            dimensions.Value.Width,
++            dimensions.Value.Height);
++    }
++
++    private static async Task<IResult> Image(
++        string id,
++        HttpContext http,
++        ICaseRepository caseRepository,
++        IConfiguration configuration,
++        IWebHostEnvironment environment,
++        CancellationToken ct)
++    {
++        if (!Guid.TryParse(id, out var caseId))
++            return Results.NotFound();
++
++        var @case = await caseRepository.GetWithAttachmentsAsync(caseId, ct);
++
++        // نفس قاعدة الزائر: الحالة لازم تكون منشورة وفي مرحلة عامة
++        if (@case is null || !@case.IsPublished || !CaseAccess.PublicStatuses.Contains(@case.Status))
++            return Results.NotFound();
++
++        var attachment = PublicImage(@case);
++        var fullPath = attachment is null ? null : ResolveStoredPath(configuration, environment, attachment.FilePath);
++        var contentType = fullPath is null ? null : ContentTypes.GetValueOrDefault(Path.GetExtension(fullPath));
++
++        if (fullPath is null || contentType is null || !File.Exists(fullPath))
++            return BrandImageResult();
++
++        // فيسبوك بيكاش الصورة، فبنسمح للوسيط بكاش يوم، وبنبعت ETag ووقت آخر تعديل
++        // عشان لو الصورة اتغيرت تتجاب من جديد بدل النسخة القديمة
++        var file = new FileInfo(fullPath);
++        http.Response.Headers["X-Content-Type-Options"] = "nosniff";
++        http.Response.Headers.CacheControl = "public, max-age=86400";
++
++        return Results.File(
++            fullPath,
++            contentType,
++            lastModified: new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero),
++            entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue(
++                $"\"{file.Length:x}-{file.LastWriteTimeUtc.Ticks:x}\""),
++            enableRangeProcessing: false);
++    }
++
++    private static CaseShareImageInfo BrandImageInfo(string pageUrl) =>
++        new($"{pageUrl}/image?v=brand", "image/png", CaseShareImage.Width, CaseShareImage.Height);
++
++    private static IResult BrandImageResult()
++    {
++        var png = CaseShareImage.BrandPng();
++
++        return Results.Bytes(
++            png,
++            "image/png",
++            entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"brand-{png.Length:x}\""));
++    }
++
++    // الصورة الافتراضية (اللي عليها النجمة) بشرط إنها صورة مش PDF
++    private static CaseAttachment? PublicImage(Case @case) =>
++        @case.ResolveDefaultAttachment() is { } attachment && attachment.IsImage ? attachment : null;
++
++    private static (int Width, int Height)? TryReadDimensions(string fullPath)
++    {
++        try
++        {
++            using var stream = File.OpenRead(fullPath);
++            var buffer = new byte[(int)Math.Min(stream.Length, DimensionProbeBytes)];
++            var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
++
++            return CaseShareImage.TryReadDimensions(buffer.AsSpan(0, read));
++        }
++        catch (IOException)
++        {
++            return null;
++        }
++        catch (UnauthorizedAccessException)
++        {
++            return null;
++        }
++    }
++
++    // المسار المحفوظ في الداتابيز بصيغة /uploads/<folder>/<name>: بيتحوّل لمسار
++    // كامل جوه جذر التخزين بس (UploadStorage.Resolve بيمنع الخروج برّه)
++    private static string? ResolveStoredPath(
++        IConfiguration configuration,
++        IWebHostEnvironment environment,
++        string storedPath)
++    {
++        var relative = storedPath.TrimStart('/');
++        if (relative.StartsWith("uploads/", StringComparison.OrdinalIgnoreCase))
++            relative = relative["uploads/".Length..];
++
++        var root = UploadStorage.GetRoot(configuration, environment.ContentRootPath);
++
++        return UploadStorage.Resolve(root, relative);
++    }
++}
+diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
+index 832e363..8304b40 100644
+--- a/Tawasol.API/Program.cs
++++ b/Tawasol.API/Program.cs
+@@ -311,6 +311,7 @@ app.MapFileEndpoints();
+ app.MapSettingsEndpoints();
+ app.MapNotificationEndpoints();
+ app.MapCaseShareEndpoints();
++app.MapCaseShareImageEndpoints();
+ app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
+ app.MapGet("/ping", () => "pong");
+ 
+diff --git a/Tawasol.Application/Common/Sharing/CaseShareImage.cs b/Tawasol.Application/Common/Sharing/CaseShareImage.cs
+new file mode 100644
+index 0000000..959ff96
+--- /dev/null
++++ b/Tawasol.Application/Common/Sharing/CaseShareImage.cs
+@@ -0,0 +1,195 @@
++using System.Buffers.Binary;
++using System.IO.Compression;
++
++namespace Tawasol.Application.Common.Sharing;
++
++// صورة المشاركة اللي بتظهر في معاينة واتساب وفيسبوك.
++// الحالة اللي ليها صورة افتراضية بتتقدم صورتها نفسها من مسار عام، والحالة اللي
++// مفيهاش صورة بتاخد الصورة دي: صورة بسيطة بلون البراند بتتولد من الكود،
++// من غير أي مكتبة رسم ولا ملف ستاتيك.
++public static class CaseShareImage
++{
++    public const int Width = 1200;
++    public const int Height = 630;
++
++    // خلفية كحلي زي الصفحة، وشريط تقدم رمادي وفوقه جزء سماوي — من غير أي نص،
++    // عشان مفيش محرك خطوط في المشروع.
++    private static readonly (byte R, byte G, byte B) Background = (0x0B, 0x15, 0x26);
++    private static readonly (byte R, byte G, byte B) Track = (0x1E, 0x29, 0x3B);
++    private static readonly (byte R, byte G, byte B) Fill = (0x22, 0xD3, 0xEE);
++
++    private static readonly Lazy<byte[]> BrandImage = new(BuildBrandPng, isThreadSafe: true);
++
++    // الصورة الافتراضية (بتتبني مرة واحدة وبتتخزن في الذاكرة، حجمها كام كيلو)
++    public static byte[] BrandPng() => BrandImage.Value;
++
++    // أبعاد الصورة من أول بايتات الملف: PNG وJPEG وGIF. بترجع null لو مش معروف،
++    // وساعتها الصفحة بتستخدم أبعاد الصورة الافتراضية.
++    public static (int Width, int Height)? TryReadDimensions(ReadOnlySpan<byte> head)
++    {
++        if (head.Length >= 24 && head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47)
++        {
++            // PNG: العرض والطول في أول chunk بعد التوقيع (IHDR)
++            var width = (int)BinaryPrimitives.ReadUInt32BigEndian(head.Slice(16, 4));
++            var height = (int)BinaryPrimitives.ReadUInt32BigEndian(head.Slice(20, 4));
++
++            return width > 0 && height > 0 ? (width, height) : null;
++        }
++
++        if (head.Length >= 10 && head[0] == (byte)'G' && head[1] == (byte)'I' && head[2] == (byte)'F')
++            return (BinaryPrimitives.ReadUInt16LittleEndian(head.Slice(6, 2)),
++                    BinaryPrimitives.ReadUInt16LittleEndian(head.Slice(8, 2)));
++
++        if (head.Length >= 4 && head[0] == 0xFF && head[1] == 0xD8)
++            return ReadJpegDimensions(head);
++
++        return null;
++    }
++
++    // JPEG: بنمشي على المقاطع لحد مقطع بداية الإطار (SOFn) اللي فيه الطول والعرض
++    private static (int Width, int Height)? ReadJpegDimensions(ReadOnlySpan<byte> head)
++    {
++        var index = 2;
++
++        while (index + 9 < head.Length)
++        {
++            if (head[index] != 0xFF)
++            {
++                index++;
++                continue;
++            }
++
++            var marker = head[index + 1];
++
++            // المقاطع اللي مش فيها بيانات طولها صفر، والبداية بتتخطى
++            if (marker == 0xFF || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD9))
++            {
++                index += 2;
++                continue;
++            }
++
++            var segmentLength = BinaryPrimitives.ReadUInt16BigEndian(head.Slice(index + 2, 2));
++            if (segmentLength < 2)
++                return null;
++
++            var isStartOfFrame = marker is 0xC0 or 0xC1 or 0xC2 or 0xC3
++                or 0xC5 or 0xC6 or 0xC7 or 0xC9 or 0xCA or 0xCB or 0xCD or 0xCE or 0xCF;
++
++            if (isStartOfFrame && index + 9 <= head.Length)
++            {
++                var height = BinaryPrimitives.ReadUInt16BigEndian(head.Slice(index + 5, 2));
++                var width = BinaryPrimitives.ReadUInt16BigEndian(head.Slice(index + 7, 2));
++
++                return width > 0 && height > 0 ? (width, height) : null;
++            }
++
++            index += 2 + segmentLength;
++        }
++
++        return null;
++    }
++
++    private static byte[] BuildBrandPng()
++    {
++        // شريط تقدم في النص: مسار رمادي وجزء سماوي فوقه
++        const int trackLeft = 200;
++        const int trackRight = 1000;
++        const int trackTop = 300;
++        const int trackBottom = 340;
++        const int fillRight = 680;
++
++        var raw = new byte[Height * (1 + Width * 3)];
++        var offset = 0;
++
++        for (var y = 0; y < Height; y++)
++        {
++            raw[offset++] = 0; // فلتر الصف: بدون
++
++            for (var x = 0; x < Width; x++)
++            {
++                var color = Background;
++
++                if (y >= trackTop && y < trackBottom && x >= trackLeft && x < trackRight)
++                    color = x < fillRight ? Fill : Track;
++
++                raw[offset++] = color.R;
++                raw[offset++] = color.G;
++                raw[offset++] = color.B;
++            }
++        }
++
++        using var compressed = new MemoryStream();
++        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
++            zlib.Write(raw, 0, raw.Length);
++
++        using var png = new MemoryStream();
++        png.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
++
++        var header = new byte[13];
++        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(0, 4), Width);
++        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(4, 4), Height);
++        header[8] = 8;  // ٨ بت لكل قناة
++        header[9] = 2;  // RGB
++        header[10] = 0; // ضغط zlib
++        header[11] = 0; // فلترة قياسية
++        header[12] = 0; // بدون تداخل
++
++        WriteChunk(png, "IHDR", header);
++        WriteChunk(png, "IDAT", compressed.ToArray());
++        WriteChunk(png, "IEND", []);
++
++        return png.ToArray();
++    }
++
++    private static void WriteChunk(Stream target, string type, byte[] data)
++    {
++        Span<byte> length = stackalloc byte[4];
++        BinaryPrimitives.WriteUInt32BigEndian(length, (uint)data.Length);
++        target.Write(length);
++
++        var typeBytes = new byte[4];
++        for (var i = 0; i < 4; i++)
++            typeBytes[i] = (byte)type[i];
++
++        target.Write(typeBytes);
++        target.Write(data);
++
++        var crc = Crc32(typeBytes, data);
++        Span<byte> crcBytes = stackalloc byte[4];
++        BinaryPrimitives.WriteUInt32BigEndian(crcBytes, crc);
++        target.Write(crcBytes);
++    }
++
++    // CRC32 القياسي بتاع PNG
++    private static readonly uint[] CrcTable = BuildCrcTable();
++
++    private static uint[] BuildCrcTable()
++    {
++        var table = new uint[256];
++
++        for (uint i = 0; i < 256; i++)
++        {
++            var value = i;
++
++            for (var bit = 0; bit < 8; bit++)
++                value = (value & 1) != 0 ? 0xEDB88320u ^ (value >> 1) : value >> 1;
++
++            table[i] = value;
++        }
++
++        return table;
++    }
++
++    private static uint Crc32(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
++    {
++        var crc = 0xFFFFFFFFu;
++
++        foreach (var value in first)
++            crc = CrcTable[(crc ^ value) & 0xFF] ^ (crc >> 8);
++
++        foreach (var value in second)
++            crc = CrcTable[(crc ^ value) & 0xFF] ^ (crc >> 8);
++
++        return crc ^ 0xFFFFFFFFu;
++    }
++}
+diff --git a/Tawasol.Application/Common/Sharing/CaseSharePage.cs b/Tawasol.Application/Common/Sharing/CaseSharePage.cs
+index d73fa1e..d69914d 100644
+--- a/Tawasol.Application/Common/Sharing/CaseSharePage.cs
++++ b/Tawasol.Application/Common/Sharing/CaseSharePage.cs
+@@ -14,6 +14,10 @@ public record CaseShareInfo(
+     decimal CollectedAmount,
+     CaseStatus Status);
+ 
++// صورة المعاينة: رابط مطلق https + أبعادها الحقيقية.
++// الأبعاد لازم تطلع في الوسوم عشان فيسبوك وواتساب يعرضوا الكارت صح من أول مرة.
++public record CaseShareImageInfo(string Url, string ContentType, int Width, int Height);
++
+ // صفحة HTML واحدة بتتولد من الكود، من غير أي ملف ستاتيك ولا مكتبة.
+ // هدفها إن لينك الحالة اللي بيتبعت على واتساب يبان محترم، ويفتح تطبيق واصل
+ // على الحالة نفسها، ولو التطبيق مش متسطب يقول للمستخدم ينزّله.
+@@ -22,13 +26,18 @@ public static class CaseSharePage
+     // سكيم التطبيق: لازم يطابق الـintent filter في الموبايل
+     public const string AppScheme = "wasel";
+ 
+-    // طول الوصف اللي بيظهر في الصفحة، وطول اللي بيروح لـ og:description
++    // طول الوصف اللي بيظهر في الصفحة، والحد الأقصى لوصف المعاينة
+     private const int VisibleDescriptionLength = 200;
+-    private const int PreviewDescriptionLength = 120;
++    public const int PreviewDescriptionMaxLength = 120;
+ 
+     public static string DeepLink(Guid caseId) => $"{AppScheme}://case/{caseId:D}";
+ 
+-    public static string Render(CaseShareInfo info, string pageUrl)
++    // نسخة من غير صورة جاهزة: بتستخدم الصورة الافتراضية بلون البراند
++    public static string Render(CaseShareInfo info, string pageUrl) =>
++        Render(info, pageUrl, new CaseShareImageInfo(
++            $"{pageUrl}/image?v=brand", "image/png", CaseShareImage.Width, CaseShareImage.Height));
++
++    public static string Render(CaseShareInfo info, string pageUrl, CaseShareImageInfo image)
+     {
+         var title = HtmlEncode(info.Title);
+         var description = Shorten(info.Description, VisibleDescriptionLength);
+@@ -37,11 +46,9 @@ public static class CaseSharePage
+         var target = info.TargetAmount.ToString("N0", CultureInfo.InvariantCulture);
+         var deepLink = DeepLink(info.Id);
+ 
+-        // معاينة واتساب: سطر التقدم الأول، وبعده أول الوصف لو موجود
+-        var preview = $"اتجمع {collected} من {target} ج.م ({percent}%)";
+-        var descriptionPart = Shorten(info.Description, PreviewDescriptionLength);
+-        if (descriptionPart.Length > 0)
+-            preview = $"{preview} — {descriptionPart}";
++        // معاينة واتساب/فيسبوك: سطر قصير بيحرّك الناس + التقدم والمتبقي، في حدود ١٢٠ حرف
++        var preview = HtmlEncode(ShareDescription(info));
++        var imageUrl = HtmlEncode(image.Url);
+ 
+         var descriptionBlock = description.Length > 0
+             ? $"<p class=\"desc\">{HtmlEncode(description)}</p>"
+@@ -55,10 +62,20 @@ public static class CaseSharePage
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>{{title}} | واصل</title>
+ <meta property="og:type" content="website">
++<meta property="og:site_name" content="واصل">
+ <meta property="og:title" content="{{title}}">
+-<meta property="og:description" content="{{HtmlEncode(preview)}}">
++<meta property="og:description" content="{{preview}}">
+ <meta property="og:url" content="{{HtmlEncode(pageUrl)}}">
+-<meta name="twitter:card" content="summary">
++<meta property="og:image" content="{{imageUrl}}">
++<meta property="og:image:secure_url" content="{{imageUrl}}">
++<meta property="og:image:type" content="{{image.ContentType}}">
++<meta property="og:image:width" content="{{image.Width}}">
++<meta property="og:image:height" content="{{image.Height}}">
++<meta property="og:image:alt" content="{{title}}">
++<meta name="twitter:card" content="summary_large_image">
++<meta name="twitter:title" content="{{title}}">
++<meta name="twitter:description" content="{{preview}}">
++<meta name="twitter:image" content="{{imageUrl}}">
+ <link rel="canonical" href="{{HtmlEncode(pageUrl)}}">
+ <style>
+ :root { color-scheme: dark; }
+@@ -150,6 +167,38 @@ p { font-size: 14px; line-height: 1.8; color: #94a3b8; margin: 0; }
+ </html>
+ """;
+ 
++    // وصف المعاينة: سطر بيحرّك الناس + نسبة التقدم والمتبقي، في حدود ١٢٠ حرف.
++    // مش وصف الحالة الطويل: ده اللي بيظهر تحت العنوان في واتساب وفيسبوك.
++    public static string ShareDescription(CaseShareInfo info)
++    {
++        var collected = info.CollectedAmount.ToString("N0", CultureInfo.InvariantCulture);
++        var target = info.TargetAmount.ToString("N0", CultureInfo.InvariantCulture);
++        var percent = Percent(info.CollectedAmount, info.TargetAmount);
++        var remaining = Math.Max(0m, info.TargetAmount - info.CollectedAmount);
++        var remainingText = remaining.ToString("N0", CultureInfo.InvariantCulture);
++
++        var full = info.Status switch
++        {
++            CaseStatus.Fulfilled =>
++                $"الحالة اكتملت والحمد لله: اتجمع {collected} من {target} ج.م. شكراً لكل اللي ساهم.",
++            CaseStatus.Closed =>
++                $"الحالة اتقفلت: اتجمع {collected} من {target} ج.م ({percent}%).",
++            _ when remaining <= 0 =>
++                $"الحالة وصلت هدفها: اتجمع {collected} من {target} ج.م ({percent}%).",
++            _ => $"كل جنيه بيفرق: اتجمع {collected} من {target} ج.م ({percent}%)، فاضل {remainingText} ج.م."
++        };
++
++        if (full.Length <= PreviewDescriptionMaxLength)
++            return full;
++
++        // لو الأرقام طويلة: نسخة أقصر، وبعدها قص آمن
++        var shortVersion = $"اتجمع {collected} من {target} ج.م ({percent}%)، فاضل {remainingText} ج.م.";
++
++        return shortVersion.Length <= PreviewDescriptionMaxLength
++            ? shortVersion
++            : shortVersion[..(PreviewDescriptionMaxLength - 1)].TrimEnd() + "…";
++    }
++
+     // اسم الحالة اللي بيتعرض للمستخدم في الصفحة
+     public static string StatusLabel(CaseStatus status) => status switch
+     {
+diff --git a/Tawasol.Domain/Interfaces/Repositories/ICaseRepository.cs b/Tawasol.Domain/Interfaces/Repositories/ICaseRepository.cs
+index 3ea7d24..569540a 100644
+--- a/Tawasol.Domain/Interfaces/Repositories/ICaseRepository.cs
++++ b/Tawasol.Domain/Interfaces/Repositories/ICaseRepository.cs
+@@ -12,6 +12,10 @@ public interface ICaseRepository
+     // متزامنين على نفس الحالة بيتنفذوا واحد ورا التاني، فالمتعهد بيه مايتعداش الهدف.
+     Task<Case?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default);
+     Task<Case?> GetByIdWithReportsAsync(Guid id, CancellationToken ct = default);
++
++    // قراءة خفيفة لصفحة المشاركة العامة: الحالة ومرفقاتها بس (من غير تبرعات
++    // ولا تقارير)، عشان الصفحة والصورة يردّوا بسرعة من غير تحميل كيانات مش مستخدمة.
++    Task<Case?> GetWithAttachmentsAsync(Guid id, CancellationToken ct = default);
+     Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(List<CaseStatus> statuses,
+         string? searchTerm,
+         string? categoryFilter,
+diff --git a/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
+index bd0d5e7..8e48bd5 100644
+--- a/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
++++ b/Tawasol.Infrastructure/Persistence/Repositories/CaseRepository.cs
+@@ -40,6 +40,14 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
+             .Include(c => c.Donations)
+             .FirstOrDefaultAsync(c => c.Id == id, ct);
+     }
++    public async Task<Case?> GetWithAttachmentsAsync(Guid id, CancellationToken ct = default)
++    {
++        return await Context.Cases
++            .AsNoTracking()
++            .Include(c => c.Attachments)
++            .FirstOrDefaultAsync(c => c.Id == id, ct);
++    }
++
+     public async Task<Case?> GetByIdWithReportsAsync(Guid id, CancellationToken ct)
+     {
+         return await context.Cases
+diff --git a/Tawasol.Tests/Application/CaseShareImageTests.cs b/Tawasol.Tests/Application/CaseShareImageTests.cs
+new file mode 100644
+index 0000000..c51fe12
+--- /dev/null
++++ b/Tawasol.Tests/Application/CaseShareImageTests.cs
+@@ -0,0 +1,145 @@
++using System.Text;
++using Tawasol.Application.Common.Sharing;
++using Tawasol.Domain.Enums;
++using Xunit;
++
++namespace Tawasol.Tests.Application;
++
++// صورة معاينة اللينك: فيسبوك وواتساب بيقروا الوسوم والصورة من غير توكن.
++// الاختبارات دي بتمسك الحاجات اللي لو باظت المعاينة بترجع مربع رمادي:
++// og:image مطلق، أبعاد صح، وصف قصير، والصورة الافتراضية نفسها سليمة وصغيرة.
++public class CaseShareImageTests
++{
++    private static readonly Guid CaseId = Guid.Parse("11111111-2222-3333-4444-555555555555");
++    private static readonly string PageUrl = "https://wasel.orderly365.top/c/" + CaseId;
++
++    private static readonly CaseShareImageInfo CaseImage =
++        new(PageUrl + "/image?v=abc", "image/jpeg", 1200, 900);
++
++    private static CaseShareInfo Info(
++        decimal target = 60_000m,
++        decimal collected = 40_430m,
++        CaseStatus status = CaseStatus.Published) =>
++        new(CaseId, "عملية قلب مفتوح", "مريض محتاج عملية عاجلة", target, collected, status);
++
++    [Fact]
++    public void The_page_has_an_absolute_https_image_with_its_real_size()
++    {
++        var html = CaseSharePage.Render(Info(), PageUrl, CaseImage);
++
++        Assert.Contains(
++            "property=\"og:image\" content=\"https://wasel.orderly365.top/c/" + CaseId + "/image?v=abc\"",
++            html);
++        Assert.Contains("property=\"og:image:secure_url\" content=\"https://wasel.orderly365.top/c/" + CaseId + "/image?v=abc\"", html);
++        Assert.Contains("property=\"og:image:type\" content=\"image/jpeg\"", html);
++        Assert.Contains("property=\"og:image:width\" content=\"1200\"", html);
++        Assert.Contains("property=\"og:image:height\" content=\"900\"", html);
++        Assert.Contains("property=\"og:image:alt\"", html);
++        Assert.Contains("name=\"twitter:card\" content=\"summary_large_image\"", html);
++        Assert.Contains("name=\"twitter:image\"", html);
++    }
++
++    [Fact]
++    public void The_title_in_the_preview_is_the_case_title_not_the_domain()
++    {
++        var html = CaseSharePage.Render(Info(), PageUrl, CaseImage);
++
++        Assert.Contains("<title>عملية قلب مفتوح | واصل</title>", html);
++        Assert.Contains("property=\"og:title\" content=\"عملية قلب مفتوح\"", html);
++        Assert.Contains("property=\"og:site_name\" content=\"واصل\"", html);
++    }
++
++    [Fact]
++    public void Without_an_image_the_page_points_at_the_brand_image()
++    {
++        // النسخة اللي من غير صورة جاهزة بتستخدم الصورة الافتراضية
++        var html = CaseSharePage.Render(Info(), PageUrl);
++
++        Assert.Contains("property=\"og:image\" content=\"" + PageUrl + "/image?v=brand\"", html);
++        Assert.Contains("property=\"og:image:width\" content=\"1200\"", html);
++        Assert.Contains("property=\"og:image:height\" content=\"630\"", html);
++    }
++
++    [Fact]
++    public void The_preview_description_is_short_and_has_the_progress_and_the_remaining()
++    {
++        var description = CaseSharePage.ShareDescription(Info());
++
++        Assert.True(description.Length <= CaseSharePage.PreviewDescriptionMaxLength,
++            $"الوصف طوله {description.Length} حرف: {description}");
++        Assert.Contains("67%", description);
++        Assert.Contains("فاضل", description);
++        Assert.Contains("19,570", description);
++        Assert.Contains(description, CaseSharePage.Render(Info(), PageUrl, CaseImage));
++    }
++
++    [Fact]
++    public void The_preview_description_never_goes_over_the_limit_even_with_big_amounts()
++    {
++        var description = CaseSharePage.ShareDescription(
++            Info(target: 12_345_678m, collected: 11_111_111m));
++
++        Assert.True(description.Length <= CaseSharePage.PreviewDescriptionMaxLength,
++            $"الوصف طوله {description.Length} حرف: {description}");
++    }
++
++    [Fact]
++    public void A_fulfilled_case_says_it_is_complete_instead_of_a_remaining_amount()
++    {
++        var description = CaseSharePage.ShareDescription(
++            Info(collected: 60_000m, status: CaseStatus.Fulfilled));
++
++        Assert.Contains("اكتملت", description);
++        Assert.DoesNotContain("فاضل", description);
++    }
++
++    [Fact]
++    public void The_brand_image_is_a_real_small_png()
++    {
++        var png = CaseShareImage.BrandPng();
++
++        // توقيع PNG
++        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, png[..8]);
++        // IHDR: العرض والطول
++        Assert.Equal(CaseShareImage.Width, (png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19]);
++        Assert.Equal(CaseShareImage.Height, (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23]);
++        // حجم معقول لفيسبوك (بيكاش الصورة، فمش عايزينها تقيلة)
++        Assert.True(png.Length < 100_000, $"حجم الصورة الافتراضية {png.Length} بايت");
++    }
++
++    [Fact]
++    public void The_brand_image_dimensions_are_read_back_from_the_file_itself()
++    {
++        var dimensions = CaseShareImage.TryReadDimensions(CaseShareImage.BrandPng());
++
++        Assert.NotNull(dimensions);
++        Assert.Equal(CaseShareImage.Width, dimensions!.Value.Width);
++        Assert.Equal(CaseShareImage.Height, dimensions.Value.Height);
++    }
++
++    [Fact]
++    public void Jpeg_dimensions_are_read_from_the_frame_header()
++    {
++        // JPEG مصغّر: SOI + APP0 + SOF0 بارتفاع ٤٠٠ وعرض ٦٤٠
++        var jpeg = new byte[]
++        {
++            0xFF, 0xD8,
++            0xFF, 0xE0, 0x00, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0x00, 0x01, 0x01, 0x00,
++            0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
++            0xFF, 0xC0, 0x00, 0x11, 0x08, 0x01, 0x90, 0x02, 0x80, 0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x01,
++            0x03, 0x11, 0x01
++        };
++
++        var dimensions = CaseShareImage.TryReadDimensions(jpeg);
++
++        Assert.NotNull(dimensions);
++        Assert.Equal(640, dimensions!.Value.Width);
++        Assert.Equal(400, dimensions.Value.Height);
++    }
++
++    [Fact]
++    public void An_unknown_file_has_no_dimensions()
++    {
++        Assert.Null(CaseShareImage.TryReadDimensions(Encoding.UTF8.GetBytes("مش صورة")));
++    }
++}

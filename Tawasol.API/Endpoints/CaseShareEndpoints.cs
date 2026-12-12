@@ -1,0 +1,65 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+using Tawasol.Application.Common.Security;
+using Tawasol.Application.Common.Sharing;
+using Tawasol.Domain.Interfaces.Repositories;
+
+namespace Tawasol.API.Endpoints;
+
+// صفحة مشاركة الحالة: لينك عام برّه /api، من غير أي تسجيل دخول.
+// الموبايل بيشارك اللينك ده، ولما حد يفتحه الصفحة بتحاول تفتح التطبيق على الحالة،
+// ولو التطبيق مش متسطب بتقول له ينزّله.
+public static class CaseShareEndpoints
+{
+    private const string HtmlContentType = "text/html; charset=utf-8";
+
+    public static void MapCaseShareEndpoints(this IEndpointRouteBuilder app)
+    {
+        // المسار عام بالكامل: مفيش [Authorize] ولا RequireAuthorization،
+        // وAllowAnonymous صريحة عشان لو أي سياسة مصادقة عامة اتضافت بعدين الصفحة تفضل مفتوحة.
+        app.MapGet("/c/{id}", async (
+                string id,
+                HttpContext http,
+                ICaseRepository caseRepository,
+                IConfiguration configuration,
+                IWebHostEnvironment environment,
+                CancellationToken ct) =>
+            {
+                if (!Guid.TryParse(id, out var caseId))
+                    return Results.Content(CaseSharePage.RenderNotFound(), HtmlContentType,
+                        statusCode: StatusCodes.Status404NotFound);
+
+                var @case = await caseRepository.GetWithAttachmentsAsync(caseId, ct);
+
+                // نفس قاعدة الزائر: الحالة لازم تكون منشورة وفي مرحلة عامة،
+                // وأي حالة تانية بتتعامل كإنها مش موجودة (مش 403) عشان ما نأكدش وجودها.
+                if (@case is null || !@case.IsPublished || !CaseAccess.PublicStatuses.Contains(@case.Status))
+                    return Results.Content(CaseSharePage.RenderNotFound(), HtmlContentType,
+                        statusCode: StatusCodes.Status404NotFound);
+
+                // العنوان اللي بيتحط في og:url وcanonical: من الطلب نفسه، فيبقى صح
+                // ورا الوكيل العكسي كمان (الـForwardedHeaders مضبوطة فوق)
+                var pageUrl = $"{http.Request.Scheme}://{http.Request.Host}/c/{caseId:D}";
+
+                var info = new CaseShareInfo(
+                    caseId,
+                    @case.Title,
+                    @case.Description,
+                    @case.TargetAmount,
+                    @case.CollectedAmount,
+                    @case.Status);
+
+                // الصفحة بتتغير مع كل تبرع، فمنع التخزين عند الوسطاء
+                http.Response.Headers.CacheControl = "no-store";
+
+                // صورة المعاينة (og:image) بتيجي من مسار الصورة العام، وممكن تكون
+                // صورة الحالة نفسها أو الصورة الافتراضية بلون البراند
+                var image = CaseShareImageEndpoints.DescribeImage(@case, pageUrl, configuration, environment);
+
+                return Results.Content(CaseSharePage.Render(info, pageUrl, image), HtmlContentType);
+            })
+            .AllowAnonymous()
+            .ExcludeFromDescription()
+            .WithName("CaseSharePage");
+    }
+}

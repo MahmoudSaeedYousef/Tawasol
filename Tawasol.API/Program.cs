@@ -310,6 +310,8 @@ app.MapAdminEndpoints();
 app.MapFileEndpoints();
 app.MapSettingsEndpoints();
 app.MapNotificationEndpoints();
+app.MapCaseShareEndpoints();
+app.MapCaseShareImageEndpoints();
 app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
 app.MapGet("/ping", () => "pong");
 

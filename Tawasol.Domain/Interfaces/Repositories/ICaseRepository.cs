@@ -12,6 +12,10 @@ public interface ICaseRepository
     // متزامنين على نفس الحالة بيتنفذوا واحد ورا التاني، فالمتعهد بيه مايتعداش الهدف.
     Task<Case?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default);
     Task<Case?> GetByIdWithReportsAsync(Guid id, CancellationToken ct = default);
+
+    // قراءة خفيفة لصفحة المشاركة العامة: الحالة ومرفقاتها بس (من غير تبرعات
+    // ولا تقارير)، عشان الصفحة والصورة يردّوا بسرعة من غير تحميل كيانات مش مستخدمة.
+    Task<Case?> GetWithAttachmentsAsync(Guid id, CancellationToken ct = default);
     Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(List<CaseStatus> statuses,
         string? searchTerm,
         string? categoryFilter,

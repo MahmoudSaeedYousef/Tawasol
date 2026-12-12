@@ -40,6 +40,14 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             .Include(c => c.Donations)
             .FirstOrDefaultAsync(c => c.Id == id, ct);
     }
+    public async Task<Case?> GetWithAttachmentsAsync(Guid id, CancellationToken ct = default)
+    {
+        return await Context.Cases
+            .AsNoTracking()
+            .Include(c => c.Attachments)
+            .FirstOrDefaultAsync(c => c.Id == id, ct);
+    }
+
     public async Task<Case?> GetByIdWithReportsAsync(Guid id, CancellationToken ct)
     {
         return await context.Cases

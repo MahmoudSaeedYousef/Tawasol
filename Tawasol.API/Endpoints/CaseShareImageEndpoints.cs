@@ -30,8 +30,17 @@ public static class CaseShareImageEndpoints
     {
         app.MapGet("/c/{id}/image", Image)
             .AllowAnonymous()
+            .RequireRateLimiting("public-media")
             .ExcludeFromDescription()
             .WithName("CaseShareImage");
+
+        // صور الحالة للزائر: صورة واحدة بمعرّفها، على نفس قواعد ظهور الحالة.
+        // ده بديل المسار المحمي /uploads/... اللي الزائر ما يقدرش يقراه.
+        app.MapGet("/c/{id}/images/{attachmentId}", PublicCaseImage)
+            .AllowAnonymous()
+            .RequireRateLimiting("public-media")
+            .ExcludeFromDescription()
+            .WithName("CaseShareAttachmentImage");
     }
 
     // بيانات الصورة لصفحة المشاركة: رابط مطلق + أبعاد حقيقية.
@@ -74,8 +83,7 @@ public static class CaseShareImageEndpoints
 
         var @case = await caseRepository.GetWithAttachmentsAsync(caseId, ct);
 
-        // نفس قاعدة الزائر: الحالة لازم تكون منشورة وفي مرحلة عامة
-        if (@case is null || !@case.IsPublished || !CaseAccess.PublicStatuses.Contains(@case.Status))
+        if (!IsPublicCase(@case))
             return Results.NotFound();
 
         var attachment = PublicImage(@case);
@@ -99,6 +107,52 @@ public static class CaseShareImageEndpoints
                 $"\"{file.Length:x}-{file.LastWriteTimeUtc.Ticks:x}\""),
             enableRangeProcessing: false);
     }
+
+    // صورة مرفق للحالة، للزائر: بترجع الصور العادية بس.
+    // مش الـPDF، ومش الأصل المطموس (المسار المحفوظ هو النسخة المطموسة بس)،
+    // ومش صور الإثبات ولا الإيصالات ولا مستندات الهوية (دي في جداول تانية أصلاً).
+    private static async Task<IResult> PublicCaseImage(
+        string id,
+        string attachmentId,
+        HttpContext http,
+        ICaseRepository caseRepository,
+        IConfiguration configuration,
+        IWebHostEnvironment environment,
+        CancellationToken ct)
+    {
+        if (!Guid.TryParse(id, out var caseId) || !Guid.TryParse(attachmentId, out var imageId))
+            return Results.NotFound();
+
+        var @case = await caseRepository.GetWithAttachmentsAsync(caseId, ct);
+
+        // حالة مش موجودة أو مش عامة: 404 (مش 403) عشان ما نأكدش وجودها
+        if (!IsPublicCase(@case))
+            return Results.NotFound();
+
+        // المرفق لازم يكون تابع للحالة دي نفسه، وميكونش غير صورة
+        var attachment = @case!.Attachments.FirstOrDefault(a => a.Id == imageId && a.IsImage);
+        var fullPath = attachment is null ? null : ResolveStoredPath(configuration, environment, attachment.FilePath);
+        var contentType = fullPath is null ? null : ContentTypes.GetValueOrDefault(Path.GetExtension(fullPath));
+
+        if (fullPath is null || contentType is null || !File.Exists(fullPath))
+            return Results.NotFound();
+
+        var file = new FileInfo(fullPath);
+        http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        http.Response.Headers.CacheControl = "public, max-age=86400";
+
+        return Results.File(
+            fullPath,
+            contentType,
+            lastModified: new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero),
+            entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue(
+                $"\"{file.Length:x}-{file.LastWriteTimeUtc.Ticks:x}\""),
+            enableRangeProcessing: false);
+    }
+
+    // الحالة مسموح تتعرض للزائر: منشورة ومرحلتها عامة
+    private static bool IsPublicCase(Case? @case) =>
+        @case is not null && @case.IsPublished && CaseAccess.PublicStatuses.Contains(@case.Status);
 
     private static CaseShareImageInfo BrandImageInfo(string pageUrl) =>
         new($"{pageUrl}/image?v=brand", "image/png", CaseShareImage.Width, CaseShareImage.Height);

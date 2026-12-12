@@ -32,6 +32,10 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
         // المتعهد بيه من التبرعات المعلقة نفسها، عشان يشمل أي تبرع قديم
         response.PledgedAmount = @case.PledgedAmountFromDonations;
 
+        // عدد المتبرعين المختلفين: شاشة التفاصيل كانت بترجعه صفر دايمًا
+        // (كان بيتحسب في قايمة الحالات بس)، والزائر بيشوفه في الشكل العام
+        response.DonorsCount = @case.Donations.Select(d => d.DonorId).Distinct().Count();
+
         var creator = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
         response.CreatorName = creator?.FullName ?? "مستخدم غير معروف";
 

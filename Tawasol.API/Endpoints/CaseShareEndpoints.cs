@@ -59,6 +59,8 @@ public static class CaseShareEndpoints
                 return Results.Content(CaseSharePage.Render(info, pageUrl, image), HtmlContentType);
             })
             .AllowAnonymous()
+            // المسار عام، فمحدود بمعدل طلبات لكل عميل (فيسبوك وواتساب بيقروا الصفحة مرة)
+            .RequireRateLimiting("public-read")
             .ExcludeFromDescription()
             .WithName("CaseSharePage");
     }

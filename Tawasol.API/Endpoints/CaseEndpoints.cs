@@ -82,7 +82,7 @@ public static class CaseEndpoints
                 if (user.Identity?.IsAuthenticated != true)
                 {
                     return Results.Ok(PagedResult<CasePublicDto>.Success(
-                        result.Data?.Select(ToPublic) ?? Enumerable.Empty<CasePublicDto>(),
+                        result.Data?.Select(c => ToPublic(c).WithGuestView(c)) ?? Enumerable.Empty<CasePublicDto>(),
                         result.TotalCount,
                         result.PageNumber,
                         result.PageSize));
@@ -90,6 +90,8 @@ public static class CaseEndpoints
 
                 return Results.Ok(result);
             })
+            // المسار ده عام (الزائر بيقرأ منه)، فمحدود بمعدل طلبات لكل عميل
+            .RequireRateLimiting("public-read")
             .WithName("GetCases");
         
         // حالات المستخدم اللي أنشأها بنفسه، بأي status، بنفس شكل قائمة الحالات والباجينيشن
@@ -176,11 +178,12 @@ public static class CaseEndpoints
                 // الزائر غير المسجل: بيانات عامة فقط
                 if (user.Identity?.IsAuthenticated != true && data is not null)
                 {
-                    return Results.Ok(Result<CasePublicDto>.Success(ToPublic(data)));
+                    return Results.Ok(Result<CasePublicDto>.Success(ToPublic(data).WithGuestView(data)));
                 }
 
                 return Results.Ok(result);
             })
+            .RequireRateLimiting("public-read")
             .WithName("GetCaseById");
 
         group.MapPost("/{id:guid}/attachments", [Authorize(Roles = "Hakim")]

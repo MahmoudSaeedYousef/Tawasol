@@ -167,8 +167,24 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 
 // Rate Limiting
+// حدود المسارات العامة بتتقري من الإعداد (RateLimiting) عشان تتظبط من غير إعادة بناء.
+// الحساب لكل عميل على حدة: المستخدم المسجل بيتحسب بمعرّفه، والزائر بعنوان IP
+// (الـForwardedHeaders فوق بتخلي العنوان هو عنوان الزائر الحقيقي ورا الوكيل).
+var rateLimitWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:WindowSeconds") ?? 60;
+var publicReadLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicRead:PermitLimit") ?? 90;
+var publicMediaLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicMedia:PermitLimit") ?? 240;
+
 builder.Services.AddRateLimiter(options =>
 {
+    // أي تجاوز بيرجع 429 (الافتراضي 503) ومعاه Retry-After بالثواني
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = (context, _) =>
+    {
+        context.HttpContext.Response.Headers.RetryAfter = rateLimitWindowSeconds.ToString();
+
+        return ValueTask.CompletedTask;
+    };
+
     options.AddFixedWindowLimiter("fixed", opt =>
     {
         opt.PermitLimit = 10;
@@ -176,7 +192,35 @@ builder.Services.AddRateLimiter(options =>
         opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
         opt.QueueLimit = 2;
     });
+
+    // قراءة عامة: قايمة الحالات وتفاصيل الحالة وصفحة المشاركة
+    options.AddPolicy("public-read", context => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = publicReadLimit,
+            Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
+    // صور الحالة: صفحة واحدة بتطلب عشر صور، فالحد أعلى
+    options.AddPolicy("public-media", context => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = publicMediaLimit,
+            Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
 });
+
+// مفتاح الحد: المستخدم المسجل لوحده، والزائر بعنوانه
+static string PublicClientKey(HttpContext context) =>
+    context.User.Identity?.IsAuthenticated == true
+        ? $"user:{context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "unknown"}"
+        : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
 
 // Health Checks
 builder.Services.AddHealthChecks()

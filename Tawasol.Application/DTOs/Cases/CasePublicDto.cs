@@ -11,7 +11,7 @@ public record CasePublicItemDto(
     int FulfilledAmount,
     string Status);
 
-public record CasePublicDto(
+public partial record CasePublicDto(
     Guid Id,
     string Title,
     string Description,

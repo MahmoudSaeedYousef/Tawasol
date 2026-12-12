@@ -1,4 +1,6 @@
 using MediatR;
+using Microsoft.AspNetCore.Http;
+using Tawasol.Application.Common.Security;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
@@ -21,7 +23,9 @@ public class GuestDonateCommandHandler(
     IFileService fileService,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
-    IOptions<DonationOptions> options)
+    IOptions<DonationOptions> options,
+    // الهيدر X-Device-Id مصدره الطلب نفسه، والكوماند بيفضل زي ما هو
+    IHttpContextAccessor? httpContextAccessor = null)
     : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>,
       IRequestHandler<GuestDonateWithReceiptCommand, Result<GuestDonationResponseDto>>
 {
@@ -102,7 +106,13 @@ public class GuestDonateCommandHandler(
 
         var referenceCode = await NextFreeReferenceCodeAsync(ct);
 
-        var donation = Donation.CreateGuest(amount, @case?.Id, referenceCode, fingerprint);
+        // بصمة الجهاز لوحدها: بتفضل مع التبرع عشان صاحبه يلاقيه في «أثري»
+        // حتى لو عنوان الشبكة اتغير. مفيش هيدر = مفيش بصمة جهاز.
+        var deviceHash = GuestFingerprint.ComputeDevice(
+            httpContextAccessor?.HttpContext?.Request.Headers["X-Device-Id"].FirstOrDefault());
+
+        var donation = Donation.CreateGuest(
+            amount, @case?.Id, referenceCode, fingerprint, guestDeviceHash: deviceHash);
 
         if (savedReceipt is not null)
             donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);

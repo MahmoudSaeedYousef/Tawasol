@@ -455,6 +455,10 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<DateTime?>("FinalReminderSentAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("GuestDeviceHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("GuestFingerprint")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
@@ -507,6 +511,8 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasIndex("ReferenceCode")
                         .IsUnique()
                         .HasFilter("[ReferenceCode] IS NOT NULL");
+
+                    b.HasIndex("GuestDeviceHash", "CreatedAt");
 
                     b.HasIndex("GuestFingerprint", "CreatedAt");
 

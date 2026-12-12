@@ -8,6 +8,18 @@ namespace Tawasol.Application.Common.Security;
 // التبرعات اليومي ومنع التكرار من نفس الجهاز.
 public static class GuestFingerprint
 {
+    // بصمة الجهاز لوحده (من غير العنوان): بتتخزن مع تبرع الضيف عشان صاحب الجهاز
+    // يقدر يشوف تبرعاته في «أثري» حتى لو عنوان الشبكة اتغير (شبكة الموبايل
+    // بتغيّر العنوان كتير). نفس الطبيعة التقنية: هاش، ومش بيظهر في أي رد.
+    public static string? ComputeDevice(string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return null;
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(deviceId.Trim()));
+
+        return Convert.ToHexString(hash);
+    }
+
     public static string? Compute(string? ipAddress, string? deviceId)
     {
         var hasIp = !string.IsNullOrWhiteSpace(ipAddress);

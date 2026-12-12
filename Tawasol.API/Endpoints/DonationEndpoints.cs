@@ -3,6 +3,7 @@ using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
@@ -19,6 +20,7 @@ using Tawasol.Application.Features.Donations.Commands.SubmitPledgeProof;
 using Tawasol.Application.Features.Donations.Commands.UploadDonationReceipt;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
+using Tawasol.Application.Features.Donations.Queries.GetGuestDonations;
 using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
 using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
 using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
@@ -107,6 +109,30 @@ public static class DonationEndpoints
             .RequireRateLimiting("guest-donation")
             .DisableAntiforgery()
             .WithName("GuestDonate");
+
+        // «أثري» للزائر: تبرعات الجهاز ده بس، بالهيدر X-Device-Id ومن غير توكن.
+        // الهيدر إجباري: من غيره الهوية تبقى عنوان الشبكة، وساعتها ممكن نعرض
+        // تبرعات ناس تانية على نفس الشبكة.
+        group.MapGet("/guest-mine", async (HttpRequest request, HttpContext http, ISender mediator, CancellationToken ct) =>
+            {
+                var deviceId = request.Headers["X-Device-Id"].FirstOrDefault();
+
+                if (string.IsNullOrWhiteSpace(deviceId))
+                    return Results.BadRequest(Result<GuestDonationHistoryDto>.Failure(
+                        GetGuestDonationsQueryHandler.DeviceRequired,
+                        "لازم الهيدر X-Device-Id عشان نعرض تبرعات الجهاز ده."));
+
+                // بصمة الجهاز (الأساس)، وبصمة العنوان+الجهاز كاحتياطي للتبرعات القديمة
+                var deviceHash = GuestFingerprint.ComputeDevice(deviceId);
+                var fingerprint = GuestFingerprint.Compute(
+                    http.Connection.RemoteIpAddress?.ToString(), deviceId);
+
+                var result = await mediator.Send(new GetGuestDonationsQuery(deviceHash, fingerprint), ct);
+                return Results.Ok(result);
+            })
+            .AllowAnonymous()
+            .RequireRateLimiting("guest-history")
+            .WithName("GetGuestDonations");
 
         // Existing Financial Donation
         group.MapPost("/", [Authorize] async (IFormCollection form, ClaimsPrincipal user, ISender mediator) =>

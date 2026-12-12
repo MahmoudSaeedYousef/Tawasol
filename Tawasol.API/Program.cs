@@ -176,6 +176,7 @@ var publicReadLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicR
 var publicMediaLimit = builder.Configuration.GetValue<int?>("RateLimiting:PublicMedia:PermitLimit") ?? 240;
 var guestDonationLimit = builder.Configuration.GetValue<int?>("RateLimiting:GuestDonation:PermitLimit") ?? 5;
 var guestDonationWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:GuestDonation:WindowSeconds") ?? 3600;
+var guestHistoryLimit = builder.Configuration.GetValue<int?>("RateLimiting:GuestHistory:PermitLimit") ?? 60;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -214,6 +215,17 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = guestDonationLimit,
             Window = TimeSpan.FromSeconds(guestDonationWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
+    // «أثري» للزائر: صفحة بتتفتح وتتعمل refresh، فالحد أعلى من تبرع الضيف
+    options.AddPolicy("guest-history", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = guestHistoryLimit,
+            Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
         }));

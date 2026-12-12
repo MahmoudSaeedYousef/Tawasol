@@ -12,6 +12,10 @@ public class DonationGuestConfiguration : IEntityTypeConfiguration<Donation>
 {
     public void Configure(EntityTypeBuilder<Donation> builder)
     {
+        // بصمة الجهاز لوحده: شاشة «أثري» بتدور بيها، والفهرس بيسرعها
+        builder.Property(x => x.GuestDeviceHash).HasMaxLength(64);
+        builder.HasIndex(x => new { x.GuestDeviceHash, x.CreatedAt });
+
         // الكود المرجعي اللي الحكيم بيطابق بيه التحويل: فريد لكل تبرع ضيف.
         // الفهرس مفلتر عشان كل التبرعات المسجلة عندها null.
         builder.Property(x => x.ReferenceCode).HasMaxLength(GuestReferenceCode.MaxLength);

@@ -24,6 +24,11 @@ public interface IDonationRepository
     // هل الكود المرجعي مستخدم في تبرع ضيف قبل كده؟ (العمود فريد، ودي فحص مبكر)
     Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default);
 
+    // تبرعات الضيف على الجهاز ده (شاشة «أثري»): بصمة الجهاز، أو بصمة العنوان+الجهاز
+    // للتبرعات القديمة. مرتبة الأحدث الأول وبحد أقصى.
+    Task<List<Tawasol.Domain.ValueObjects.GuestDonationRow>> GetGuestHistoryAsync(
+        string? deviceHash, string? fingerprint, int take, CancellationToken ct = default);
+
     // عدد تبرعات الضيف من نفس البصمة بعد وقت معين (السقف اليومي)
     Task<int> CountGuestDonationsAsync(string fingerprint, DateTime sinceUtc, CancellationToken ct = default);
 

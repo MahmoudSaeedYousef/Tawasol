@@ -23,6 +23,10 @@ public class Donation
     // بصمة تقنية للجهاز/العنوان (هاش مش بيانات شخصية، ومبتظهرش في أي رد):
     // بتمنع نفس الجهاز يعمل تبرعات ضيف بالمئات في يوم واحد.
     public string? GuestFingerprint { get; private set; }
+
+    // بصمة الجهاز لوحده (هاش من X-Device-Id): بتفضل ثابتة مع تغيّر عنوان
+    // الشبكة، فبيتعرف بيها على تبرعات الجهاز في شاشة «أثري». مش بيانات شخصية.
+    public string? GuestDeviceHash { get; private set; }
     public DonationType Type { get; private set; }
     public DonationStatus Status { get; set; }
     public decimal? Amount { get; private set; }
@@ -125,7 +129,8 @@ public class Donation
         Guid? caseId,
         string referenceCode,
         string? guestFingerprint = null,
-        DonationPurpose purpose = DonationPurpose.Sadaqa)
+        DonationPurpose purpose = DonationPurpose.Sadaqa,
+        string? guestDeviceHash = null)
     {
         if (amount <= 0) throw new DomainException("مبلغ التبرع لازم يكون أكبر من صفر.");
         if (caseId == Guid.Empty) throw new DomainException("معرّف الحالة اللي جاي مش صالح. سيب الحالة فاضية لو التبرع عام.");
@@ -139,6 +144,7 @@ public class Donation
             IsGuestDonation = true,
             ReferenceCode = GuestReferenceCode.Normalize(referenceCode),
             GuestFingerprint = guestFingerprint,
+            GuestDeviceHash = guestDeviceHash,
             Type = DonationType.Financial,
             Status = DonationStatus.Pending,
             Amount = amount,

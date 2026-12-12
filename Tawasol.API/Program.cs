@@ -315,6 +315,17 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger
     app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 }
 
+// الأدوار بيانات مرجعية: بنتأكد منها في كل بيئة عند البدء، مش بس لما الميجريشن
+// بتشتغل تلقائي. لو الداتابيز لسه مش متظبطة بنسجل خطأ ونكمل، مش بنوقع التطبيق.
+try
+{
+    await IdentityDataSeeder.EnsureRolesAsync(app.Services);
+}
+catch (Exception ex)
+{
+    Log.Error(ex, "تعذر التأكد من أدوار النظام عند بدء التطبيق. اتأكد إن الميجريشن اتنفذت على الداتابيز.");
+}
+
 // الترحيل والبذر عند البدء خلف إعداد صريح (مفعّل في appsettings.Development.json فقط)
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {

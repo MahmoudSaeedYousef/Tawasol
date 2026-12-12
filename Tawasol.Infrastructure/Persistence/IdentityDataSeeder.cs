@@ -10,6 +10,23 @@ namespace Tawasol.Infrastructure.Persistence;
 
 public static class IdentityDataSeeder
 {
+    // الأدوار بيانات مرجعية مش schema: بتتأكد في كل بيئة عند بدء التطبيق،
+    // مش بس لما الميجريشن بتشتغل تلقائي. من غيرها أي تسجيل بيقع من غير دور.
+    public static async Task EnsureRolesAsync(IServiceProvider serviceProvider)
+    {
+        using var scope = serviceProvider.CreateScope();
+
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+
+        foreach (var role in Enum.GetNames<UserRole>())
+        {
+            if (!await roleManager.RoleExistsAsync(role))
+            {
+                await roleManager.CreateAsync(new IdentityRole<Guid>(role));
+            }
+        }
+    }
+
     public static async Task SeedDataAsync(IServiceProvider serviceProvider)
     {
         using var scope = serviceProvider.CreateScope();
@@ -22,15 +39,8 @@ public static class IdentityDataSeeder
         var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
         var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("IdentityDataSeeder");
 
-        // 1. Seed Roles
-        var roles = Enum.GetNames<UserRole>();
-        foreach (var role in roles)
-        {
-            if (!await roleManager.RoleExistsAsync(role))
-            {
-                await roleManager.CreateAsync(new IdentityRole<Guid>(role));
-            }
-        }
+        // 1. الأدوار: نفس الفحص اللي بيتنفذ في كل بيئة عند بدء التطبيق
+        await EnsureRolesAsync(serviceProvider);
 
         // 2. Seed Wallets: خزنة لكل فئة، والفحص يمنع التكرار عند إعادة التشغيل
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();

@@ -1,233 +1,73 @@
-# B132 - لوحة المستخدمين: حالة الهوية، آخر نشاط، سبب التعطيل، ترتيب وفلترة
-# الأساس: cfeee6d (رأس pre-test الحالي، وفيه B131)
-# الباتش اللي قبله: B131
-# التطبيق: git apply B132.patch
-# الميجريشن: 20261212195121_AddUserActivityAndSuspension
+# B133 - إصلاح حسابات من غير دور: دور افتراضي مضمون + سيدر الأدوار + تصليح الموجود
+# الأساس: 78b8fc5 (رأس pre-test الحالي، وفيه B132)
+# الباتش اللي قبله: B132
+# التطبيق: git apply B133.patch
+# الميجريشن: 20261212204829_BackfillMissingUserRoles (بيانات بس، مفيش تغيير schema)
 #
-diff --git a/Tawasol.API/Endpoints/AdminEndpoints.cs b/Tawasol.API/Endpoints/AdminEndpoints.cs
-index 35bcb24..b16a1dc 100644
---- a/Tawasol.API/Endpoints/AdminEndpoints.cs
-+++ b/Tawasol.API/Endpoints/AdminEndpoints.cs
-@@ -18,7 +18,8 @@ namespace Tawasol.API.Endpoints;
- public record ChangeRoleRequest(string Role);
- public record DeliveryLocationVerificationRequest(bool Enabled);
- public record UpdateUserRequest(string FullName, string PhoneNumber, string? Role);
--public record SetUserActiveRequest(bool IsActive);
-+// سبب التعطيل اختياري: بيتحفظ مع وقت التعطيل وبيظهر في قايمة المستخدمين
-+public record SetUserActiveRequest(bool IsActive, string? Reason = null);
+diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
+index f26dc0c..47dc435 100644
+--- a/Tawasol.API/Program.cs
++++ b/Tawasol.API/Program.cs
+@@ -315,6 +315,17 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger
+     app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+ }
  
- public static class AdminEndpoints
++// الأدوار بيانات مرجعية: بنتأكد منها في كل بيئة عند البدء، مش بس لما الميجريشن
++// بتشتغل تلقائي. لو الداتابيز لسه مش متظبطة بنسجل خطأ ونكمل، مش بنوقع التطبيق.
++try
++{
++    await IdentityDataSeeder.EnsureRolesAsync(app.Services);
++}
++catch (Exception ex)
++{
++    Log.Error(ex, "تعذر التأكد من أدوار النظام عند بدء التطبيق. اتأكد إن الميجريشن اتنفذت على الداتابيز.");
++}
++
+ // الترحيل والبذر عند البدء خلف إعداد صريح (مفعّل في appsettings.Development.json فقط)
+ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
  {
-@@ -87,14 +88,17 @@ public static class AdminEndpoints
-         // صفحة المستخدمين والباحثين: قائمة وبحث، تعديل بيانات، وتعطيل/تفعيل.
-         // مفيش حذف نهائي: التعطيل بيقفل الدخول وبيحفظ التاريخ المربوط بالحساب.
-         app.MapGet("/api/admin/users", [Authorize(Roles = "Hakim")]
--                async (int? pageNumber, int? pageSize, string? search, string? role, string? status, ISender mediator) =>
-+                async (int? pageNumber, int? pageSize, string? search, string? role, string? status,
-+                    string? identityStatus, string? sort, ISender mediator) =>
-                 {
-                     var result = await mediator.Send(new GetUsersQuery(
--                        pageNumber ?? 1,
--                        pageSize ?? 25,
--                        search,
--                        role,
--                        status));
-+                        PageNumber: pageNumber ?? 1,
-+                        PageSize: pageSize ?? 25,
-+                        Search: search,
-+                        IdentityStatus: identityStatus,
-+                        Sort: sort,
-+                        Role: role,
-+                        Status: status));
-                     return Results.Ok(result);
-                 })
-             .WithName("GetUsers");
-@@ -113,7 +117,12 @@ public static class AdminEndpoints
-             Guid id, [FromBody] SetUserActiveRequest body, ClaimsPrincipal user, ISender mediator) =>
-         {
-             var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
--            var result = await mediator.Send(new SetUserActiveCommand(id, body.IsActive, actorId));
-+
-+            // التعطيل ليه كوماند بسب؛ التفعيل بيرجع الحساب شغال وبيمسح السبب
-+            var result = body.IsActive
-+                ? await mediator.Send(new SetUserActiveCommand(id, true, actorId))
-+                : await mediator.Send(new SuspendUserCommand(id, body.Reason, actorId));
-+
-             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
-         })
-         .WithName("SetUserActive");
-diff --git a/Tawasol.Application/DTOs/Admin/UserListItemDto.cs b/Tawasol.Application/DTOs/Admin/UserListItemDto.cs
-index 53403d4..6c0d27b 100644
---- a/Tawasol.Application/DTOs/Admin/UserListItemDto.cs
-+++ b/Tawasol.Application/DTOs/Admin/UserListItemDto.cs
-@@ -6,6 +6,11 @@ public record UserListItemDto(
-     string FullName,
-     string PhoneNumber,
-     string? Role,
-+    // حالة تأكيد الهوية (NotSubmitted/Pending/Verified/Rejected) للحكيم
-+    string IdentityStatus,
-+    // آخر نشاط (دخول أو تجديد توكن)، وسبب التعطيل لو الحساب موقوف
-+    DateTime? LastActiveAt,
-+    string? SuspensionReason,
-     bool IsActive,
-     int Points,
-     int VerifiedDeliveriesCount,
-diff --git a/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommandHandler.cs b/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommandHandler.cs
-index 94fad17..8e44bbd 100644
---- a/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommandHandler.cs
-+++ b/Tawasol.Application/Features/Admin/Commands/SetUserActive/SetUserActiveCommandHandler.cs
-@@ -8,20 +8,27 @@ namespace Tawasol.Application.Features.Admin.Commands.SetUserActive;
- public class SetUserActiveCommandHandler(
-     IUserAdminService userAdminService,
-     ILogger<SetUserActiveCommandHandler> logger)
--    : IRequestHandler<SetUserActiveCommand, Result<bool>>
-+    : IRequestHandler<SetUserActiveCommand, Result<bool>>,
-+      IRequestHandler<SuspendUserCommand, Result<bool>>
- {
--    public async Task<Result<bool>> Handle(SetUserActiveCommand request, CancellationToken ct)
-+    // تعطيل بسب: نفس المنطق، والسبب بيتحفظ على الحساب
-+    public Task<Result<bool>> Handle(SuspendUserCommand request, CancellationToken ct)
-+        => HandleCore(request.UserId, false, request.Reason, request.ActorId, ct);
-+
-+    public Task<Result<bool>> Handle(SetUserActiveCommand request, CancellationToken ct)
-+        => HandleCore(request.UserId, request.IsActive, null, request.ActorId, ct);
-+
-+    private async Task<Result<bool>> HandleCore(
-+        Guid userId, bool isActive, string? reason, Guid actorId, CancellationToken ct)
-     {
--        var result = await userAdminService.SetUserActiveAsync(
--            request.UserId,
--            request.IsActive,
--            request.ActorId,
--            ct);
-+        var result = reason is null
-+            ? await userAdminService.SetUserActiveAsync(userId, isActive, actorId, ct)
-+            : await userAdminService.SuspendUserAsync(userId, reason, actorId, ct);
- 
-         if (result.IsSuccess)
-         {
--            logger.LogWarning("{Action} حساب مستخدم: {UserId} بواسطة {ActorId}",
--                request.IsActive ? "تفعيل" : "تعطيل", request.UserId, request.ActorId);
-+            logger.LogWarning("{Action} حساب مستخدم: {UserId} بواسطة {ActorId} - السبب: {Reason}",
-+                isActive ? "تفعيل" : "تعطيل", userId, actorId, reason ?? "غير مذكور");
-         }
- 
-         return result;
-diff --git a/Tawasol.Application/Features/Admin/Commands/SetUserActive/SuspendUserCommand.cs b/Tawasol.Application/Features/Admin/Commands/SetUserActive/SuspendUserCommand.cs
-new file mode 100644
-index 0000000..38f6f99
---- /dev/null
-+++ b/Tawasol.Application/Features/Admin/Commands/SetUserActive/SuspendUserCommand.cs
-@@ -0,0 +1,12 @@
-+using MediatR;
-+using Tawasol.Application.Common.Models;
-+
-+namespace Tawasol.Application.Features.Admin.Commands.SetUserActive;
-+
-+// تعطيل حساب بسب اختياري. السبب بيتحفظ مع وقت التعطيل وبيظهر في قايمة المستخدمين،
-+// وبيتشال أول ما الحكيم يرجّع الحساب شغال.
-+// منفصل عن SetUserActiveCommand عشان طلبات التعطيل القديمة (من غير سبب) تفضل شغالة.
-+public record SuspendUserCommand(
-+    Guid UserId,
-+    string? Reason,
-+    Guid ActorId) : IRequest<Result<bool>>;
-diff --git a/Tawasol.Application/Interfaces/Services/IUserAdminService.cs b/Tawasol.Application/Interfaces/Services/IUserAdminService.cs
-index f950380..f8b13cd 100644
---- a/Tawasol.Application/Interfaces/Services/IUserAdminService.cs
-+++ b/Tawasol.Application/Interfaces/Services/IUserAdminService.cs
-@@ -12,6 +12,8 @@ public interface IUserAdminService
-         string? search,
-         string? role,
-         string? status,
-+        string? identityStatus,
-+        string? sort,
-         CancellationToken ct = default);
- 
-     Task<Result<bool>> UpdateUserAsync(
-@@ -22,6 +24,13 @@ public interface IUserAdminService
-         Guid actorId,
-         CancellationToken ct = default);
- 
-+    // تعطيل بسب اختياري: السبب بيتحفظ مع وقت التعطيل
-+    Task<Result<bool>> SuspendUserAsync(
-+        Guid userId,
-+        string? reason,
-+        Guid actorId,
-+        CancellationToken ct = default);
-+
-     Task<Result<bool>> SetUserActiveAsync(
-         Guid userId,
-         bool isActive,
-diff --git a/Tawasol.Domain/Entities/User.cs b/Tawasol.Domain/Entities/User.cs
-index 413b2ab..6066c0b 100644
---- a/Tawasol.Domain/Entities/User.cs
-+++ b/Tawasol.Domain/Entities/User.cs
-@@ -140,6 +140,35 @@ public class User : IdentityUser<Guid>
-         IdentityRejectedReason = string.IsNullOrWhiteSpace(rejectionReason) ? null : rejectionReason.Trim();
-     }
- 
-+    // ===== النشاط والتعطيل =====
-+    // آخر نشاط: بيتحدث عند الدخول الناجح وتجديد التوكن. null = مفيش نشاط مسجل.
-+    public DateTime? LastActiveAt { get; private set; }
-+
-+    // تعطيل الحساب من لوحة الحكيم: وقت التعطيل والسبب (اختياري) بيتحفظوا معاه،
-+    // وبيتشالوا لما الحساب يرجع شغال.
-+    public DateTime? SuspendedAt { get; private set; }
-+    public string? SuspensionReason { get; private set; }
-+
-+    public void MarkActive(DateTime at)
-+    {
-+        LastActiveAt = at;
-+    }
-+
-+    public void Suspend(string? reason, DateTime at)
-+    {
-+        IsActive = false;
-+        SuspendedAt = at;
-+        SuspensionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
-+    }
-+
-+    // رجوع الحساب شغال: سبب التعطيل ووقته بيتشالوا
-+    public void Reactivate()
-+    {
-+        IsActive = true;
-+        SuspendedAt = null;
-+        SuspensionReason = null;
-+    }
-+
-     public void Deactivate()
-     {
-         IsActive = false;
 diff --git a/Tawasol.Infrastructure/Identity/IdentityService.cs b/Tawasol.Infrastructure/Identity/IdentityService.cs
-index fd675c2..8e1f043 100644
+index 8e1f043..e6d66f8 100644
 --- a/Tawasol.Infrastructure/Identity/IdentityService.cs
 +++ b/Tawasol.Infrastructure/Identity/IdentityService.cs
-@@ -73,6 +73,10 @@ public class IdentityService(
-             return Result<AuthResponseDto>.Failure("الحساب موقوف. كلّم إدارة واصل.");
-         }
- 
-+        // آخر نشاط: بيتسجل مع كل دخول ناجح وبيظهر للحكيم في قايمة المستخدمين
-+        user.MarkActive(DateTime.UtcNow);
-+        await dbContext.SaveChangesAsync();
+@@ -19,6 +19,7 @@ namespace Tawasol.Infrastructure.Identity;
+ public class IdentityService(
+     UserManager<User> userManager,
+     SignInManager<User> signInManager,
++    RoleManager<IdentityRole<Guid>> roleManager,
+     AppDbContext dbContext,
+     IConfiguration configuration)
+     : IIdentityService
+@@ -40,7 +41,23 @@ public class IdentityService(
+         // الدور لا يُقرأ من جسم الطلب: كل تسجيل جديد يبدأ GeneralUser،
+         // والترقية إلى Researcher أو Hakim تتم من نقطة النهاية الإدارية فقط
+         var defaultRole = nameof(UserRole.GeneralUser);
+-        await userManager.AddToRoleAsync(user, defaultRole);
 +
-         var roles = await userManager.GetRolesAsync(user);
-         return await GenerateAuthResponse(user, roles);
++        // الدور لازم يكون موجود قبل الإضافة: لو مش موجود بنعمله. من غير الخطوة دي
++        // الإضافة بتفشل في صمت، والحساب بيتعمل من غير دور (ومش يقدر يرسل حالة).
++        if (!await roleManager.RoleExistsAsync(defaultRole))
++            await roleManager.CreateAsync(new IdentityRole<Guid>(defaultRole));
++
++        var roleAdded = await userManager.AddToRoleAsync(user, defaultRole);
++
++        if (!roleAdded.Succeeded)
++        {
++            // حساب من غير دور أسوأ من رسالة خطأ: بنشيل الحساب اللي اتعمل
++            await userManager.DeleteAsync(user);
++
++            return Result<AuthResponseDto>.Failure(
++                roleAdded.Errors.Select(e => e.Description).ToList(),
++                "تعذر تجهيز الحساب. جرّب تاني، ولو المشكلة استمرت كلّم الدعم.");
++        }
+ 
+         return await GenerateAuthResponse(user, new List<string> { defaultRole });
      }
-@@ -120,6 +124,9 @@ public class IdentityService(
-         if (user == null || !user.IsActive || await userManager.IsLockedOutAsync(user))
-             return Result<AuthResponseDto>.Failure("Invalid refresh token");
- 
-+        // تجديد التوكن نشاط كمان: المستخدم فاتح التطبيق وبيستخدمه
-+        user.MarkActive(DateTime.UtcNow);
-+
-         // تدوير: الرمز القديم يُبطل ويصدر رمز جديد (GenerateAuthResponse يحفظ الجديد ويحفظ هذا الإبطال معه)
-         stored.Revoke();
- 
-diff --git a/Tawasol.Infrastructure/Migrations/20261212195121_AddUserActivityAndSuspension.Designer.cs b/Tawasol.Infrastructure/Migrations/20261212195121_AddUserActivityAndSuspension.Designer.cs
+diff --git a/Tawasol.Infrastructure/Migrations/20261212204829_BackfillMissingUserRoles.Designer.cs b/Tawasol.Infrastructure/Migrations/20261212204829_BackfillMissingUserRoles.Designer.cs
 new file mode 100644
-index 0000000..501c4fa
+index 0000000..4ca8c30
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Migrations/20261212195121_AddUserActivityAndSuspension.Designer.cs
++++ b/Tawasol.Infrastructure/Migrations/20261212204829_BackfillMissingUserRoles.Designer.cs
 @@ -0,0 +1,1133 @@
 +﻿// <auto-generated />
 +using System;
@@ -243,8 +83,8 @@ index 0000000..501c4fa
 +namespace Tawasol.Infrastructure.Migrations
 +{
 +    [DbContext(typeof(AppDbContext))]
-+    [Migration("20261212195121_AddUserActivityAndSuspension")]
-+    partial class AddUserActivityAndSuspension
++    [Migration("20261212204829_BackfillMissingUserRoles")]
++    partial class BackfillMissingUserRoles
 +    {
 +        /// <inheritdoc />
 +        protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1362,13 +1202,12 @@ index 0000000..501c4fa
 +        }
 +    }
 +}
-diff --git a/Tawasol.Infrastructure/Migrations/20261212195121_AddUserActivityAndSuspension.cs b/Tawasol.Infrastructure/Migrations/20261212195121_AddUserActivityAndSuspension.cs
+diff --git a/Tawasol.Infrastructure/Migrations/20261212204829_BackfillMissingUserRoles.cs b/Tawasol.Infrastructure/Migrations/20261212204829_BackfillMissingUserRoles.cs
 new file mode 100644
-index 0000000..95fd3fa
+index 0000000..b51fbb3
 --- /dev/null
-+++ b/Tawasol.Infrastructure/Migrations/20261212195121_AddUserActivityAndSuspension.cs
-@@ -0,0 +1,50 @@
-+using System;
++++ b/Tawasol.Infrastructure/Migrations/20261212204829_BackfillMissingUserRoles.cs
+@@ -0,0 +1,40 @@
 +using Microsoft.EntityFrameworkCore.Migrations;
 +
 +#nullable disable
@@ -1376,369 +1215,302 @@ index 0000000..95fd3fa
 +namespace Tawasol.Infrastructure.Migrations
 +{
 +    /// <inheritdoc />
-+    public partial class AddUserActivityAndSuspension : Migration
++    public partial class BackfillMissingUserRoles : Migration
 +    {
 +        /// <inheritdoc />
 +        protected override void Up(MigrationBuilder migrationBuilder)
 +        {
-+            migrationBuilder.AddColumn<DateTime>(
-+                name: "LastActiveAt",
-+                table: "AspNetUsers",
-+                type: "datetime2",
-+                nullable: true);
++            // 1) الدور الافتراضي لازم يكون موجود قبل ما نوزّعه
++            migrationBuilder.Sql(@"
++IF NOT EXISTS (SELECT 1 FROM [AspNetRoles] WHERE [Name] = N'GeneralUser')
++BEGIN
++    INSERT INTO [AspNetRoles] ([Id], [Name], [NormalizedName], [ConcurrencyStamp])
++    VALUES (NEWID(), N'GeneralUser', N'GENERALUSER', NEWID());
++END;");
 +
-+            migrationBuilder.AddColumn<DateTime>(
-+                name: "SuspendedAt",
-+                table: "AspNetUsers",
-+                type: "datetime2",
-+                nullable: true);
-+
-+            migrationBuilder.AddColumn<string>(
-+                name: "SuspensionReason",
-+                table: "AspNetUsers",
-+                type: "nvarchar(500)",
-+                maxLength: 500,
-+                nullable: true);
++            // 2) كل مستخدم مالوش أي دور بياخد GeneralUser.
++            // الحسابات دي اتعملت لما الأدوار مكانتش موجودة، فـAddToRoleAsync فشلت
++            // في صمت: المستخدم عنده توكن بس مش قادر يرسل حالة.
++            migrationBuilder.Sql(@"
++INSERT INTO [AspNetUserRoles] ([UserId], [RoleId])
++SELECT u.[Id], r.[Id]
++FROM [AspNetUsers] u
++CROSS JOIN [AspNetRoles] r
++WHERE r.[Name] = N'GeneralUser'
++  AND NOT EXISTS (SELECT 1 FROM [AspNetUserRoles] ur WHERE ur.[UserId] = u.[Id]);");
 +        }
 +
 +        /// <inheritdoc />
 +        protected override void Down(MigrationBuilder migrationBuilder)
 +        {
-+            migrationBuilder.DropColumn(
-+                name: "LastActiveAt",
-+                table: "AspNetUsers");
-+
-+            migrationBuilder.DropColumn(
-+                name: "SuspendedAt",
-+                table: "AspNetUsers");
-+
-+            migrationBuilder.DropColumn(
-+                name: "SuspensionReason",
-+                table: "AspNetUsers");
++            // مفيش رجوع: مش ممكن نعرف أنهي صفوف إحنا اللي ضفناها،
++            // والرجوع معناه نرجّع حسابات من غير دور تاني.
 +        }
 +    }
 +}
-diff --git a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-index 4826007..7de618a 100644
---- a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-+++ b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
-@@ -802,6 +802,9 @@ namespace Tawasol.Infrastructure.Migrations
-                     b.Property<bool>("IsActive")
-                         .HasColumnType("bit");
+diff --git a/Tawasol.Infrastructure/Persistence/IdentityDataSeeder.cs b/Tawasol.Infrastructure/Persistence/IdentityDataSeeder.cs
+index 697ed23..47ef5dd 100644
+--- a/Tawasol.Infrastructure/Persistence/IdentityDataSeeder.cs
++++ b/Tawasol.Infrastructure/Persistence/IdentityDataSeeder.cs
+@@ -10,6 +10,23 @@ namespace Tawasol.Infrastructure.Persistence;
  
-+                    b.Property<DateTime?>("LastActiveAt")
-+                        .HasColumnType("datetime2");
+ public static class IdentityDataSeeder
+ {
++    // الأدوار بيانات مرجعية مش schema: بتتأكد في كل بيئة عند بدء التطبيق،
++    // مش بس لما الميجريشن بتشتغل تلقائي. من غيرها أي تسجيل بيقع من غير دور.
++    public static async Task EnsureRolesAsync(IServiceProvider serviceProvider)
++    {
++        using var scope = serviceProvider.CreateScope();
 +
-                     b.Property<bool>("LockoutEnabled")
-                         .HasColumnType("bit");
- 
-@@ -833,6 +836,13 @@ namespace Tawasol.Infrastructure.Migrations
-                     b.Property<string>("SecurityStamp")
-                         .HasColumnType("nvarchar(max)");
- 
-+                    b.Property<DateTime?>("SuspendedAt")
-+                        .HasColumnType("datetime2");
++        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
 +
-+                    b.Property<string>("SuspensionReason")
-+                        .HasMaxLength(500)
-+                        .HasColumnType("nvarchar(500)");
++        foreach (var role in Enum.GetNames<UserRole>())
++        {
++            if (!await roleManager.RoleExistsAsync(role))
++            {
++                await roleManager.CreateAsync(new IdentityRole<Guid>(role));
++            }
++        }
++    }
 +
-                     b.Property<bool>("TwoFactorEnabled")
-                         .HasColumnType("bit");
+     public static async Task SeedDataAsync(IServiceProvider serviceProvider)
+     {
+         using var scope = serviceProvider.CreateScope();
+@@ -22,15 +39,8 @@ public static class IdentityDataSeeder
+         var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+         var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("IdentityDataSeeder");
  
-diff --git a/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs b/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
-index bb821f5..7eab1b4 100644
---- a/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
-+++ b/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
-@@ -31,6 +31,10 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
-         // طابور المراجعة بيدور على Pending، والفهرس بيسرعه
-         builder.HasIndex(u => u.IdentityStatus);
+-        // 1. Seed Roles
+-        var roles = Enum.GetNames<UserRole>();
+-        foreach (var role in roles)
+-        {
+-            if (!await roleManager.RoleExistsAsync(role))
+-            {
+-                await roleManager.CreateAsync(new IdentityRole<Guid>(role));
+-            }
+-        }
++        // 1. الأدوار: نفس الفحص اللي بيتنفذ في كل بيئة عند بدء التطبيق
++        await EnsureRolesAsync(serviceProvider);
  
-+        // سبب التعطيل اللي الحكيم بيكتبه: نص قصير، بيتشال لما الحساب يرجع شغال
-+        builder.Property(u => u.SuspensionReason)
-+            .HasMaxLength(500);
-+
-         builder.Property(u => u.FullName)
-             .IsRequired()
-             .HasMaxLength(150);
+         // 2. Seed Wallets: خزنة لكل فئة، والفحص يمنع التكرار عند إعادة التشغيل
+         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 diff --git a/Tawasol.Infrastructure/Services/UserAdminService.cs b/Tawasol.Infrastructure/Services/UserAdminService.cs
-index a7e7324..5c2d7fb 100644
+index 5c2d7fb..2bb3a29 100644
 --- a/Tawasol.Infrastructure/Services/UserAdminService.cs
 +++ b/Tawasol.Infrastructure/Services/UserAdminService.cs
-@@ -5,6 +5,7 @@ using Tawasol.Application.Common.Models;
- using Tawasol.Application.DTOs.Admin;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Domain.Entities;
-+using Tawasol.Domain.Enums;
- using Tawasol.Infrastructure.Persistence;
- 
- namespace Tawasol.Infrastructure.Services;
-@@ -25,6 +26,8 @@ public class UserAdminService(
-         string? search,
-         string? role,
-         string? status,
-+        string? identityStatus,
-+        string? sort,
-         CancellationToken ct = default)
-     {
-         if (pageNumber < 1) pageNumber = 1;
-@@ -49,6 +52,14 @@ public class UserAdminService(
-             query = query.Where(u => !u.IsActive);
+@@ -60,7 +60,13 @@ public class UserAdminService(
+             query = query.Where(u => u.IdentityStatus == wantedIdentity);
          }
  
-+        // فلترة بحالة الهوية: بتتدمج مع role وstatus (مثال: باحثين غير موثّقين).
-+        // القيمة اللي مش معروفة بتتجاهل بدل ما ترجع قايمة فاضية بالغلط.
-+        if (!string.IsNullOrWhiteSpace(identityStatus)
-+            && Enum.TryParse<UserIdentityStatus>(identityStatus.Trim(), ignoreCase: true, out UserIdentityStatus wantedIdentity))
+-        if (!string.IsNullOrWhiteSpace(role))
++        // role=none: المستخدمين اللي مالهمش أي دور (مش موجودين في AspNetUserRoles).
++        // مفيد عشان نلاقي أي حساب قديم اتسجل قبل ما الأدوار تتظبط.
++        if (string.Equals(role?.Trim(), "none", StringComparison.OrdinalIgnoreCase))
 +        {
-+            query = query.Where(u => u.IdentityStatus == wantedIdentity);
++            query = query.Where(u => !context.UserRoles.Any(ur => ur.UserId == u.Id));
 +        }
-+
-         if (!string.IsNullOrWhiteSpace(role))
++        else if (!string.IsNullOrWhiteSpace(role))
          {
              string wanted = role.Trim();
-@@ -63,8 +74,18 @@ public class UserAdminService(
- 
-         int total = await query.CountAsync(ct);
- 
--        var page = await query
--            .OrderByDescending(u => u.CreatedAt)
-+        // الترتيب على السيرفر قبل الصفحات: newest (الافتراضي) / oldest / points /
-+        // deliveries / name. أي قيمة تانية بترجع للأحدث.
-+        IQueryable<User> ordered = (sort ?? string.Empty).Trim().ToLowerInvariant() switch
-+        {
-+            "oldest" => query.OrderBy(u => u.CreatedAt),
-+            "points" => query.OrderByDescending(u => u.Points),
-+            "deliveries" => query.OrderByDescending(u => u.VerifiedDeliveriesCount),
-+            "name" => query.OrderBy(u => u.FullName),
-+            _ => query.OrderByDescending(u => u.CreatedAt)
-+        };
-+
-+        var page = await ordered
-             .Skip((pageNumber - 1) * pageSize)
-             .Take(pageSize)
-             .Select(u => new
-@@ -75,7 +96,10 @@ public class UserAdminService(
-                 u.IsActive,
-                 u.Points,
-                 u.VerifiedDeliveriesCount,
--                u.CreatedAt
-+                u.CreatedAt,
-+                u.IdentityStatus,
-+                u.LastActiveAt,
-+                u.SuspensionReason
-             })
-             .ToListAsync(ct);
- 
-@@ -96,6 +120,9 @@ public class UserAdminService(
-                 p.FullName,
-                 p.PhoneNumber ?? string.Empty,
-                 roles.TryGetValue(p.Id, out string? roleName) ? roleName : null,
-+                p.IdentityStatus.ToString(),
-+                p.LastActiveAt,
-+                p.SuspensionReason,
-                 p.IsActive,
-                 p.Points,
-                 p.VerifiedDeliveriesCount,
-@@ -166,9 +193,25 @@ public class UserAdminService(
-         return Result<bool>.Success(true, "اتحفظت بيانات المستخدم.");
-     }
- 
--    public async Task<Result<bool>> SetUserActiveAsync(
-+    public Task<Result<bool>> SetUserActiveAsync(
-+        Guid userId,
-+        bool isActive,
-+        Guid actorId,
-+        CancellationToken ct = default)
-+        => SetUserActiveCoreAsync(userId, isActive, null, actorId, ct);
-+
-+    // تعطيل بسب اختياري: السبب بيتحفظ مع وقت التعطيل، وبيتشال لما الحساب يرجع شغال
-+    public Task<Result<bool>> SuspendUserAsync(
-+        Guid userId,
-+        string? reason,
-+        Guid actorId,
-+        CancellationToken ct = default)
-+        => SetUserActiveCoreAsync(userId, false, reason, actorId, ct);
-+
-+    private async Task<Result<bool>> SetUserActiveCoreAsync(
-         Guid userId,
-         bool isActive,
-+        string? reason,
-         Guid actorId,
-         CancellationToken ct = default)
-     {
-@@ -198,8 +241,8 @@ public class UserAdminService(
-             }
-         }
- 
--        if (isActive) user.Activate();
--        else user.Deactivate();
-+        if (isActive) user.Reactivate();
-+        else user.Suspend(reason, DateTime.UtcNow);
- 
-         IdentityResult update = await userManager.UpdateAsync(user);
-         if (!update.Succeeded)
-diff --git a/Tawasol.Tests/Application/SetUserActiveHandlerTests.cs b/Tawasol.Tests/Application/SetUserActiveHandlerTests.cs
+             IQueryable<Guid> inRole =
+diff --git a/Tawasol.Tests/Application/AdminUsersRoleNoneFilterTests.cs b/Tawasol.Tests/Application/AdminUsersRoleNoneFilterTests.cs
 new file mode 100644
-index 0000000..a56d551
+index 0000000..817c6b9
 --- /dev/null
-+++ b/Tawasol.Tests/Application/SetUserActiveHandlerTests.cs
-@@ -0,0 +1,63 @@
++++ b/Tawasol.Tests/Application/AdminUsersRoleNoneFilterTests.cs
+@@ -0,0 +1,71 @@
++using Microsoft.AspNetCore.Identity;
++using Microsoft.EntityFrameworkCore;
 +using Microsoft.Extensions.Logging;
 +using Moq;
-+using Tawasol.Application.Common.Models;
-+using Tawasol.Application.Features.Admin.Commands.SetUserActive;
 +using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Tawasol.Infrastructure.Persistence;
++using Tawasol.Infrastructure.Services;
 +using Xunit;
 +
 +namespace Tawasol.Tests.Application;
 +
-+// التفعيل بيروح لـSetUserActiveAsync، والتعطيل بيروح لـSuspendUserAsync
-+// عشان السبب يوصل للخدمة ويتحفظ مع وقت التعطيل.
-+public class SetUserActiveHandlerTests
++// role=none في قايمة المستخدمين بيرجّع اللي مالهمش أي دور في AspNetUserRoles،
++// عشان الحكيم يقدر يلاقي الحسابات القديمة اللي اتسجلت قبل ما الأدوار تتظبط.
++public class AdminUsersRoleNoneFilterTests
 +{
-+    [Fact]
-+    public async Task Activation_goes_through_the_plain_set_active_path()
++    private static AppDbContext NewContext() =>
++        new(new DbContextOptionsBuilder<AppDbContext>()
++            .UseInMemoryDatabase($"tawasol-admin-{Guid.NewGuid()}")
++            .Options);
++
++    private static UserAdminService Build(AppDbContext context)
 +    {
-+        var admin = new Mock<IUserAdminService>();
-+        admin.Setup(s => s.SetUserActiveAsync(It.IsAny<Guid>(), true, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-+             .ReturnsAsync(Result<bool>.Success(true));
++        var userManager = new Mock<UserManager<User>>(
++            new Mock<IUserStore<User>>().Object, null!, null!, null!, null!, null!, null!, null!, null!);
 +
-+        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ILogger<SetUserActiveCommandHandler>>());
-+        var userId = Guid.NewGuid();
-+        var actorId = Guid.NewGuid();
-+
-+        var result = await handler.Handle(new SetUserActiveCommand(userId, true, actorId), CancellationToken.None);
-+
-+        Assert.True(result.IsSuccess);
-+        admin.Verify(s => s.SetUserActiveAsync(userId, true, actorId, It.IsAny<CancellationToken>()), Times.Once);
-+        admin.Verify(s => s.SuspendUserAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
++        return new UserAdminService(context, userManager.Object, Mock.Of<IIdentityService>(),
++            Mock.Of<ILogger<UserAdminService>>());
 +    }
 +
 +    [Fact]
-+    public async Task Suspension_passes_the_reason_to_the_service()
++    public async Task Only_users_without_any_role_come_back()
 +    {
-+        var admin = new Mock<IUserAdminService>();
-+        admin.Setup(s => s.SuspendUserAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-+             .ReturnsAsync(Result<bool>.Success(true));
++        await using var context = NewContext();
 +
-+        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ILogger<SetUserActiveCommandHandler>>());
-+        var userId = Guid.NewGuid();
-+        var actorId = Guid.NewGuid();
++        var withRole = new User("باحث", "01000000001");
++        var withoutRole = new User("من غير دور", "01000000002");
 +
-+        var result = await handler.Handle(new SuspendUserCommand(userId, "مخالفة", actorId), CancellationToken.None);
++        var role = new IdentityRole<Guid>("Researcher") { NormalizedName = "RESEARCHER" };
 +
-+        Assert.True(result.IsSuccess);
-+        admin.Verify(s => s.SuspendUserAsync(userId, "مخالفة", actorId, It.IsAny<CancellationToken>()), Times.Once);
++        context.Users.AddRange(withRole, withoutRole);
++        context.Roles.Add(role);
++        await context.SaveChangesAsync();
++
++        context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = withRole.Id, RoleId = role.Id });
++        await context.SaveChangesAsync();
++
++        var service = Build(context);
++
++        var result = await service.GetUsersAsync(1, 25, null, "none", null, null, null);
++
++        Assert.Single(result.Data!);
++        Assert.Equal(withoutRole.Id, result.Data!.Single().Id);
++        Assert.Equal(1, result.TotalCount);
 +    }
 +
 +    [Fact]
-+    public async Task A_failure_from_the_service_is_returned_as_is()
++    public async Task Without_the_filter_every_user_is_counted()
 +    {
-+        var admin = new Mock<IUserAdminService>();
-+        admin.Setup(s => s.SuspendUserAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-+             .ReturnsAsync(Result<bool>.Failure("ما ينفعش تعطّل آخر حكيم شغال في النظام."));
++        await using var context = NewContext();
 +
-+        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ILogger<SetUserActiveCommandHandler>>());
++        context.Users.AddRange(new User("أ", "01000000001"), new User("ب", "01000000002"));
++        await context.SaveChangesAsync();
 +
-+        var result = await handler.Handle(new SuspendUserCommand(Guid.NewGuid(), "مخالفة", Guid.NewGuid()), CancellationToken.None);
++        var service = Build(context);
 +
-+        Assert.False(result.IsSuccess);
-+        Assert.Contains(result.Errors!, e => e.Contains("آخر حكيم"));
++        var result = await service.GetUsersAsync(1, 25, null, null, null, null, null);
++
++        Assert.Equal(2, result.TotalCount);
 +    }
 +}
-diff --git a/Tawasol.Tests/Domain/UserSuspensionTests.cs b/Tawasol.Tests/Domain/UserSuspensionTests.cs
+diff --git a/Tawasol.Tests/Application/RegisterDefaultRoleTests.cs b/Tawasol.Tests/Application/RegisterDefaultRoleTests.cs
 new file mode 100644
-index 0000000..e538542
+index 0000000..d962042
 --- /dev/null
-+++ b/Tawasol.Tests/Domain/UserSuspensionTests.cs
-@@ -0,0 +1,70 @@
++++ b/Tawasol.Tests/Application/RegisterDefaultRoleTests.cs
+@@ -0,0 +1,118 @@
++using Microsoft.AspNetCore.Http;
++using Microsoft.AspNetCore.Identity;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.Extensions.Configuration;
++using Moq;
 +using Tawasol.Domain.Entities;
++using Tawasol.Infrastructure.Identity;
++using Tawasol.Infrastructure.Persistence;
 +using Xunit;
 +
-+namespace Tawasol.Tests.Domain;
++namespace Tawasol.Tests.Application;
 +
-+// تعطيل الحساب من لوحة الحكيم: السبب ووقت التعطيل بيتحفظوا مع بعض،
-+// وبيتشالوا أول ما الحساب يرجع شغال. والنشاط بيتسجل عند الدخول.
-+public class UserSuspensionTests
++// التسجيل لازم يسيب الحساب بدور GeneralUser. الحساب اللي بيتعمل من غير دور
++// بيمر من المصادقة وبيتفشل في إنشاء الحالة، وده أسوأ من رسالة خطأ.
++public class RegisterDefaultRoleTests
 +{
-+    private static User NewUser() => new("محمود يوسف", "01000000000");
++    private const string DefaultRole = "GeneralUser";
++
++    private static AppDbContext NewContext() =>
++        new(new DbContextOptionsBuilder<AppDbContext>()
++            .UseInMemoryDatabase($"tawasol-register-{Guid.NewGuid()}")
++            .Options);
++
++    private static IConfiguration Config() =>
++        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
++        {
++            ["Jwt:Secret"] = new string('k', 40),
++            ["Jwt:Issuer"] = "TawasolAPI",
++            ["Jwt:Audience"] = "TawasolFlutterApp"
++        }).Build();
++
++    private static Mock<UserManager<User>> UserManager() =>
++        new(new Mock<IUserStore<User>>().Object, null!, null!, null!, null!, null!, null!, null!, null!);
++
++    private static Mock<RoleManager<IdentityRole<Guid>>> RoleManager() =>
++        new(new Mock<IRoleStore<IdentityRole<Guid>>>().Object, null!, null!, null!, null!);
++
++    private static IdentityService Build(
++        Mock<UserManager<User>> userManager,
++        Mock<RoleManager<IdentityRole<Guid>>> roleManager,
++        AppDbContext context) =>
++        new(userManager.Object,
++            new Mock<SignInManager<User>>(userManager.Object, Mock.Of<IHttpContextAccessor>(),
++                Mock.Of<IUserClaimsPrincipalFactory<User>>(), null!, null!, null!, null!).Object,
++            roleManager.Object,
++            context,
++            Config());
 +
 +    [Fact]
-+    public void A_new_user_has_no_activity_and_no_suspension()
++    public async Task Registration_puts_the_new_user_in_the_general_user_role()
 +    {
-+        var user = NewUser();
++        await using var context = NewContext();
++        var userManager = UserManager();
++        var roleManager = RoleManager();
 +
-+        Assert.Null(user.LastActiveAt);
-+        Assert.Null(user.SuspendedAt);
-+        Assert.Null(user.SuspensionReason);
++        userManager.Setup(m => m.CreateAsync(It.IsAny<User>(), It.IsAny<string>()))
++                   .ReturnsAsync(IdentityResult.Success);
++        roleManager.Setup(r => r.RoleExistsAsync(DefaultRole)).ReturnsAsync(true);
++        userManager.Setup(m => m.AddToRoleAsync(It.IsAny<User>(), DefaultRole))
++                   .ReturnsAsync(IdentityResult.Success);
++
++        var service = Build(userManager, roleManager, context);
++
++        var result = await service.RegisterAsync("محمود يوسف", "01000000000", "Pass@1234");
++
++        Assert.True(result.IsSuccess);
++        userManager.Verify(m => m.AddToRoleAsync(It.IsAny<User>(), DefaultRole), Times.Once);
 +    }
 +
 +    [Fact]
-+    public void Logging_in_records_the_last_activity()
++    public async Task A_missing_default_role_is_created_before_it_is_assigned()
 +    {
-+        var user = NewUser();
-+        var at = DateTime.UtcNow;
++        await using var context = NewContext();
++        var userManager = UserManager();
++        var roleManager = RoleManager();
 +
-+        user.MarkActive(at);
++        userManager.Setup(m => m.CreateAsync(It.IsAny<User>(), It.IsAny<string>()))
++                   .ReturnsAsync(IdentityResult.Success);
++        roleManager.Setup(r => r.RoleExistsAsync(DefaultRole)).ReturnsAsync(false);
++        roleManager.Setup(r => r.CreateAsync(It.IsAny<IdentityRole<Guid>>()))
++                   .ReturnsAsync(IdentityResult.Success);
++        userManager.Setup(m => m.AddToRoleAsync(It.IsAny<User>(), DefaultRole))
++                   .ReturnsAsync(IdentityResult.Success);
 +
-+        Assert.Equal(at, user.LastActiveAt);
++        var service = Build(userManager, roleManager, context);
++
++        var result = await service.RegisterAsync("محمود يوسف", "01000000000", "Pass@1234");
++
++        Assert.True(result.IsSuccess);
++        roleManager.Verify(r => r.CreateAsync(It.Is<IdentityRole<Guid>>(x => x.Name == DefaultRole)), Times.Once);
++        userManager.Verify(m => m.AddToRoleAsync(It.IsAny<User>(), DefaultRole), Times.Once);
 +    }
 +
 +    [Fact]
-+    public void Suspending_keeps_the_reason_and_the_time()
++    public async Task A_failed_role_assignment_removes_the_account_and_fails_the_registration()
 +    {
-+        var user = NewUser();
-+        var at = DateTime.UtcNow;
++        await using var context = NewContext();
++        var userManager = UserManager();
++        var roleManager = RoleManager();
 +
-+        user.Suspend("  مخالفة شروط الاستخدام  ", at);
++        userManager.Setup(m => m.CreateAsync(It.IsAny<User>(), It.IsAny<string>()))
++                   .ReturnsAsync(IdentityResult.Success);
++        roleManager.Setup(r => r.RoleExistsAsync(DefaultRole)).ReturnsAsync(true);
++        userManager.Setup(m => m.AddToRoleAsync(It.IsAny<User>(), DefaultRole))
++                   .ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "role store down" }));
++        userManager.Setup(m => m.DeleteAsync(It.IsAny<User>()))
++                   .ReturnsAsync(IdentityResult.Success);
 +
-+        Assert.False(user.IsActive);
-+        Assert.Equal(at, user.SuspendedAt);
-+        Assert.Equal("مخالفة شروط الاستخدام", user.SuspensionReason);
-+    }
++        var service = Build(userManager, roleManager, context);
 +
-+    [Fact]
-+    public void Suspending_without_a_reason_is_allowed()
-+    {
-+        var user = NewUser();
++        var result = await service.RegisterAsync("محمود يوسف", "01000000000", "Pass@1234");
 +
-+        user.Suspend(null, DateTime.UtcNow);
-+
-+        Assert.False(user.IsActive);
-+        Assert.Null(user.SuspensionReason);
-+        Assert.NotNull(user.SuspendedAt);
-+    }
-+
-+    [Fact]
-+    public void Reactivating_clears_the_reason_and_the_suspension_time()
-+    {
-+        var user = NewUser();
-+        user.Suspend("مخالفة", DateTime.UtcNow);
-+
-+        user.Reactivate();
-+
-+        Assert.True(user.IsActive);
-+        Assert.Null(user.SuspendedAt);
-+        Assert.Null(user.SuspensionReason);
++        Assert.False(result.IsSuccess);
++        Assert.Contains("تعذر تجهيز الحساب", result.Message);
++        // الحساب ميتسابش من غير دور
++        userManager.Verify(m => m.DeleteAsync(It.IsAny<User>()), Times.Once);
 +    }
 +}
-diff --git a/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQuery.cs b/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQuery.cs
-index 6d8ab58..1618214 100644
---- a/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQuery.cs
-+++ b/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQuery.cs
-@@ -11,2 +11,5 @@ public record GetUsersQuery(
-     string? Search,
-+    // فلترة بحالة الهوية (notSubmitted/pending/verified/rejected) وترتيب النتايج
-+    string? IdentityStatus,
-+    string? Sort,
-     string? Role,
-diff --git a/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQueryHandler.cs b/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQueryHandler.cs
-index 700e88d..e4df020 100644
---- a/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQueryHandler.cs
-+++ b/Tawasol.Application/Features/Admin/Queries/GetUsers/GetUsersQueryHandler.cs
-@@ -17,2 +17,4 @@ public class GetUsersQueryHandler(IUserAdminService userAdminService)
-             request.Status,
-+            request.IdentityStatus,
-+            request.Sort,
-             ct);

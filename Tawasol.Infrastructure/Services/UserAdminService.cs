@@ -60,7 +60,13 @@ public class UserAdminService(
             query = query.Where(u => u.IdentityStatus == wantedIdentity);
         }
 
-        if (!string.IsNullOrWhiteSpace(role))
+        // role=none: المستخدمين اللي مالهمش أي دور (مش موجودين في AspNetUserRoles).
+        // مفيد عشان نلاقي أي حساب قديم اتسجل قبل ما الأدوار تتظبط.
+        if (string.Equals(role?.Trim(), "none", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(u => !context.UserRoles.Any(ur => ur.UserId == u.Id));
+        }
+        else if (!string.IsNullOrWhiteSpace(role))
         {
             string wanted = role.Trim();
             IQueryable<Guid> inRole =

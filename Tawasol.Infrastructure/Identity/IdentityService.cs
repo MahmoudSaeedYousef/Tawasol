@@ -19,6 +19,7 @@ namespace Tawasol.Infrastructure.Identity;
 public class IdentityService(
     UserManager<User> userManager,
     SignInManager<User> signInManager,
+    RoleManager<IdentityRole<Guid>> roleManager,
     AppDbContext dbContext,
     IConfiguration configuration)
     : IIdentityService
@@ -40,7 +41,23 @@ public class IdentityService(
         // الدور لا يُقرأ من جسم الطلب: كل تسجيل جديد يبدأ GeneralUser،
         // والترقية إلى Researcher أو Hakim تتم من نقطة النهاية الإدارية فقط
         var defaultRole = nameof(UserRole.GeneralUser);
-        await userManager.AddToRoleAsync(user, defaultRole);
+
+        // الدور لازم يكون موجود قبل الإضافة: لو مش موجود بنعمله. من غير الخطوة دي
+        // الإضافة بتفشل في صمت، والحساب بيتعمل من غير دور (ومش يقدر يرسل حالة).
+        if (!await roleManager.RoleExistsAsync(defaultRole))
+            await roleManager.CreateAsync(new IdentityRole<Guid>(defaultRole));
+
+        var roleAdded = await userManager.AddToRoleAsync(user, defaultRole);
+
+        if (!roleAdded.Succeeded)
+        {
+            // حساب من غير دور أسوأ من رسالة خطأ: بنشيل الحساب اللي اتعمل
+            await userManager.DeleteAsync(user);
+
+            return Result<AuthResponseDto>.Failure(
+                roleAdded.Errors.Select(e => e.Description).ToList(),
+                "تعذر تجهيز الحساب. جرّب تاني، ولو المشكلة استمرت كلّم الدعم.");
+        }
 
         return await GenerateAuthResponse(user, new List<string> { defaultRole });
     }

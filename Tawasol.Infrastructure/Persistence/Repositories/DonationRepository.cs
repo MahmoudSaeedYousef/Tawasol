@@ -36,6 +36,15 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
             .ToListAsync(ct);
     }
 
+    public Task<decimal> SumPendingByCaseAsync(Guid caseId, CancellationToken ct = default)
+    {
+        return context.Donations
+            .Where(d => d.CaseId == caseId
+                        && d.Type == DonationType.Financial
+                        && d.Status == DonationStatus.Pending)
+            .SumAsync(d => d.Amount ?? 0, ct);
+    }
+
     public Task<int> CountPendingByCaseAsync(Guid caseId, CancellationToken ct = default)
     {
         return context.Donations.CountAsync(

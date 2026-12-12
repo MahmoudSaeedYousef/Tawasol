@@ -51,6 +51,11 @@ public class DonateCommandHandler(
                     return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");
                 }
 
+                // المتعهد بيه بيتقرأ من التبرعات المعلقة نفسها، والعمود بيتصلح منها،
+                // عشان تبرعات اتعملت قبل الميزة ما تضيعش من الحساب
+                var pledged = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
+                @case.SetPledgedAmount(pledged);
+
                 // المبلغ بيتسجل متعهد بيه فوراً (مش مستلم)، والحكيم هو اللي بيأكده.
                 // التعهد بيرفض لو أكبر من المتبقي، فالهدف مايتعداش.
                 @case.AddPledge(request.Amount);

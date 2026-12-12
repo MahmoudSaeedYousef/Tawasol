@@ -56,6 +56,9 @@ public class GetCasesQueryHandler(
 
             // عدد المتبرعين المختلفين: نفس المتبرع أكتر من مرة بيتحسب مرة.
             caseDto.DonorsCount = c.Donations.Select(d => d.DonorId).Distinct().Count();
+
+            // المتعهد بيه من التبرعات المعلقة نفسها، عشان يشمل أي تبرع قديم
+            caseDto.PledgedAmount = c.PledgedAmountFromDonations;
             
             caseDto.CreatorName = usersMap.TryGetValue(c.CreatedBy, out var creatorName) 
                 ? creatorName 

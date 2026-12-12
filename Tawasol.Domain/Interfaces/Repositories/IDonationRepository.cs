@@ -17,6 +17,10 @@ public interface IDonationRepository
     // كل التبرعات اللي حالتها كذا (بيتستخدم في طابور مراجعة الحكيم)
     Task<List<Donation>> GetByStatusAsync(DonationStatus status, CancellationToken ct = default);
 
+    // مجموع المبالغ المتعهد بيها على حالة (التبرعات المالية المعلقة). بيتقرأ من
+    // الداتابيز نفسها عشان بوابة التعهد ما تتأثرش بعمود قديم.
+    Task<decimal> SumPendingByCaseAsync(Guid caseId, CancellationToken ct = default);
+
     // عدد التعهدات المالية اللي لسه مستنية تأكيد الحكيم على حالة معينة.
     // بيتستخدم لمنع إقفال الحالة وفي طابور المراجعة.
     Task<int> CountPendingByCaseAsync(Guid caseId, CancellationToken ct = default);

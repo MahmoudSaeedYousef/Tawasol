@@ -175,6 +175,22 @@ public class Case
         return paths;
     }
 
+    // المتعهد بيه محسوب من التبرعات نفسها: مجموع التبرعات المالية المعلقة.
+    // ده اللي بيتعرض في الرد، عشان مايفرقش لو العمود اتأخر أو اتملا بباك-فيل.
+    public decimal PledgedAmountFromDonations =>
+        Donations
+            .Where(d => d.Type == DonationType.Financial && d.Status == DonationStatus.Pending)
+            .Sum(d => d.Amount ?? 0);
+
+    // إصلاح العمود من التبرعات: بيتنادى قبل التعهد الجديد عشان البوابة تشوف
+    // الحقيقة لو العمود قديم أو ناقص
+    public void SetPledgedAmount(decimal pledgedAmount)
+    {
+        if (pledgedAmount < 0) throw new DomainException("المتعهد بيه مينفعش يكون بالسالب.");
+
+        PledgedAmount = pledgedAmount;
+    }
+
     // المتبقي للتعهد: هدف الحالة ناقص المتعهد بيه
     public decimal RemainingToPledge => Math.Max(0, TargetAmount - PledgedAmount);
 

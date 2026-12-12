@@ -29,6 +29,9 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
             
         var response = mapper.Map<CaseResponseDto>(@case);
 
+        // المتعهد بيه من التبرعات المعلقة نفسها، عشان يشمل أي تبرع قديم
+        response.PledgedAmount = @case.PledgedAmountFromDonations;
+
         var creator = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
         response.CreatorName = creator?.FullName ?? "مستخدم غير معروف";
 

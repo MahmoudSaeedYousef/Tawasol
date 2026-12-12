@@ -35,6 +35,10 @@ public class PledgeFlowTests
         var donations = new Mock<IDonationRepository>();
         donations.Setup(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
+        // البوابة بتقرأ المتعهد بيه من الداتابيز (مجموع التبرعات المعلقة)
+        donations.Setup(r => r.SumPendingByCaseAsync(@case.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => @case.PledgedAmount);
+
         var events = new Mock<ICaseUpdateService>();
         var fileService = new Mock<IFileService>();
         fileService

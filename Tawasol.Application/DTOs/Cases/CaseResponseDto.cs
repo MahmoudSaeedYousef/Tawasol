@@ -41,6 +41,12 @@ public class CaseResponseDto
     public Guid? ClosedBy { get; set; }
     
     public string CreatorName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// حالة تأكيد هوية صاحب الحالة (NotSubmitted/Pending/Verified/Rejected).
+    /// للحكيم بس، عشان يراجع الهوية قبل ما يوافق على الحالة. null لأي حد تاني.
+    /// </summary>
+    public string? CreatorIdentityStatus { get; set; }
     public DateTime? ClosedAt { get; set; }
 
     /// <summary>وقت اكتمال الحالة. بيتملى لما الحالة تبقى Fulfilled، وبيتصفّر لو خرجت منها.</summary>

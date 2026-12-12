@@ -46,6 +46,11 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
         var creator = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
         response.CreatorName = creator?.FullName ?? "مستخدم غير معروف";
 
+        // حالة هوية صاحب الحالة: للحكيم بس، عشان يراجع الهوية الأول وبعدها يوافق
+        // على الحالة أو يرفضها. بيانات مستخدم مش بيانات حالة، فمابتظهرش لحد تاني.
+        if (CaseAccess.IsHakim(request.ViewerRole))
+            response.CreatorIdentityStatus = creator?.IdentityStatus.ToString();
+
         // أسماء المتبرعين: كانت بتتملي في قائمة الحالات (GetCasesQueryHandler) بس،
         // فشاشة التفاصيل كانت بتستقبل DonorName فاضي وتعرض «متبرع» لكل حد حتى لو
         // عنده اسم. بنملاها هنا بنفس الطريقة، وبنسيبها فاضية لو المستخدم نفسه

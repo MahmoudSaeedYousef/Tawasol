@@ -23,11 +23,18 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
         if (!@case.IsPublished && !CaseAccess.IsHakim(request.ViewerRole))
             throw new NotFoundException("Case", request.Id);
 
+        // الحالة المستنية تأكيد هوية صاحبها: بتظهر لصاحبها وللحكيم بس، والباقي 404
+        if (@case.IsAwaitingIdentity
+            && !CaseAccess.IsHakim(request.ViewerRole)
+            && !(request.ViewerId.HasValue && @case.CreatedBy == request.ViewerId.Value))
+            throw new NotFoundException("Case", request.Id);
+
         // الحالة غير المنشورة متاحة للحكيم، وللباحث في نطاقه، ولصاحبها بس
         if (!CaseAccess.CanView(@case, request.ViewerId, request.ViewerRole))
             return Result<CaseResponseDto>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بالوصول لهذه الحالة.");
             
         var response = mapper.Map<CaseResponseDto>(@case);
+        response.IsAwaitingIdentity = @case.IsAwaitingIdentity;
 
         // المتعهد بيه من التبرعات المعلقة نفسها، عشان يشمل أي تبرع قديم
         response.PledgedAmount = @case.PledgedAmountFromDonations;

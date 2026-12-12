@@ -14,7 +14,9 @@ public class GetSystemFinanceSummaryQueryHandler(
     public async Task<Result<FinanceSummaryDto>> Handle(GetSystemFinanceSummaryQuery request, CancellationToken ct)
     {
         var wallets = await walletRepository.GetAllAsync(ct);
-        var activeCases = await caseRepository.GetCasesByStatusAsync(CaseStatus.Published, ct);
+        // الحالات المستنية تأكيد هوية صاحبها مش ظاهرة، فمش داخلة في الإحصائيات
+        var activeCases = (await caseRepository.GetCasesByStatusAsync(CaseStatus.Published, ct))
+            .Where(c => !c.IsAwaitingIdentity);
 
         var walletDtos = wallets.Select(w => new WalletBalanceDto(w.Category.ToString(), w.Balance)).ToList();
         var summary = new FinanceSummaryDto(

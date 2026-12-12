@@ -33,7 +33,8 @@ public static class CaseShareEndpoints
 
                 // نفس قاعدة الزائر: الحالة لازم تكون منشورة وفي مرحلة عامة،
                 // وأي حالة تانية بتتعامل كإنها مش موجودة (مش 403) عشان ما نأكدش وجودها.
-                if (@case is null || !@case.IsPublished || !CaseAccess.PublicStatuses.Contains(@case.Status))
+                if (@case is null || !@case.IsPublished || @case.IsAwaitingIdentity
+                    || !CaseAccess.PublicStatuses.Contains(@case.Status))
                     return Results.Content(CaseSharePage.RenderNotFound(), HtmlContentType,
                         statusCode: StatusCodes.Status404NotFound);
 

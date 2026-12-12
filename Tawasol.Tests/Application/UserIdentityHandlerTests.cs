@@ -17,6 +17,15 @@ public class UserIdentityHandlerTests
 {
     private static User NewUser() => new("محمود يوسف", "01000000000");
 
+    // الريبو بيرجع الحالات المستنية تأكيد الهوية؛ في اختبارات المراجعة مفيش حالات
+    private static ICaseRepository CasesReturning(params Case[] cases)
+    {
+        var mock = new Mock<ICaseRepository>();
+        mock.Setup(r => r.GetAwaitingIdentityByCreatorAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(cases.ToList());
+        return mock.Object;
+    }
+
     private sealed record Harness(
         SubmitIdentityCommandHandler Submit,
         Mock<IUserRepository> Users,
@@ -132,7 +141,7 @@ public class UserIdentityHandlerTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, unitOfWork.Object);
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), unitOfWork.Object);
         var reviewer = Guid.NewGuid();
 
         var result = await handler.Handle(new ReviewIdentityCommand(user.Id, true, null, reviewer), CancellationToken.None);
@@ -153,7 +162,7 @@ public class UserIdentityHandlerTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, unitOfWork.Object);
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), unitOfWork.Object);
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, false, "الصورة مش واضحة", Guid.NewGuid()), CancellationToken.None);
@@ -173,7 +182,7 @@ public class UserIdentityHandlerTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, unitOfWork.Object);
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), unitOfWork.Object);
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, true, null, Guid.NewGuid()), CancellationToken.None);

@@ -70,6 +70,9 @@ public class CaseResponseDto
     /// <summary>هل الحالة ظاهرة للناس. false = موقوفة عن النشر والحكيم بس اللي شايفها.</summary>
     public bool IsPublished { get; set; }
 
+    /// <summary>الحالة اتحفظت بس مستنية تأكيد هوية صاحبها: صاحبها والحكيم بس اللي بيشوفوها، ومش ظاهرة لأي حد تاني.</summary>
+    public bool IsAwaitingIdentity { get; set; }
+
     /// <summary>ملاحظة الإقفال اللي الحكيم كتبها. للحكيم والباحث بس.</summary>
     public string? CompletionNote { get; set; }
 

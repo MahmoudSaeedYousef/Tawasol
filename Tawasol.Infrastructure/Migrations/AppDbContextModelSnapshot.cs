@@ -230,6 +230,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<bool>("HideName")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsAwaitingIdentity")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsPublished")
                         .HasColumnType("bit");
 

@@ -10,6 +10,13 @@ namespace Tawasol.Infrastructure.Persistence.Repositories;
 
 public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context), ICaseRepository
 {
+    public async Task<List<Case>> GetAwaitingIdentityByCreatorAsync(Guid createdBy, CancellationToken ct = default)
+    {
+        return await Context.Cases
+            .Where(c => c.IsAwaitingIdentity && c.CreatedBy == createdBy)
+            .ToListAsync(ct);
+    }
+
     public async Task<IEnumerable<Case>> GetCasesByStatusAsync(CaseStatus status, CancellationToken ct = default)
     {
         return await Context.Cases
@@ -59,12 +66,12 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
     {
         // المكتملة = Fulfilled، والموقوفة عن النشر مش داخلة في أرقام القرية.
         var fulfilledCasesCount = await Context.Cases.AsNoTracking()
-            .Where(c => c.Status == CaseStatus.Fulfilled && c.IsPublished)
+            .Where(c => c.Status == CaseStatus.Fulfilled && c.IsPublished && !c.IsAwaitingIdentity)
             .CountAsync(cancellationToken);
 
         var receivedItemCount= await Context.CaseItems.AsNoTracking()
             .Where(c => c.Status == CaseItemStatus.Delivered
-                        && Context.Cases.Any(x => x.Id == c.CaseId && x.IsPublished))
+                        && Context.Cases.Any(x => x.Id == c.CaseId && x.IsPublished && !x.IsAwaitingIdentity))
             .CountAsync(cancellationToken);
 
         var totalAmount =  await Context.Donations.AsNoTracking()
@@ -242,6 +249,9 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
                 && (publicStatuses.Contains(c.Status)
                     || c.CreatedBy == viewerId
                     || (isResearcher && researchStatuses.Contains(c.Status))));
+
+            // الحالة المستنية تأكيد هوية صاحبها: صاحبها بس اللي بيشوفها في القايمة
+            query = query.Where(c => !c.IsAwaitingIdentity || c.CreatedBy == viewerId);
         }
     
         if (isUrgent.HasValue && isUrgent.Value)

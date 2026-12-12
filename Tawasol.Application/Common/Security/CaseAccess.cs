@@ -47,6 +47,11 @@ public static class CaseAccess
     {
         if (IsHakim(role)) return true;
         if (userId.HasValue && @case.CreatedBy == userId.Value) return true;
+
+        // الحالة اللي صاحبها لسه هويته ما اتأكدتش: صاحبها والحكيم بس، حتى لو
+        // حالتها Published. القاعدة دي قبل فحص المرحلة عشان ماتتسرّبش لأي حد.
+        if (@case.IsAwaitingIdentity) return false;
+
         if (PublicStatuses.Contains(@case.Status)) return true;
         if (!IsResearcher(role)) return false;
         if (ResearchStatuses.Contains(@case.Status)) return true;

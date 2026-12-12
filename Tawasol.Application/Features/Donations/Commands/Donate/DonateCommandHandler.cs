@@ -45,7 +45,8 @@ public class DonateCommandHandler(
                     return Result<Guid>.Failure("الحالة غير موجودة.");
                 }
 
-                if (@case.Status != CaseStatus.Published)
+                // الحالة المستنية تأكيد هوية صاحبها مش ظاهرة، فمفيش تعهد عليها
+                if (@case.Status != CaseStatus.Published || @case.IsAwaitingIdentity)
                 {
                     await unitOfWork.RollbackTransactionAsync(ct);
                     return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");

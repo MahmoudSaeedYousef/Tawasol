@@ -11,7 +11,8 @@ using Xunit;
 
 namespace Tawasol.Tests.Application;
 
-// بوابة الهوية: إرسال حالة محتاج هوية مؤكدة من الحكيم.
+// بوابة الهوية (B127): الإرسال مسموح قبل تأكيد الهوية، لكن الحالة بتتحفظ معلّقة
+// ومش بتظهر لحد ما الحكيم يوافق. المرفوض بس هو اللي صورته اترفضت.
 // الحكيم مستثنى لأنه هو المراجع نفسه.
 public class CreateCaseIdentityGateTests
 {
@@ -56,34 +57,43 @@ public class CreateCaseIdentityGateTests
     };
 
     [Fact]
-    public async Task A_user_who_never_submitted_an_identity_cannot_send_a_case()
+    public async Task A_user_who_never_submitted_an_identity_can_send_a_case_and_it_waits()
     {
         var user = NewUser();
         var (handler, cases) = Build(user, nameof(UserRole.GeneralUser));
 
+        Case? saved = null;
+        cases.Setup(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()))
+             .Callback<Case, CancellationToken>((c, _) => saved = c)
+             .Returns(Task.CompletedTask);
+
         var result = await handler.Handle(Command(user.Id), CancellationToken.None);
 
-        Assert.False(result.IsSuccess);
-        Assert.Contains(CreateCaseCommandHandler.IdentityNotVerified, result.Errors!);
-        cases.Verify(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(saved);
+        Assert.True(saved!.IsAwaitingIdentity);
     }
 
     [Fact]
-    public async Task A_user_whose_identity_is_under_review_cannot_send_a_case()
+    public async Task A_user_whose_identity_is_under_review_can_send_a_case_and_it_waits()
     {
         var user = NewUser();
         user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
         var (handler, cases) = Build(user, nameof(UserRole.Researcher));
 
+        Case? saved = null;
+        cases.Setup(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()))
+             .Callback<Case, CancellationToken>((c, _) => saved = c)
+             .Returns(Task.CompletedTask);
+
         var result = await handler.Handle(Command(user.Id), CancellationToken.None);
 
-        Assert.False(result.IsSuccess);
-        Assert.Contains(CreateCaseCommandHandler.IdentityNotVerified, result.Errors!);
-        cases.Verify(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.True(result.IsSuccess);
+        Assert.True(saved!.IsAwaitingIdentity);
     }
 
     [Fact]
-    public async Task A_rejected_user_cannot_send_a_case()
+    public async Task A_rejected_user_cannot_send_a_case_and_the_reason_is_in_the_message()
     {
         var user = NewUser();
         user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
@@ -93,7 +103,9 @@ public class CreateCaseIdentityGateTests
         var result = await handler.Handle(Command(user.Id), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains(CreateCaseCommandHandler.IdentityNotVerified, result.Errors!);
+        Assert.Contains(CreateCaseCommandHandler.IdentityRejected, result.Errors!);
+        Assert.Contains("الصورة مش واضحة", result.Message);
+        cases.Verify(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

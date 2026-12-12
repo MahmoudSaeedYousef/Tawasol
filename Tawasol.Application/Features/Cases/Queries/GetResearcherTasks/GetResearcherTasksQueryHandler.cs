@@ -15,7 +15,9 @@ public class GetResearcherTasksQueryHandler(
 {
     public async Task<Result<IEnumerable<CaseResponseDto>>> Handle(GetResearcherTasksQuery request, CancellationToken ct)
     {
-        var cases = await caseRepository.GetCasesByStatusAsync(CaseStatus.Pending, ct); // Assuming this method exists or will be added
+        // الحالات المستنية تأكيد هوية صاحبها مش بتظهر للباحث ولا في قايمة مهامه
+        var cases = (await caseRepository.GetCasesByStatusAsync(CaseStatus.Pending, ct))
+            .Where(c => !c.IsAwaitingIdentity);
 
         var usersList = await userRepository.GetAllAsync(ct);
         var usersMap = usersList.ToDictionary(u => u.Id, u => u.FullName);

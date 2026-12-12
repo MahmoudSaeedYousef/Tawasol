@@ -28,6 +28,9 @@ public interface ICaseRepository
         string? sortBy = null,
         CancellationToken ct = default);
     Task<IEnumerable<Case>> GetCasesByStatusAsync(CaseStatus status, CancellationToken ct = default);
+
+    // حالات لسه مستنية تأكيد هوية صاحبها: بتتفك أول ما الحكيم يوافق على الهوية
+    Task<List<Case>> GetAwaitingIdentityByCreatorAsync(Guid createdBy, CancellationToken ct = default);
     Task AddAsync(Case @case, CancellationToken ct = default);
     void Update(Case @case);
     void Delete(Case @case);

@@ -152,7 +152,8 @@ public static class CaseShareImageEndpoints
 
     // الحالة مسموح تتعرض للزائر: منشورة ومرحلتها عامة
     private static bool IsPublicCase(Case? @case) =>
-        @case is not null && @case.IsPublished && CaseAccess.PublicStatuses.Contains(@case.Status);
+        @case is not null && @case.IsPublished && !@case.IsAwaitingIdentity
+        && CaseAccess.PublicStatuses.Contains(@case.Status);
 
     private static CaseShareImageInfo BrandImageInfo(string pageUrl) =>
         new($"{pageUrl}/image?v=brand", "image/png", CaseShareImage.Width, CaseShareImage.Height);

@@ -10,6 +10,7 @@ namespace Tawasol.Application.Features.Users.Commands.ReviewIdentity;
 
 public class ReviewIdentityCommandHandler(
     IUserRepository userRepository,
+    ICaseRepository caseRepository,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ReviewIdentityCommand, Result<ReviewIdentityResponseDto>>
 {
@@ -33,6 +34,16 @@ public class ReviewIdentityCommandHandler(
         catch (DomainException ex)
         {
             return Result<ReviewIdentityResponseDto>.Failure(NotPending, ex.Message);
+        }
+
+        // تأكيد الهوية بيفك تعليق حالات صاحبها في نفس المعاملة: كل الحالات اللي
+        // كانت مستنية الهوية بترجع لقواعد النشر العادية على طول.
+        if (request.Approve)
+        {
+            var heldCases = await caseRepository.GetAwaitingIdentityByCreatorAsync(user.Id, ct);
+
+            foreach (var heldCase in heldCases)
+                heldCase.ReleaseIdentityHold();
         }
 
         await unitOfWork.SaveChangesAsync(ct);

@@ -6,6 +6,7 @@ using Tawasol.Application.DTOs.Cases;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 using Tawasol.Domain.ValueObjects;
@@ -20,12 +21,14 @@ public class CreateCaseCommandHandler(
     : IRequestHandler<CreateCaseCommand, Result<CaseResponseDto>>
 {
     // كود خطأ ثابت، عشان الـendpoint يحوّله لـ403 برسالة واضحة للموبايل
-    public const string IdentityNotVerified = "IDENTITY_NOT_VERIFIED";
+    public const string IdentityRejected = "IDENTITY_REJECTED";
     public const string RequesterNotFound = "REQUESTER_NOT_FOUND";
 
     public async Task<Result<CaseResponseDto>> Handle(CreateCaseCommand request, CancellationToken ct)
     {
-        // بوابة الهوية: إرسال حالة جديدة محتاج هوية مؤكدة من الحكيم.
+        // بوابة الهوية (B127): الإرسال مسموح لصاحب الهوية اللي لسه ما اتأكدتش،
+        // والحالة بتتحفظ معلّقة ومش بتظهر لحد ما الحكيم يوافق على الهوية.
+        // المرفوض بس هو اللي صورته اترفضت، ورسالة الرفض فيها السبب.
         // الحكيم مستثنى لأنه هو المراجع نفسه.
         var requester = await userRepository.GetByIdAsync(request.CreatedBy, ct);
         if (requester is null)
@@ -34,9 +37,15 @@ public class CreateCaseCommandHandler(
         var requesterRoles = await userRepository.GetRolesAsync(request.CreatedBy, ct);
         var isHakim = requesterRoles.Contains(CaseAccess.HakimRole);
 
-        if (!isHakim && !requester.IsIdentityVerified)
-            return Result<CaseResponseDto>.Failure(IdentityNotVerified,
-                "لازم تأكيد هويتك بصورة البطاقة قبل إرسال أول حالة.");
+        if (!isHakim && requester.IdentityStatus == UserIdentityStatus.Rejected)
+        {
+            var reason = string.IsNullOrWhiteSpace(requester.IdentityRejectedReason)
+                ? string.Empty
+                : $" السبب: {requester.IdentityRejectedReason}";
+
+            return Result<CaseResponseDto>.Failure(IdentityRejected,
+                "صورة بطاقتك اترفضت، ارفع صورة تانية الأول." + reason);
+        }
 
         Location? location = null;
         if (request.Latitude != 0 || request.Longitude != 0)
@@ -83,6 +92,10 @@ public class CreateCaseCommandHandler(
             }
         }
         
+        // صاحب هوية لسه ما اتأكدتش: الحالة بتتحفظ معلّقة (صاحبها والحكيم بس بيشوفوها)
+        if (!isHakim && !requester.IsIdentityVerified)
+            @case.HoldForIdentity();
+
         await caseRepository.AddAsync(@case, ct);
         
         // حفظ كل شيء في سياق AppDbContext الموحد والنظيف 💎

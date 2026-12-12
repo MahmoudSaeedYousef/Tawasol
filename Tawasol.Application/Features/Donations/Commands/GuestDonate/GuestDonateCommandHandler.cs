@@ -63,7 +63,7 @@ public class GuestDonateCommandHandler(
             @case = await caseRepository.GetByIdAsync(caseIdOrNull.Value, ct);
 
             // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
-            if (@case is null || !@case.IsPublished)
+            if (@case is null || !@case.IsPublished || @case.IsAwaitingIdentity)
                 return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
 
             // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة

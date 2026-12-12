@@ -36,6 +36,23 @@ public class Case
     // هل هي ظاهرة للناس ولا لأ. الافتراضي ظاهرة (والحالات القديمة كلها كده).
     public bool IsPublished { get; private set; } = true;
 
+    // الحالة اللي صاحبها لسه هويته ما اتأكدتش: بتتحفظ وتتراجع عادي، لكن مش ظاهرة
+    // لأي حد غير صاحبها والحكيم، ومابتتحسبش في أي إحصائية أو عداد.
+    // أول ما الحكيم يوافق على الهوية العلامة بتتشال، والحالة ترجع لقواعد النشر العادية.
+    public bool IsAwaitingIdentity { get; private set; }
+
+    // حالة اتعملت لصاحب هويته لسه ما اتأكدتش
+    public void HoldForIdentity()
+    {
+        IsAwaitingIdentity = true;
+    }
+
+    // الحكيم أكد هوية صاحبها: العلامة بتتشال
+    public void ReleaseIdentityHold()
+    {
+        IsAwaitingIdentity = false;
+    }
+
     // Location
     public Location? Location { get; private set; }
 

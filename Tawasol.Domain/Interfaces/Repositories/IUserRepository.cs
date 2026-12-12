@@ -7,6 +7,9 @@ public interface IUserRepository
     Task<User?> GetByIdAsync(Guid id, CancellationToken ct = default);
     Task<List<User>> GetAllAsync(CancellationToken ct = default);
     Task<User?> GetByPhoneAsync(string phone, CancellationToken ct = default);
+
+    // كل المستخدمين في حالة هوية معينة: طابور مراجعة الحكيم بيدور على Pending
+    Task<List<User>> GetByStatusAsync(Tawasol.Domain.Enums.UserIdentityStatus status, CancellationToken ct = default);
     Task<List<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken ct = default);
     Task AddAsync(User user, CancellationToken ct = default);
     Task<IList<string>> GetRolesAsync(Guid userId, CancellationToken ct = default);

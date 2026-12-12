@@ -51,6 +51,13 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
         return await userManager.GetRolesAsync(user);
     }
 
+    public async Task<List<User>> GetByStatusAsync(Tawasol.Domain.Enums.UserIdentityStatus status, CancellationToken ct = default)
+    {
+        return await context.Users
+            .Where(u => u.IdentityStatus == status)
+            .ToListAsync(ct);
+    }
+
     public async Task UpdateAsync(User user)
     {
         // 🚀 تشغيل الـ Async الحقيقي وحماية الـ Threads من الـ Block

@@ -152,6 +152,11 @@ public static class CaseEndpoints
                 command.CreatedBy = Guid.Parse(userIdClaim);
 
                 var result = await mediator.Send(command);
+
+                // بوابة الهوية: 403 بكود واضح بدل 200 برسالة فشل
+                if (!result.IsSuccess && result.Errors?.Contains(CreateCaseCommandHandler.IdentityNotVerified) == true)
+                    return Results.Json(result, statusCode: StatusCodes.Status403Forbidden);
+
                 return Results.Ok(result);
             })
             // 🚀 السماح للـ الباحث والـ الحكيم والـ الأدمن بإنشاء الحالات

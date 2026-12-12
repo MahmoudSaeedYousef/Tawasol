@@ -9,7 +9,28 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
     public void Configure(EntityTypeBuilder<User> builder)
     {
         builder.HasKey(u => u.Id);
-        
+
+        // ===== تأكيد الهوية (صورة البطاقة) =====
+        // الحالة نص مقروء زي باقي الحالات في المشروع، وصورة البطاقة مسارها بس
+        // (الملف نفسه في /uploads/identity)، ومفيش أي حقل بيظهر في الردود العامة.
+        builder.Property(u => u.IdentityStatus)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .HasDefaultValue(Domain.Enums.UserIdentityStatus.NotSubmitted)
+            .IsRequired();
+
+        builder.Property(u => u.IdentityImageUrl)
+            .HasMaxLength(300);
+
+        builder.Property(u => u.IdentityImageContentType)
+            .HasMaxLength(100);
+
+        builder.Property(u => u.IdentityRejectedReason)
+            .HasMaxLength(500);
+
+        // طابور المراجعة بيدور على Pending، والفهرس بيسرعه
+        builder.HasIndex(u => u.IdentityStatus);
+
         builder.Property(u => u.FullName)
             .IsRequired()
             .HasMaxLength(150);

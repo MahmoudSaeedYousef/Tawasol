@@ -1,0 +1,43 @@
+using MediatR;
+using Tawasol.Application.Common.Models;
+using Tawasol.Application.DTOs.Users;
+using Tawasol.Domain.Enums;
+using Tawasol.Domain.Exceptions;
+using Tawasol.Domain.Interfaces;
+using Tawasol.Domain.Interfaces.Repositories;
+
+namespace Tawasol.Application.Features.Users.Commands.ReviewIdentity;
+
+public class ReviewIdentityCommandHandler(
+    IUserRepository userRepository,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<ReviewIdentityCommand, Result<ReviewIdentityResponseDto>>
+{
+    public const string UserNotFound = "USER_NOT_FOUND";
+    public const string NotPending = "IDENTITY_NOT_PENDING";
+
+    public async Task<Result<ReviewIdentityResponseDto>> Handle(ReviewIdentityCommand request, CancellationToken ct)
+    {
+        var user = await userRepository.GetByIdAsync(request.UserId, ct);
+        if (user is null)
+            return Result<ReviewIdentityResponseDto>.Failure(UserNotFound, "المستخدم مش موجود.");
+
+        if (user.IdentityStatus != UserIdentityStatus.Pending)
+            return Result<ReviewIdentityResponseDto>.Failure(NotPending,
+                "مفيش صورة بطاقة مستنية مراجعة للمستخدم ده.");
+
+        try
+        {
+            user.ReviewIdentity(request.Approve, request.Reason, request.ReviewerId, DateTime.UtcNow);
+        }
+        catch (DomainException ex)
+        {
+            return Result<ReviewIdentityResponseDto>.Failure(NotPending, ex.Message);
+        }
+
+        await unitOfWork.SaveChangesAsync(ct);
+
+        return Result<ReviewIdentityResponseDto>.Success(new ReviewIdentityResponseDto(
+            user.Id, user.IdentityStatus.ToString(), user.IdentityRejectedReason));
+    }
+}

@@ -1,118 +1,1914 @@
-# B125 - تبرع عام للزائر من غير حالة (الصندوق العام)
-# الأساس: c068d9f + B124 (لازم B124 يتطبق الأول)
-# الباتش اللي قبله: B124
-# التطبيق: git apply B125.patch
+# B126 - تأكيد هوية المستخدم (صورة البطاقة) قبل إرسال أول حالة
+# الأساس: c068d9f + B124 + B125
+# الباتش اللي قبله: B125
+# التطبيق: git apply B126.patch
+# الميجريشن: 20261212151708_AddUserIdentityVerification
 #
-diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
-index 38ebc4d..84bd074 100644
---- a/Tawasol.API/Endpoints/DonationEndpoints.cs
-+++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
-@@ -37,12 +37,13 @@ public static class DonationEndpoints
-     {
-         var group = app.MapGroup("/api/donations");
+diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
+index f1f04ad..109c5bf 100644
+--- a/Tawasol.API/Endpoints/CaseEndpoints.cs
++++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
+@@ -152,6 +152,11 @@ public static class CaseEndpoints
+                 command.CreatedBy = Guid.Parse(userIdClaim);
  
--        // تبرع ضيف من غير تسجيل: الحالة والمبلغ بس، والرد فيه الكود المرجعي
--        // اللي الضيف بيقوله للحكيم عشان يطابق التحويل.
-+        // تبرع ضيف من غير تسجيل: المبلغ، والحالة اختيارية (من غيرها تبرع عام
-+        // للصندوق العام)، والرد فيه الكود المرجعي اللي الضيف بيقوله للحكيم
-+        // عشان يطابق التحويل.
-         // المسار عام ومحدود بمعدل طلبات لكل عنوان، ومفيش فيه أي بيانات شخصية.
-         //
-         // الطلب بيقبل شكلين:
--        // • JSON: { amount, caseId } (من غير إيصال).
-+        // • JSON: { amount, caseId? } (من غير إيصال). caseId اختياري.
-         // • multipart/form-data: amount وcaseId وproofImage (اختياري، نفس اسم /fund)،
-         //   و«receipt» مقبول كاسم بديل، ولو الاتنين موجودين proofImage هو اللي يتحفظ.
-         //   الإيصال بيروح مع إنشاء التبرع نفسه، مش خطوة رفع منفصلة.
-@@ -51,7 +52,8 @@ public static class DonationEndpoints
-         // الهيدر الاختياري X-Device-Id بيستخدم في السقف اليومي.
-         group.MapPost("/guest", async (HttpRequest request, HttpContext http, ISender mediator, CancellationToken ct) =>
-             {
--                Guid caseId;
-+                // الحالة اختيارية: Guid.Empty = تبرع عام للصندوق العام
-+                Guid caseId = Guid.Empty;
-                 decimal amount;
-                 FileModel? receipt = null;
- 
-diff --git a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
-index 9e2ed70..27a763e 100644
---- a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
-@@ -53,15 +53,23 @@ public class GuestDonateCommandHandler(
-             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
-                 $"المبلغ لازم يكون بين {settings.GuestMinAmount} و{settings.GuestMaxAmount} جنيه.");
- 
--        var @case = await caseRepository.GetByIdAsync(caseId, ct);
-+        // الحالة اختيارية: Guid.Empty (اللي الـendpoint بيبعته لما الطلب ييجي من
-+        // غير caseId) معناها تبرع عام للصندوق العام، مش حالة غلط.
-+        // ولو الحالة جاية، نفس الفحوصات القديمة بالحرف.
-+        Guid? caseIdOrNull = caseId == Guid.Empty ? null : caseId;
-+        Case? @case = null;
-+        if (caseIdOrNull.HasValue)
-+        {
-+            @case = await caseRepository.GetByIdAsync(caseIdOrNull.Value, ct);
- 
--        // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
--        if (@case is null || !@case.IsPublished)
--            return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
-+            // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
-+            if (@case is null || !@case.IsPublished)
-+                return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
- 
--        // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
--        if (@case.Status != CaseStatus.Published)
--            return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
-+            // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
-+            if (@case.Status != CaseStatus.Published)
-+                return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
-+        }
- 
-         // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
-         if (!string.IsNullOrEmpty(fingerprint))
-@@ -94,7 +102,7 @@ public class GuestDonateCommandHandler(
- 
-         var referenceCode = await NextFreeReferenceCodeAsync(ct);
- 
--        var donation = Donation.CreateGuest(amount, @case.Id, referenceCode, fingerprint);
-+        var donation = Donation.CreateGuest(amount, @case?.Id, referenceCode, fingerprint);
- 
-         if (savedReceipt is not null)
-             donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
-diff --git a/Tawasol.Domain/Entities/Donation.cs b/Tawasol.Domain/Entities/Donation.cs
-index 9c2a9ef..856eafc 100644
---- a/Tawasol.Domain/Entities/Donation.cs
-+++ b/Tawasol.Domain/Entities/Donation.cs
-@@ -118,15 +118,17 @@ public class Donation
-     // تبرع ضيف: نفس مسار التبرع المالي (Pending لحد ما الحكيم يأكد التحويل)،
-     // بس من غير أي حساب ومن غير أي بيانات شخصية. اللي بيعرّفه هو الكود
-     // المرجعي القصير اللي بيتقال للضيف وبيظهر للحكيم في طابور المراجعة.
-+    // الحالة اختيارية: من غير حالة التبرع بيبقى تبرع عام للصندوق العام،
-+    // ونفس القواعد بالظبط (كود مرجعي، إيصال اختياري، مراجعة الحكيم).
-     public static Donation CreateGuest(
-         decimal amount,
--        Guid caseId,
-+        Guid? caseId,
-         string referenceCode,
-         string? guestFingerprint = null,
-         DonationPurpose purpose = DonationPurpose.Sadaqa)
-     {
-         if (amount <= 0) throw new DomainException("مبلغ التبرع لازم يكون أكبر من صفر.");
--        if (caseId == Guid.Empty) throw new DomainException("التبرع لازم يكون على حالة.");
-+        if (caseId == Guid.Empty) throw new DomainException("معرّف الحالة اللي جاي مش صالح. سيب الحالة فاضية لو التبرع عام.");
-         if (!GuestReferenceCode.IsValid(referenceCode))
-             throw new DomainException("الكود المرجعي لازم يكون من ٦ لـ ٨ حروف من غير 0 و1 وO وI.");
- 
-diff --git a/Tawasol.Tests/Application/GuestDonateHandlerTests.cs b/Tawasol.Tests/Application/GuestDonateHandlerTests.cs
-new file mode 100644
-index 0000000..db287b6
---- /dev/null
-+++ b/Tawasol.Tests/Application/GuestDonateHandlerTests.cs
-@@ -0,0 +1,170 @@
-+using Microsoft.Extensions.Options;
-+using Moq;
-+using Tawasol.Application.Common.Settings;
+                 var result = await mediator.Send(command);
++
++                // بوابة الهوية: 403 بكود واضح بدل 200 برسالة فشل
++                if (!result.IsSuccess && result.Errors?.Contains(CreateCaseCommandHandler.IdentityNotVerified) == true)
++                    return Results.Json(result, statusCode: StatusCodes.Status403Forbidden);
++
+                 return Results.Ok(result);
+             })
+             // 🚀 السماح للـ الباحث والـ الحكيم والـ الأدمن بإنشاء الحالات
+diff --git a/Tawasol.API/Endpoints/UserEndpoints.cs b/Tawasol.API/Endpoints/UserEndpoints.cs
+index f74e245..07baab3 100644
+--- a/Tawasol.API/Endpoints/UserEndpoints.cs
++++ b/Tawasol.API/Endpoints/UserEndpoints.cs
+@@ -2,11 +2,20 @@ using System.Security.Claims;
+ using MediatR;
+ using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Mvc;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
 +using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
-+using Tawasol.Application.Features.Donations.Commands.GuestDonate;
++using Tawasol.Application.Features.Users.Commands.ReviewIdentity;
++using Tawasol.Application.Features.Users.Commands.SubmitIdentity;
+ using Tawasol.Application.Features.Users.Commands.UpdateDeviceToken;
++using Tawasol.Application.Features.Users.Queries.GetPendingIdentities;
+ using Tawasol.Application.Features.Users.Queries.GetUserProfile;
+ 
+ namespace Tawasol.API.Endpoints;
+ 
++// جسم قرار الحكيم في صورة البطاقة: موافقة أو رفض، والسبب اختياري
++public record ReviewIdentityRequest(bool Approve, string? Reason);
++
+ public static class UserEndpoints
+ {
+     public static void MapUserEndpoints(this IEndpointRouteBuilder app)
+@@ -21,6 +30,71 @@ public static class UserEndpoints
+         })
+         .WithName("GetUserProfile");
+ 
++        // رفع صورة البطاقة: للمستخدم المسجل بس، multipart بحقل identityImage
++        // (أو image، أو أول ملف في الطلب). نفس منظومة الإيصالات في الفحص والتخزين،
++        // وصورة بس: JPG أو PNG.
++        group.MapPost("/identity", [Authorize] async (HttpRequest request, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
++        {
++            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++
++            if (!request.HasFormContentType)
++                return Results.BadRequest(Result<SubmitIdentityResponseDto>.Failure(
++                    SubmitIdentityCommandHandler.InvalidRequest,
++                    "الطلب لازم يكون multipart وفيه صورة البطاقة."));
++
++            var form = await request.ReadFormAsync(ct);
++            var uploaded = form.Files.GetFile("identityImage")
++                ?? form.Files.GetFile("image")
++                ?? form.Files.FirstOrDefault();
++
++            if (uploaded is not { Length: > 0 })
++                return Results.BadRequest(Result<SubmitIdentityResponseDto>.Failure(
++                    SubmitIdentityCommandHandler.InvalidRequest, "مفيش صورة بطاقة في الطلب."));
++
++            var result = await mediator.Send(new SubmitIdentityCommand(
++                userId, new FileModel(uploaded.OpenReadStream(), uploaded.FileName, uploaded.ContentType)), ct);
++
++            if (result.IsSuccess) return Results.Ok(result);
++
++            return result.Errors?.FirstOrDefault() switch
++            {
++                SubmitIdentityCommandHandler.UnderReview or SubmitIdentityCommandHandler.AlreadyVerified
++                    => Results.Json(result, statusCode: StatusCodes.Status409Conflict),
++                SubmitIdentityCommandHandler.UserNotFound
++                    => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
++                _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
++            };
++        })
++        .WithName("SubmitIdentity");
++
++        // طابور مراجعة الهوية عند الحكيم: مين، وصورة البطاقة، وامتى قدّم
++        group.MapGet("/identity/pending", [Authorize(Roles = "Hakim")] async (ISender mediator, CancellationToken ct) =>
++        {
++            var result = await mediator.Send(new GetPendingIdentitiesQuery(), ct);
++            return Results.Ok(result);
++        })
++        .WithName("GetPendingIdentities");
++
++        // قرار الحكيم في صورة البطاقة: موافقة أو رفض بسبب اختياري
++        group.MapPost("/identity/{userId:guid}/review", [Authorize(Roles = "Hakim")] async (
++            Guid userId, [FromBody] ReviewIdentityRequest body, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
++        {
++            var reviewerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++            var result = await mediator.Send(new ReviewIdentityCommand(userId, body.Approve, body.Reason, reviewerId), ct);
++
++            if (result.IsSuccess) return Results.Ok(result);
++
++            return result.Errors?.FirstOrDefault() switch
++            {
++                ReviewIdentityCommandHandler.UserNotFound
++                    => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
++                ReviewIdentityCommandHandler.NotPending
++                    => Results.Json(result, statusCode: StatusCodes.Status409Conflict),
++                _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
++            };
++        })
++        .WithName("ReviewIdentity");
++
+         group.MapPatch("/device-token", [Authorize] async ([FromBody] string token, ClaimsPrincipal user, ISender mediator) =>
+         {
+             var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+diff --git a/Tawasol.Application/DTOs/Users/UserIdentityDto.cs b/Tawasol.Application/DTOs/Users/UserIdentityDto.cs
+new file mode 100644
+index 0000000..bf3eb09
+--- /dev/null
++++ b/Tawasol.Application/DTOs/Users/UserIdentityDto.cs
+@@ -0,0 +1,17 @@
++namespace Tawasol.Application.DTOs.Users;
++
++// رد رفع صورة البطاقة: الحالة الجديدة بس. مفيش مسار ملف في الرد،
++// والصورة بتتقرا من /api/files أو /uploads بتوكن صاحبها أو الحكيم.
++public record SubmitIdentityResponseDto(Guid UserId, string IdentityStatus);
++
++// صف واحد في طابور مراجعة الهوية عند الحكيم: مين، وصورة البطاقة، وامتى قدّم
++public record PendingIdentityDto(
++    Guid UserId,
++    string FullName,
++    string PhoneNumber,
++    string? IdentityImageUrl,
++    string? IdentityImageContentType,
++    DateTime? SubmittedAt);
++
++// رد قرار الحكيم
++public record ReviewIdentityResponseDto(Guid UserId, string IdentityStatus, string? RejectedReason);
+diff --git a/Tawasol.Application/DTOs/Users/UserProfileDto.cs b/Tawasol.Application/DTOs/Users/UserProfileDto.cs
+index d978064..739023c 100644
+--- a/Tawasol.Application/DTOs/Users/UserProfileDto.cs
++++ b/Tawasol.Application/DTOs/Users/UserProfileDto.cs
+@@ -10,6 +10,10 @@ namespace Tawasol.Application.DTOs.Users
+         int Points,
+         string Title,
+         string Role,
++        // حالة تأكيد الهوية (صورة البطاقة) وسبب الرفض لو موجود.
++        // صورة البطاقة نفسها مش بتظهر في أي رد، مسارها بس اللي محفوظ على المستخدم.
++        string IdentityStatus,
++        string? IdentityRejectedReason,
+         int TotalDonationsCount,
+         List<string> Badges,
+         // نفس الاسم اللي التطبيق بيقراه: canViewLogs
+diff --git a/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandHandler.cs
+index d20b266..4fc4e08 100644
+--- a/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandHandler.cs
++++ b/Tawasol.Application/Features/Cases/Commands/CreateCase/CreateCaseCommandHandler.cs
+@@ -1,6 +1,7 @@
+ using AutoMapper;
+ using MediatR;
+ using Tawasol.Application.Common.Models;
++using Tawasol.Application.Common.Security;
+ using Tawasol.Application.DTOs.Cases;
+ using Tawasol.Application.Features.Cases.Commands.CreateCase;
+ using Tawasol.Application.Interfaces.Services;
+@@ -14,11 +15,29 @@ public class CreateCaseCommandHandler(
+     IUnitOfWork unitOfWork,
+     IMapper mapper,
+     IFileService fileService,
+-    ICaseUpdateService caseUpdateService)
++    ICaseUpdateService caseUpdateService,
++    IUserRepository userRepository)
+     : IRequestHandler<CreateCaseCommand, Result<CaseResponseDto>>
+ {
++    // كود خطأ ثابت، عشان الـendpoint يحوّله لـ403 برسالة واضحة للموبايل
++    public const string IdentityNotVerified = "IDENTITY_NOT_VERIFIED";
++    public const string RequesterNotFound = "REQUESTER_NOT_FOUND";
++
+     public async Task<Result<CaseResponseDto>> Handle(CreateCaseCommand request, CancellationToken ct)
+     {
++        // بوابة الهوية: إرسال حالة جديدة محتاج هوية مؤكدة من الحكيم.
++        // الحكيم مستثنى لأنه هو المراجع نفسه.
++        var requester = await userRepository.GetByIdAsync(request.CreatedBy, ct);
++        if (requester is null)
++            return Result<CaseResponseDto>.Failure(RequesterNotFound, "المستخدم مش موجود.");
++
++        var requesterRoles = await userRepository.GetRolesAsync(request.CreatedBy, ct);
++        var isHakim = requesterRoles.Contains(CaseAccess.HakimRole);
++
++        if (!isHakim && !requester.IsIdentityVerified)
++            return Result<CaseResponseDto>.Failure(IdentityNotVerified,
++                "لازم تأكيد هويتك بصورة البطاقة قبل إرسال أول حالة.");
++
+         Location? location = null;
+         if (request.Latitude != 0 || request.Longitude != 0)
+         {
+diff --git a/Tawasol.Application/Features/Users/Commands/ReviewIdentity/ReviewIdentityCommand.cs b/Tawasol.Application/Features/Users/Commands/ReviewIdentity/ReviewIdentityCommand.cs
+new file mode 100644
+index 0000000..1295eee
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Commands/ReviewIdentity/ReviewIdentityCommand.cs
+@@ -0,0 +1,9 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
++
++namespace Tawasol.Application.Features.Users.Commands.ReviewIdentity;
++
++// قرار الحكيم في صورة البطاقة: موافقة أو رفض بسبب اختياري
++public record ReviewIdentityCommand(Guid UserId, bool Approve, string? Reason, Guid ReviewerId)
++    : IRequest<Result<ReviewIdentityResponseDto>>;
+diff --git a/Tawasol.Application/Features/Users/Commands/ReviewIdentity/ReviewIdentityCommandHandler.cs b/Tawasol.Application/Features/Users/Commands/ReviewIdentity/ReviewIdentityCommandHandler.cs
+new file mode 100644
+index 0000000..228006c
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Commands/ReviewIdentity/ReviewIdentityCommandHandler.cs
+@@ -0,0 +1,43 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Exceptions;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++
++namespace Tawasol.Application.Features.Users.Commands.ReviewIdentity;
++
++public class ReviewIdentityCommandHandler(
++    IUserRepository userRepository,
++    IUnitOfWork unitOfWork)
++    : IRequestHandler<ReviewIdentityCommand, Result<ReviewIdentityResponseDto>>
++{
++    public const string UserNotFound = "USER_NOT_FOUND";
++    public const string NotPending = "IDENTITY_NOT_PENDING";
++
++    public async Task<Result<ReviewIdentityResponseDto>> Handle(ReviewIdentityCommand request, CancellationToken ct)
++    {
++        var user = await userRepository.GetByIdAsync(request.UserId, ct);
++        if (user is null)
++            return Result<ReviewIdentityResponseDto>.Failure(UserNotFound, "المستخدم مش موجود.");
++
++        if (user.IdentityStatus != UserIdentityStatus.Pending)
++            return Result<ReviewIdentityResponseDto>.Failure(NotPending,
++                "مفيش صورة بطاقة مستنية مراجعة للمستخدم ده.");
++
++        try
++        {
++            user.ReviewIdentity(request.Approve, request.Reason, request.ReviewerId, DateTime.UtcNow);
++        }
++        catch (DomainException ex)
++        {
++            return Result<ReviewIdentityResponseDto>.Failure(NotPending, ex.Message);
++        }
++
++        await unitOfWork.SaveChangesAsync(ct);
++
++        return Result<ReviewIdentityResponseDto>.Success(new ReviewIdentityResponseDto(
++            user.Id, user.IdentityStatus.ToString(), user.IdentityRejectedReason));
++    }
++}
+diff --git a/Tawasol.Application/Features/Users/Commands/SubmitIdentity/SubmitIdentityCommand.cs b/Tawasol.Application/Features/Users/Commands/SubmitIdentity/SubmitIdentityCommand.cs
+new file mode 100644
+index 0000000..45e97c5
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Commands/SubmitIdentity/SubmitIdentityCommand.cs
+@@ -0,0 +1,11 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
++using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
++
++namespace Tawasol.Application.Features.Users.Commands.SubmitIdentity;
++
++// رفع صورة البطاقة: للمستخدم المسجل بس، والصورة بتتربط بحسابه.
++// من NotSubmitted أو بعد رفض؛ المستني للمراجعة أو المؤكد مايقدروش يستبدلوا.
++public record SubmitIdentityCommand(Guid UserId, FileModel Image)
++    : IRequest<Result<SubmitIdentityResponseDto>>;
+diff --git a/Tawasol.Application/Features/Users/Commands/SubmitIdentity/SubmitIdentityCommandHandler.cs b/Tawasol.Application/Features/Users/Commands/SubmitIdentity/SubmitIdentityCommandHandler.cs
+new file mode 100644
+index 0000000..7f7ce50
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Commands/SubmitIdentity/SubmitIdentityCommandHandler.cs
+@@ -0,0 +1,80 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Common.Uploads;
++using Tawasol.Application.DTOs.Users;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Exceptions;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++
++namespace Tawasol.Application.Features.Users.Commands.SubmitIdentity;
++
++// نفس منظومة الإيصالات (B123): البصمة هي اللي بتحدد النوع والامتداد،
++// والحد بيتحدد من النوع الحقيقي. الاختلاف الوحيد: صورة البطاقة صورة بس، مش PDF.
++public class SubmitIdentityCommandHandler(
++    IUserRepository userRepository,
++    IFileService fileService,
++    IUnitOfWork unitOfWork)
++    : IRequestHandler<SubmitIdentityCommand, Result<SubmitIdentityResponseDto>>
++{
++    // مجلد خاص لصور البطاقات، منفصل عن receipts وcases
++    public const string IdentityFolder = "identity";
++
++    // أكواد الأخطاء اللي الـendpoint بيحوّلها لكود HTTP واضح
++    public const string UserNotFound = "USER_NOT_FOUND";
++    public const string UnderReview = "IDENTITY_UNDER_REVIEW";
++    public const string AlreadyVerified = "IDENTITY_ALREADY_VERIFIED";
++    public const string InvalidRequest = "IDENTITY_INVALID_REQUEST";
++    public const string ImageInvalid = "IDENTITY_IMAGE_INVALID";
++    public const string NotAnImage = "IDENTITY_IMAGE_NOT_IMAGE";
++
++    private static readonly string[] ImageContentTypes = { "image/jpeg", "image/png" };
++
++    public async Task<Result<SubmitIdentityResponseDto>> Handle(SubmitIdentityCommand request, CancellationToken ct)
++    {
++        var user = await userRepository.GetByIdAsync(request.UserId, ct);
++        if (user is null)
++            return Result<SubmitIdentityResponseDto>.Failure(UserNotFound, "المستخدم مش موجود.");
++
++        // الحالة بتتفحص قبل ما الملف يتحفظ، عشان مايتسابش ملف يتيم على السيرفر
++        if (user.IdentityStatus == UserIdentityStatus.Pending)
++            return Result<SubmitIdentityResponseDto>.Failure(UnderReview,
++                "صورة البطاقة مستنية مراجعة الحكيم، مش هينفع ترفع غيرها دلوقتي.");
++
++        if (user.IdentityStatus == UserIdentityStatus.Verified)
++            return Result<SubmitIdentityResponseDto>.Failure(AlreadyVerified,
++                "هويتك متأكدة بالفعل.");
++
++        SavedFile saved;
++        try
++        {
++            saved = await fileService.SaveSniffedFileAsync(
++                request.Image.Stream, request.Image.FileName, IdentityFolder, ct);
++        }
++        catch (DomainException ex)
++        {
++            return Result<SubmitIdentityResponseDto>.Failure(ImageInvalid, UploadErrors.ToArabic(ex));
++        }
++
++        // البصمة بتقبل PDF كمان (زي الإيصالات)؛ صورة البطاقة لازم تكون صورة
++        if (!ImageContentTypes.Contains(saved.ContentType, StringComparer.OrdinalIgnoreCase))
++        {
++            fileService.DeleteFile(saved.Path);
++            return Result<SubmitIdentityResponseDto>.Failure(NotAnImage,
++                "صورة البطاقة لازم تكون صورة JPG أو PNG.");
++        }
++
++        // الصورة القديمة (بعد رفض) بتتشال بعد ما الجديدة اتحفظت بنجاح
++        var previousImage = user.IdentityImageUrl;
++
++        user.SubmitIdentity(saved.Path, saved.ContentType, DateTime.UtcNow);
++        await unitOfWork.SaveChangesAsync(ct);
++
++        if (!string.IsNullOrEmpty(previousImage) && previousImage != saved.Path)
++            fileService.DeleteFile(previousImage);
++
++        return Result<SubmitIdentityResponseDto>.Success(
++            new SubmitIdentityResponseDto(user.Id, user.IdentityStatus.ToString()));
++    }
++}
+diff --git a/Tawasol.Application/Features/Users/Queries/GetPendingIdentities/GetPendingIdentitiesQuery.cs b/Tawasol.Application/Features/Users/Queries/GetPendingIdentities/GetPendingIdentitiesQuery.cs
+new file mode 100644
+index 0000000..2d5ab8a
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Queries/GetPendingIdentities/GetPendingIdentitiesQuery.cs
+@@ -0,0 +1,8 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
++
++namespace Tawasol.Application.Features.Users.Queries.GetPendingIdentities;
++
++// طابور مراجعة الهوية عند الحكيم: كل اللي رفعوا صورة بطاقة ومستنيين قرار
++public record GetPendingIdentitiesQuery : IRequest<Result<List<PendingIdentityDto>>>;
+diff --git a/Tawasol.Application/Features/Users/Queries/GetPendingIdentities/GetPendingIdentitiesQueryHandler.cs b/Tawasol.Application/Features/Users/Queries/GetPendingIdentities/GetPendingIdentitiesQueryHandler.cs
+new file mode 100644
+index 0000000..9bcb7df
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Queries/GetPendingIdentities/GetPendingIdentitiesQueryHandler.cs
+@@ -0,0 +1,30 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Interfaces.Repositories;
++
++namespace Tawasol.Application.Features.Users.Queries.GetPendingIdentities;
++
++public class GetPendingIdentitiesQueryHandler(IUserRepository userRepository)
++    : IRequestHandler<GetPendingIdentitiesQuery, Result<List<PendingIdentityDto>>>
++{
++    public async Task<Result<List<PendingIdentityDto>>> Handle(GetPendingIdentitiesQuery request, CancellationToken ct)
++    {
++        var users = await userRepository.GetByStatusAsync(UserIdentityStatus.Pending, ct);
++
++        // الأقدم الأول: اللي مستني أطول وقت يتراجع الأول
++        var dtos = users
++            .OrderBy(u => u.IdentitySubmittedAt ?? DateTime.MinValue)
++            .Select(u => new PendingIdentityDto(
++                u.Id,
++                u.FullName,
++                u.PhoneNumber ?? string.Empty,
++                u.IdentityImageUrl,
++                u.IdentityImageContentType,
++                u.IdentitySubmittedAt))
++            .ToList();
++
++        return Result<List<PendingIdentityDto>>.Success(dtos);
++    }
++}
+diff --git a/Tawasol.Application/Features/Users/Queries/GetUserProfile/GetUserProfileQueryHandler.cs b/Tawasol.Application/Features/Users/Queries/GetUserProfile/GetUserProfileQueryHandler.cs
+index f66e199..dd4cd58 100644
+--- a/Tawasol.Application/Features/Users/Queries/GetUserProfile/GetUserProfileQueryHandler.cs
++++ b/Tawasol.Application/Features/Users/Queries/GetUserProfile/GetUserProfileQueryHandler.cs
+@@ -39,6 +39,8 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
+                 user.Points,
+                 user.GetTitle(),
+                 roles.FirstOrDefault() ?? nameof(UserRole.GeneralUser),
++                user.IdentityStatus.ToString(),
++                user.IdentityRejectedReason,
+                 donationsCount,
+                 badges,
+                 ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration));
+diff --git a/Tawasol.Domain/Entities/User.cs b/Tawasol.Domain/Entities/User.cs
+index fb25e5f..413b2ab 100644
+--- a/Tawasol.Domain/Entities/User.cs
++++ b/Tawasol.Domain/Entities/User.cs
+@@ -1,4 +1,5 @@
+ using Microsoft.AspNetCore.Identity;
++using Tawasol.Domain.Enums;
+ using Tawasol.Domain.Exceptions;
+ 
+ namespace Tawasol.Domain.Entities;
+@@ -73,6 +74,72 @@ public class User : IdentityUser<Guid>
+         VerifiedDeliveriesCount++;
+     }
+ 
++    // ===== تأكيد الهوية (صورة البطاقة) =====
++    // إجباري قبل إرسال أول حالة، والمراجعة للحكيم.
++    public UserIdentityStatus IdentityStatus { get; private set; } = UserIdentityStatus.NotSubmitted;
++
++    // مسار صورة البطاقة (/uploads/identity/<guid>.<ext>) ونوعها الحقيقي.
++    // الصورة خاصة: الحكيم وصاحبها بس (FileAccessService)، ومش بتظهر في أي رد.
++    public string? IdentityImageUrl { get; private set; }
++    public string? IdentityImageContentType { get; private set; }
++
++    public DateTime? IdentitySubmittedAt { get; private set; }
++    public DateTime? IdentityReviewedAt { get; private set; }
++    public Guid? IdentityReviewedBy { get; private set; }
++    public string? IdentityRejectedReason { get; private set; }
++
++    public bool IsIdentityVerified => IdentityStatus == UserIdentityStatus.Verified;
++
++    // رفع صورة البطاقة: من NotSubmitted أو بعد رفض. اللي مستني المراجعة أو المؤكد
++    // مايقدروش يستبدلوا الصورة، عشان الحكيم مايوافقش على صورة غير اللي شافها.
++    public void SubmitIdentity(string imageUrl, string contentType, DateTime submittedAt)
++    {
++        if (IdentityStatus == UserIdentityStatus.Pending)
++            throw new DomainException("صورة البطاقة مستنية مراجعة الحكيم، مش هينفع ترفع غيرها دلوقتي.");
++
++        if (IdentityStatus == UserIdentityStatus.Verified)
++            throw new DomainException("هويتك متأكدة بالفعل.");
++
++        if (string.IsNullOrWhiteSpace(imageUrl))
++            throw new DomainException("مسار صورة البطاقة مطلوب.");
++
++        if (string.IsNullOrWhiteSpace(contentType))
++            throw new DomainException("نوع صورة البطاقة مطلوب.");
++
++        IdentityImageUrl = imageUrl.Trim();
++        IdentityImageContentType = contentType.Trim();
++        IdentitySubmittedAt = submittedAt;
++        IdentityStatus = UserIdentityStatus.Pending;
++
++        // الرفض القديم بيتشال مع الصورة الجديدة
++        IdentityRejectedReason = null;
++        IdentityReviewedAt = null;
++        IdentityReviewedBy = null;
++    }
++
++    // قرار الحكيم: موافقة أو رفض بسبب اختياري
++    public void ReviewIdentity(bool approved, string? rejectionReason, Guid reviewerId, DateTime reviewedAt)
++    {
++        if (IdentityStatus != UserIdentityStatus.Pending)
++            throw new DomainException("مفيش صورة بطاقة مستنية مراجعة.");
++
++        if (reviewerId == Guid.Empty)
++            throw new DomainException("مراجع الهوية مطلوب.");
++
++        IdentityReviewedAt = reviewedAt;
++        IdentityReviewedBy = reviewerId;
++
++        if (approved)
++        {
++            IdentityStatus = UserIdentityStatus.Verified;
++            IdentityRejectedReason = null;
++            return;
++        }
++
++        IdentityStatus = UserIdentityStatus.Rejected;
++        IdentityRejectedReason = string.IsNullOrWhiteSpace(rejectionReason) ? null : rejectionReason.Trim();
++    }
++
+     public void Deactivate()
+     {
+         IsActive = false;
+diff --git a/Tawasol.Domain/Enums/UserIdentityStatus.cs b/Tawasol.Domain/Enums/UserIdentityStatus.cs
+new file mode 100644
+index 0000000..0c2b42c
+--- /dev/null
++++ b/Tawasol.Domain/Enums/UserIdentityStatus.cs
+@@ -0,0 +1,18 @@
++namespace Tawasol.Domain.Enums;
++
++// حالة تأكيد هوية المستخدم بصورة البطاقة. الحكيم هو اللي بيوافق أو يرفض،
++// والحالة المؤكدة هي البوابة قبل إرسال أول حالة.
++public enum UserIdentityStatus
++{
++    // لسه ما رفعش صورة البطاقة (البداية لكل حساب، قديم أو جديد)
++    NotSubmitted = 0,
++
++    // رفع الصورة ومستني مراجعة الحكيم
++    Pending = 1,
++
++    // الحكيم أكد الهوية
++    Verified = 2,
++
++    // الحكيم رفض الصورة، والمستخدم يقدر يرفع غيرها
++    Rejected = 3
++}
+diff --git a/Tawasol.Domain/Interfaces/Repositories/IUserRepository.cs b/Tawasol.Domain/Interfaces/Repositories/IUserRepository.cs
+index aa2fef4..152b396 100644
+--- a/Tawasol.Domain/Interfaces/Repositories/IUserRepository.cs
++++ b/Tawasol.Domain/Interfaces/Repositories/IUserRepository.cs
+@@ -7,6 +7,9 @@ public interface IUserRepository
+     Task<User?> GetByIdAsync(Guid id, CancellationToken ct = default);
+     Task<List<User>> GetAllAsync(CancellationToken ct = default);
+     Task<User?> GetByPhoneAsync(string phone, CancellationToken ct = default);
++
++    // كل المستخدمين في حالة هوية معينة: طابور مراجعة الحكيم بيدور على Pending
++    Task<List<User>> GetByStatusAsync(Tawasol.Domain.Enums.UserIdentityStatus status, CancellationToken ct = default);
+     Task<List<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken ct = default);
+     Task AddAsync(User user, CancellationToken ct = default);
+     Task<IList<string>> GetRolesAsync(Guid userId, CancellationToken ct = default);
+diff --git a/Tawasol.Infrastructure/Migrations/20261212151708_AddUserIdentityVerification.Designer.cs b/Tawasol.Infrastructure/Migrations/20261212151708_AddUserIdentityVerification.Designer.cs
+new file mode 100644
+index 0000000..ee67f9e
+--- /dev/null
++++ b/Tawasol.Infrastructure/Migrations/20261212151708_AddUserIdentityVerification.Designer.cs
+@@ -0,0 +1,1114 @@
++﻿// <auto-generated />
++using System;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Metadata;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
++using Tawasol.Infrastructure.Persistence;
++
++#nullable disable
++
++namespace Tawasol.Infrastructure.Migrations
++{
++    [DbContext(typeof(AppDbContext))]
++    [Migration("20261212151708_AddUserIdentityVerification")]
++    partial class AddUserIdentityVerification
++    {
++        /// <inheritdoc />
++        protected override void BuildTargetModel(ModelBuilder modelBuilder)
++        {
++#pragma warning disable 612, 618
++            modelBuilder
++                .HasAnnotation("ProductVersion", "10.0.7")
++                .HasAnnotation("Relational:MaxIdentifierLength", 128);
++
++            SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("ConcurrencyStamp")
++                        .IsConcurrencyToken()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Name")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("NormalizedName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("NormalizedName")
++                        .IsUnique()
++                        .HasDatabaseName("RoleNameIndex")
++                        .HasFilter("[NormalizedName] IS NOT NULL");
++
++                    b.ToTable("AspNetRoles", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("int");
++
++                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
++
++                    b.Property<string>("ClaimType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ClaimValue")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("RoleId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("RoleId");
++
++                    b.ToTable("AspNetRoleClaims", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("int");
++
++                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
++
++                    b.Property<string>("ClaimType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ClaimValue")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("AspNetUserClaims", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++                {
++                    b.Property<string>("LoginProvider")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("ProviderKey")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("ProviderDisplayName")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("LoginProvider", "ProviderKey");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("AspNetUserLogins", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++                {
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("RoleId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("UserId", "RoleId");
++
++                    b.HasIndex("RoleId");
++
++                    b.ToTable("AspNetUserRoles", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++                {
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("LoginProvider")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("Name")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("Value")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.HasKey("UserId", "LoginProvider", "Name");
++
++                    b.ToTable("AspNetUserTokens", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.AppSetting", b =>
++                {
++                    b.Property<string>("Key")
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<DateTime>("UpdatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("UpdatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Value")
++                        .IsRequired()
++                        .HasMaxLength(2000)
++                        .HasColumnType("nvarchar(2000)");
++
++                    b.HasKey("Key");
++
++                    b.ToTable("AppSettings", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ApprovedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("ApprovedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("CaseType")
++                        .HasMaxLength(50)
++                        .HasColumnType("int");
++
++                    b.Property<DateTime?>("ClosedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("ClosedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("CollectedAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("CompletionNote")
++                        .HasMaxLength(2000)
++                        .HasColumnType("nvarchar(2000)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid>("CreatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("Deadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ExtraDetails")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("FulfilledAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("HideContact")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("HideName")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("IsPublished")
++                        .HasColumnType("bit");
++
++                    b.Property<decimal>("PledgedAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<int?>("Priority")
++                        .HasColumnType("int");
++
++                    b.Property<DateTime?>("RejectedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("RejectedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Status")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("nvarchar(30)");
++
++                    b.Property<decimal>("TargetAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("Title")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CreatedBy");
++
++                    b.HasIndex("Status", "CreatedAt");
++
++                    b.ToTable("Cases");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseAttachment", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("FileName")
++                        .IsRequired()
++                        .HasMaxLength(255)
++                        .HasColumnType("nvarchar(255)");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("FileType")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<bool>("IsDefault")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("OriginalFileName")
++                        .HasMaxLength(255)
++                        .HasColumnType("nvarchar(255)");
++
++                    b.Property<string>("OriginalFilePath")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("OriginalFileType")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<int>("SortOrder")
++                        .HasColumnType("int");
++
++                    b.Property<DateTime>("UploadDate")
++                        .HasColumnType("datetime2");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("CaseAttachment");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseEvent", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("ActorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("ActorRole")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Data")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid?>("EntityId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("EntityType")
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<string>("EventType")
++                        .IsRequired()
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<string>("FromStatus")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.Property<DateTime>("OccurredAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Summary")
++                        .IsRequired()
++                        .HasMaxLength(512)
++                        .HasColumnType("nvarchar(512)");
++
++                    b.Property<string>("ToStatus")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("ActorId");
++
++                    b.HasIndex("CaseId", "OccurredAt");
++
++                    b.ToTable("CaseEvents", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseItem", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<int>("FulfilledAmount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<int>("PledgedAmount")
++                        .HasColumnType("int");
++
++                    b.Property<int>("Status")
++                        .HasColumnType("int");
++
++                    b.Property<int>("TargetAmount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("CaseItems");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Donation", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal?>("Amount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("CaseItemId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ConfirmDeadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("DonationPurpose")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("DonorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ExtendedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime?>("FinalReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("GuestFingerprint")
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<bool>("IsAnonymous")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("IsGuestDonation")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("ProofPictureUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ReceiptContentType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReceiptUploadedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("ReceiptUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ReferenceCode")
++                        .HasMaxLength(8)
++                        .HasColumnType("nvarchar(8)");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Status")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid?>("WalletId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.HasIndex("DonorId");
++
++                    b.HasIndex("ReferenceCode")
++                        .IsUnique()
++                        .HasFilter("[ReferenceCode] IS NOT NULL");
++
++                    b.HasIndex("GuestFingerprint", "CreatedAt");
++
++                    b.ToTable("Donations");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.InKindDonation", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseItemId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("DeliveryPhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("DonorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("EvidencePhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("FinalReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("IsAnonymous")
++                        .HasColumnType("bit");
++
++                    b.Property<int>("ItemCondition")
++                        .HasColumnType("int");
++
++                    b.Property<bool>("LocationVerificationSkipped")
++                        .HasColumnType("bit");
++
++                    b.Property<DateTime?>("ProofDeadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("ProofPhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ProofSubmittedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Quantity")
++                        .HasColumnType("int");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Status")
++                        .HasColumnType("int");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseItemId", "Status");
++
++                    b.ToTable("InKindDonations");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("IsRead")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("Message")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Title")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("Notifications");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.PendingFileDeletion", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("Attempts")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("LastError")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CreatedAt");
++
++                    b.ToTable("PendingFileDeletions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.PointsTransaction", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Points")
++                        .HasColumnType("int");
++
++                    b.Property<int>("Reason")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("ReferenceId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int?>("ReferenceType")
++                        .HasColumnType("int");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("UserId", "CreatedAt");
++
++                    b.ToTable("PointsTransactions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.RefreshToken", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime>("ExpiresAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime?>("RevokedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("TokenHash")
++                        .IsRequired()
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("TokenHash")
++                        .IsUnique();
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("RefreshTokens");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Transaction", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("Amount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<int>("Type")
++                        .HasColumnType("int");
++
++                    b.Property<Guid>("WalletId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("WalletId");
++
++                    b.ToTable("Transactions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.User", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("AccessFailedCount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("ConcurrencyStamp")
++                        .IsConcurrencyToken()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("DeviceToken")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Email")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<bool>("EmailConfirmed")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("FullName")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("nvarchar(150)");
++
++                    b.Property<string>("IdentityImageContentType")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<string>("IdentityImageUrl")
++                        .HasMaxLength(300)
++                        .HasColumnType("nvarchar(300)");
++
++                    b.Property<string>("IdentityRejectedReason")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<DateTime?>("IdentityReviewedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("IdentityReviewedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("IdentityStatus")
++                        .IsRequired()
++                        .ValueGeneratedOnAdd()
++                        .HasMaxLength(20)
++                        .HasColumnType("nvarchar(20)")
++                        .HasDefaultValue("NotSubmitted");
++
++                    b.Property<DateTime?>("IdentitySubmittedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("LockoutEnabled")
++                        .HasColumnType("bit");
++
++                    b.Property<DateTimeOffset?>("LockoutEnd")
++                        .HasColumnType("datetimeoffset");
++
++                    b.Property<string>("NormalizedEmail")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("NormalizedUserName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("PasswordHash")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("PhoneNumber")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("nvarchar(20)");
++
++                    b.Property<bool>("PhoneNumberConfirmed")
++                        .HasColumnType("bit");
++
++                    b.Property<int>("Points")
++                        .HasColumnType("int");
++
++                    b.Property<string>("SecurityStamp")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<bool>("TwoFactorEnabled")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("UserName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<int>("VerifiedDeliveriesCount")
++                        .HasColumnType("int");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("IdentityStatus");
++
++                    b.HasIndex("NormalizedEmail")
++                        .HasDatabaseName("EmailIndex");
++
++                    b.HasIndex("NormalizedUserName")
++                        .IsUnique()
++                        .HasDatabaseName("UserNameIndex")
++                        .HasFilter("[NormalizedUserName] IS NOT NULL");
++
++                    b.HasIndex("PhoneNumber")
++                        .IsUnique();
++
++                    b.ToTable("AspNetUsers", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("FieldNotes")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<bool>("IsUrgent")
++                        .HasColumnType("bit");
++
++                    b.Property<Guid>("ResearcherId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("VerificationReports");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReportAttachment", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("VerificationReportId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("VerificationReportId");
++
++                    b.ToTable("VerificationReportsAttachments", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Wallet", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("Balance")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("Category")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("nvarchar(30)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("Category")
++                        .IsUnique();
++
++                    b.ToTable("Wallets");
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++                {
++                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                        .WithMany()
++                        .HasForeignKey("RoleId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++                {
++                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                        .WithMany()
++                        .HasForeignKey("RoleId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("CreatedBy")
++                        .OnDelete(DeleteBehavior.Restrict)
++                        .IsRequired();
++
++                    b.OwnsOne("Tawasol.Domain.ValueObjects.Location", "Location", b1 =>
++                        {
++                            b1.Property<Guid>("CaseId")
++                                .HasColumnType("uniqueidentifier");
++
++                            b1.Property<double>("Latitude")
++                                .HasColumnType("float")
++                                .HasColumnName("Location_Latitude");
++
++                            b1.Property<double>("Longitude")
++                                .HasColumnType("float")
++                                .HasColumnName("Location_Longitude");
++
++                            b1.HasKey("CaseId");
++
++                            b1.ToTable("Cases");
++
++                            b1.WithOwner()
++                                .HasForeignKey("CaseId");
++                        });
++
++                    b.Navigation("Location");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseAttachment", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Attachments")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseEvent", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany()
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseItem", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Items")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Donation", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Donations")
++                        .HasForeignKey("CaseId");
++
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("DonorId")
++                        .OnDelete(DeleteBehavior.Restrict);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.RefreshToken", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Transaction", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Wallet", "Wallet")
++                        .WithMany()
++                        .HasForeignKey("WalletId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Wallet");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("VerificationReports")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReportAttachment", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.VerificationReport", null)
++                        .WithMany("Attachments")
++                        .HasForeignKey("VerificationReportId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.Navigation("Attachments");
++
++                    b.Navigation("Donations");
++
++                    b.Navigation("Items");
++
++                    b.Navigation("VerificationReports");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.Navigation("Attachments");
++                });
++#pragma warning restore 612, 618
++        }
++    }
++}
+diff --git a/Tawasol.Infrastructure/Migrations/20261212151708_AddUserIdentityVerification.cs b/Tawasol.Infrastructure/Migrations/20261212151708_AddUserIdentityVerification.cs
+new file mode 100644
+index 0000000..fb6a410
+--- /dev/null
++++ b/Tawasol.Infrastructure/Migrations/20261212151708_AddUserIdentityVerification.cs
+@@ -0,0 +1,103 @@
++using System;
++using Microsoft.EntityFrameworkCore.Migrations;
++
++#nullable disable
++
++namespace Tawasol.Infrastructure.Migrations
++{
++    /// <inheritdoc />
++    public partial class AddUserIdentityVerification : Migration
++    {
++        /// <inheritdoc />
++        protected override void Up(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.AddColumn<string>(
++                name: "IdentityImageContentType",
++                table: "AspNetUsers",
++                type: "nvarchar(100)",
++                maxLength: 100,
++                nullable: true);
++
++            migrationBuilder.AddColumn<string>(
++                name: "IdentityImageUrl",
++                table: "AspNetUsers",
++                type: "nvarchar(300)",
++                maxLength: 300,
++                nullable: true);
++
++            migrationBuilder.AddColumn<string>(
++                name: "IdentityRejectedReason",
++                table: "AspNetUsers",
++                type: "nvarchar(500)",
++                maxLength: 500,
++                nullable: true);
++
++            migrationBuilder.AddColumn<DateTime>(
++                name: "IdentityReviewedAt",
++                table: "AspNetUsers",
++                type: "datetime2",
++                nullable: true);
++
++            migrationBuilder.AddColumn<Guid>(
++                name: "IdentityReviewedBy",
++                table: "AspNetUsers",
++                type: "uniqueidentifier",
++                nullable: true);
++
++            migrationBuilder.AddColumn<string>(
++                name: "IdentityStatus",
++                table: "AspNetUsers",
++                type: "nvarchar(20)",
++                maxLength: 20,
++                nullable: false,
++                defaultValue: "NotSubmitted");
++
++            migrationBuilder.AddColumn<DateTime>(
++                name: "IdentitySubmittedAt",
++                table: "AspNetUsers",
++                type: "datetime2",
++                nullable: true);
++
++            migrationBuilder.CreateIndex(
++                name: "IX_AspNetUsers_IdentityStatus",
++                table: "AspNetUsers",
++                column: "IdentityStatus");
++        }
++
++        /// <inheritdoc />
++        protected override void Down(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.DropIndex(
++                name: "IX_AspNetUsers_IdentityStatus",
++                table: "AspNetUsers");
++
++            migrationBuilder.DropColumn(
++                name: "IdentityImageContentType",
++                table: "AspNetUsers");
++
++            migrationBuilder.DropColumn(
++                name: "IdentityImageUrl",
++                table: "AspNetUsers");
++
++            migrationBuilder.DropColumn(
++                name: "IdentityRejectedReason",
++                table: "AspNetUsers");
++
++            migrationBuilder.DropColumn(
++                name: "IdentityReviewedAt",
++                table: "AspNetUsers");
++
++            migrationBuilder.DropColumn(
++                name: "IdentityReviewedBy",
++                table: "AspNetUsers");
++
++            migrationBuilder.DropColumn(
++                name: "IdentityStatus",
++                table: "AspNetUsers");
++
++            migrationBuilder.DropColumn(
++                name: "IdentitySubmittedAt",
++                table: "AspNetUsers");
++        }
++    }
++}
+diff --git a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
+index 8910a02..7d89eaf 100644
+--- a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
++++ b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
+@@ -762,6 +762,34 @@ namespace Tawasol.Infrastructure.Migrations
+                         .HasMaxLength(150)
+                         .HasColumnType("nvarchar(150)");
+ 
++                    b.Property<string>("IdentityImageContentType")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<string>("IdentityImageUrl")
++                        .HasMaxLength(300)
++                        .HasColumnType("nvarchar(300)");
++
++                    b.Property<string>("IdentityRejectedReason")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<DateTime?>("IdentityReviewedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("IdentityReviewedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("IdentityStatus")
++                        .IsRequired()
++                        .ValueGeneratedOnAdd()
++                        .HasMaxLength(20)
++                        .HasColumnType("nvarchar(20)")
++                        .HasDefaultValue("NotSubmitted");
++
++                    b.Property<DateTime?>("IdentitySubmittedAt")
++                        .HasColumnType("datetime2");
++
+                     b.Property<bool>("IsActive")
+                         .HasColumnType("bit");
+ 
+@@ -808,6 +836,8 @@ namespace Tawasol.Infrastructure.Migrations
+ 
+                     b.HasKey("Id");
+ 
++                    b.HasIndex("IdentityStatus");
++
+                     b.HasIndex("NormalizedEmail")
+                         .HasDatabaseName("EmailIndex");
+ 
+diff --git a/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs b/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
+index ac6edb7..bb821f5 100644
+--- a/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
++++ b/Tawasol.Infrastructure/Persistence/Configurations/UserConfiguration.cs
+@@ -9,7 +9,28 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
+     public void Configure(EntityTypeBuilder<User> builder)
+     {
+         builder.HasKey(u => u.Id);
+-        
++
++        // ===== تأكيد الهوية (صورة البطاقة) =====
++        // الحالة نص مقروء زي باقي الحالات في المشروع، وصورة البطاقة مسارها بس
++        // (الملف نفسه في /uploads/identity)، ومفيش أي حقل بيظهر في الردود العامة.
++        builder.Property(u => u.IdentityStatus)
++            .HasConversion<string>()
++            .HasMaxLength(20)
++            .HasDefaultValue(Domain.Enums.UserIdentityStatus.NotSubmitted)
++            .IsRequired();
++
++        builder.Property(u => u.IdentityImageUrl)
++            .HasMaxLength(300);
++
++        builder.Property(u => u.IdentityImageContentType)
++            .HasMaxLength(100);
++
++        builder.Property(u => u.IdentityRejectedReason)
++            .HasMaxLength(500);
++
++        // طابور المراجعة بيدور على Pending، والفهرس بيسرعه
++        builder.HasIndex(u => u.IdentityStatus);
++
+         builder.Property(u => u.FullName)
+             .IsRequired()
+             .HasMaxLength(150);
+diff --git a/Tawasol.Infrastructure/Persistence/Repositories/UserRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/UserRepository.cs
+index 0245a63..d2bed22 100644
+--- a/Tawasol.Infrastructure/Persistence/Repositories/UserRepository.cs
++++ b/Tawasol.Infrastructure/Persistence/Repositories/UserRepository.cs
+@@ -51,6 +51,13 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
+         return await userManager.GetRolesAsync(user);
+     }
+ 
++    public async Task<List<User>> GetByStatusAsync(Tawasol.Domain.Enums.UserIdentityStatus status, CancellationToken ct = default)
++    {
++        return await context.Users
++            .Where(u => u.IdentityStatus == status)
++            .ToListAsync(ct);
++    }
++
+     public async Task UpdateAsync(User user)
+     {
+         // 🚀 تشغيل الـ Async الحقيقي وحماية الـ Threads من الـ Block
+diff --git a/Tawasol.Infrastructure/Services/FileAccessService.cs b/Tawasol.Infrastructure/Services/FileAccessService.cs
+index 604704a..122a77b 100644
+--- a/Tawasol.Infrastructure/Services/FileAccessService.cs
++++ b/Tawasol.Infrastructure/Services/FileAccessService.cs
+@@ -85,6 +85,16 @@ public class FileAccessService(AppDbContext context) : IFileAccessService
+         if (inKindDonor.HasValue)
+             return (userId.HasValue && inKindDonor.Value == userId.Value) || CaseAccess.IsResearcher(role);
+ 
++        // صورة بطاقة المستخدم: صاحبها بس (والحكيم اتفحص فوق).
++        // الصورة دي فيها بيانات هوية، فمش بتتفتح لأي حد تاني ولا في أي رد عام.
++        var identityOwner = await context.Users.AsNoTracking()
++            .Where(u => u.IdentityImageUrl == stored)
++            .Select(u => (Guid?)u.Id)
++            .FirstOrDefaultAsync(ct);
++
++        if (identityOwner.HasValue)
++            return userId.HasValue && identityOwner.Value == userId.Value;
++
+         // ملف مش مربوط بأي سجل معروف: مرفوض
+         return false;
+     }
+diff --git a/Tawasol.Tests/Application/CreateCaseIdentityGateTests.cs b/Tawasol.Tests/Application/CreateCaseIdentityGateTests.cs
+new file mode 100644
+index 0000000..d28ab7e
+--- /dev/null
++++ b/Tawasol.Tests/Application/CreateCaseIdentityGateTests.cs
+@@ -0,0 +1,124 @@
++using AutoMapper;
++using Moq;
++using Tawasol.Application.DTOs.Cases;
++using Tawasol.Application.Features.Cases.Commands.CreateCase;
 +using Tawasol.Application.Interfaces.Services;
 +using Tawasol.Domain.Entities;
 +using Tawasol.Domain.Enums;
@@ -122,267 +1918,431 @@ index 0000000..db287b6
 +
 +namespace Tawasol.Tests.Application;
 +
-+// تبرع الضيف من غير حالة = تبرع عام للصندوق العام.
-+// من غير caseId مفيش أي استعلام على الحالات، والتبرع بيروح خزنة الصدقة،
-+// ولو الحالة جاية فحصها القديم بيفضل زي ما هو (404 / 409).
-+public class GuestDonateHandlerTests
++// بوابة الهوية: إرسال حالة محتاج هوية مؤكدة من الحكيم.
++// الحكيم مستثنى لأنه هو المراجع نفسه.
++public class CreateCaseIdentityGateTests
 +{
-+    private sealed record Harness(
-+        GuestDonateCommandHandler Handler,
-+        Mock<IDonationRepository> Donations,
-+        Mock<ICaseRepository> Cases,
-+        Mock<ICaseUpdateService> Updates,
-+        Mock<IFileService> Files);
++    private static User NewUser() => new("محمود يوسف", "01000000000");
 +
-+    private static Case PublishedCase()
++    private static (CreateCaseCommandHandler handler, Mock<ICaseRepository> cases) Build(
++        User user, params string[] roles)
 +    {
-+        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
-+        @case.TransitionTo(CaseStatus.Researched);
-+        @case.TransitionTo(CaseStatus.Published);
-+        return @case;
-+    }
-+
-+    private static Harness Build(Case? existingCase = null, int recentGuestDonations = 0)
-+    {
-+        var donations = new Mock<IDonationRepository>();
-+        donations
-+            .Setup(r => r.CountGuestDonationsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(recentGuestDonations);
-+        donations
-+            .Setup(r => r.ReferenceCodeExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(false);
-+        donations
-+            .Setup(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()))
-+            .Returns(Task.CompletedTask);
++        var users = new Mock<IUserRepository>();
++        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(user);
++        users.Setup(r => r.GetRolesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
++             .ReturnsAsync(roles.ToList());
 +
 +        var cases = new Mock<ICaseRepository>();
-+        cases
-+            .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(existingCase);
-+
-+        var files = new Mock<IFileService>();
-+        files
-+            .Setup(f => f.SaveSniffedFileAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(new SavedFile("/uploads/receipts/g1.pdf", "application/pdf"));
++        cases.Setup(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 +
 +        var unitOfWork = new Mock<IUnitOfWork>();
 +        unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 +
++        var files = new Mock<IFileService>();
 +        var updates = new Mock<ICaseUpdateService>();
-+        updates
-+            .Setup(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<Guid?>(), It.IsAny<Guid?>()))
++        updates.Setup(s => s.NotifyCaseCreatedAsync(
++            It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
 +            .Returns(Task.CompletedTask);
 +
-+        var handler = new GuestDonateCommandHandler(
-+            cases.Object, donations.Object, files.Object, unitOfWork.Object, updates.Object,
-+            Options.Create(new DonationOptions()));
++        var mapper = new Mock<IMapper>();
++        mapper.Setup(m => m.Map<CaseResponseDto>(It.IsAny<object>())).Returns(new CaseResponseDto());
 +
-+        return new Harness(handler, donations, cases, updates, files);
++        var handler = new CreateCaseCommandHandler(
++            cases.Object, unitOfWork.Object, mapper.Object, files.Object, updates.Object, users.Object);
++
++        return (handler, cases);
 +    }
 +
-+    [Fact]
-+    public async Task A_guest_donation_without_a_case_becomes_a_general_donation()
++    private static CreateCaseCommand Command(Guid userId) => new()
 +    {
-+        var h = Build();
-+
-+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp"), CancellationToken.None);
-+
-+        Assert.True(result.IsSuccess);
-+        Assert.Equal(6, result.Data!.ReferenceCode.Length);
-+
-+        // مفيش حالة تتقرا أصلاً لما caseId فاضي
-+        h.Cases.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-+
-+        h.Donations.Verify(r => r.AddAsync(
-+            It.Is<Donation>(d =>
-+                d.CaseId == null
-+                && d.IsGuestDonation
-+                && d.DonorId == null
-+                && d.Status == DonationStatus.Pending
-+                && d.Amount == 500m
-+                && d.RequiredWallet() == WalletCategory.SadaqaFund),
-+            It.IsAny<CancellationToken>()), Times.Once);
-+
-+        // الحكيم بس هو اللي بيتبعتله الحدث، ومن غير caseId
-+        h.Updates.Verify(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), 500m, null, null), Times.Once);
-+    }
++        Title = "عملية قلب مفتوح",
++        Description = "وصف",
++        TargetAmount = 10_000m,
++        CaseType = CaseItemType.Monetary,
++        CreatedBy = userId
++    };
 +
 +    [Fact]
-+    public async Task A_guest_donation_on_a_published_case_stays_on_the_case()
++    public async Task A_user_who_never_submitted_an_identity_cannot_send_a_case()
 +    {
-+        var @case = PublishedCase();
-+        var h = Build(@case);
++        var user = NewUser();
++        var (handler, cases) = Build(user, nameof(UserRole.GeneralUser));
 +
-+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
-+
-+        Assert.True(result.IsSuccess);
-+        h.Donations.Verify(r => r.AddAsync(
-+            It.Is<Donation>(d => d.CaseId == @case.Id && d.RequiredWallet() == WalletCategory.CasesFund),
-+            It.IsAny<CancellationToken>()), Times.Once);
-+        h.Updates.Verify(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), 500m, @case.Id, null), Times.Once);
-+    }
-+
-+    [Fact]
-+    public async Task An_unknown_case_is_still_refused()
-+    {
-+        var h = Build(existingCase: null);
-+
-+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.NewGuid(), 500m, "fp"), CancellationToken.None);
++        var result = await handler.Handle(Command(user.Id), CancellationToken.None);
 +
 +        Assert.False(result.IsSuccess);
-+        Assert.Contains(GuestDonateCommandHandler.CaseNotFound, result.Errors!);
-+        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
++        Assert.Contains(CreateCaseCommandHandler.IdentityNotVerified, result.Errors!);
++        cases.Verify(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()), Times.Never);
 +    }
 +
 +    [Fact]
-+    public async Task A_case_that_is_not_published_is_still_refused()
++    public async Task A_user_whose_identity_is_under_review_cannot_send_a_case()
 +    {
-+        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
-+        var h = Build(@case);
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++        var (handler, cases) = Build(user, nameof(UserRole.Researcher));
 +
-+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
++        var result = await handler.Handle(Command(user.Id), CancellationToken.None);
 +
 +        Assert.False(result.IsSuccess);
-+        Assert.Contains(GuestDonateCommandHandler.CaseNotOpen, result.Errors!);
++        Assert.Contains(CreateCaseCommandHandler.IdentityNotVerified, result.Errors!);
++        cases.Verify(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()), Times.Never);
 +    }
 +
 +    [Fact]
-+    public async Task A_general_donation_can_carry_a_receipt()
++    public async Task A_rejected_user_cannot_send_a_case()
 +    {
-+        var h = Build();
-+        var receipt = new FileModel(new MemoryStream(new byte[] { 0x25, 0x50, 0x44, 0x46 }), "transfer.jpg", "application/octet-stream");
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++        user.ReviewIdentity(false, "الصورة مش واضحة", Guid.NewGuid(), DateTime.UtcNow);
++        var (handler, cases) = Build(user, nameof(UserRole.GeneralUser));
 +
-+        var result = await h.Handler.Handle(
-+            new GuestDonateWithReceiptCommand(Guid.Empty, 500m, "fp", receipt), CancellationToken.None);
++        var result = await handler.Handle(Command(user.Id), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(CreateCaseCommandHandler.IdentityNotVerified, result.Errors!);
++    }
++
++    [Fact]
++    public async Task A_verified_user_can_send_a_case()
++    {
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++        user.ReviewIdentity(true, null, Guid.NewGuid(), DateTime.UtcNow);
++        var (handler, cases) = Build(user, nameof(UserRole.GeneralUser));
++
++        var result = await handler.Handle(Command(user.Id), CancellationToken.None);
 +
 +        Assert.True(result.IsSuccess);
-+        h.Files.Verify(f => f.SaveSniffedFileAsync(
-+            It.IsAny<Stream>(), "transfer.jpg", "receipts", It.IsAny<CancellationToken>()), Times.Once);
-+        h.Donations.Verify(r => r.AddAsync(
-+            It.Is<Donation>(d =>
-+                d.CaseId == null
-+                && d.ReceiptUrl == "/uploads/receipts/g1.pdf"
-+                && d.ReceiptContentType == "application/pdf"),
-+            It.IsAny<CancellationToken>()), Times.Once);
++        cases.Verify(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()), Times.Once);
 +    }
 +
 +    [Fact]
-+    public async Task The_daily_cap_still_applies_to_general_donations()
++    public async Task The_hakim_is_not_blocked_by_his_own_identity_status()
 +    {
-+        var h = Build(recentGuestDonations: new DonationOptions().GuestDailyCap);
++        var hakim = NewUser();
++        var (handler, cases) = Build(hakim, nameof(UserRole.Hakim));
 +
-+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp"), CancellationToken.None);
++        var result = await handler.Handle(Command(hakim.Id), CancellationToken.None);
 +
-+        Assert.False(result.IsSuccess);
-+        Assert.Contains(GuestDonateCommandHandler.TooMany, result.Errors!);
-+        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
++        Assert.True(result.IsSuccess);
++        cases.Verify(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()), Times.Once);
 +    }
 +}
-diff --git a/Tawasol.Tests/Domain/GuestDonationTests.cs b/Tawasol.Tests/Domain/GuestDonationTests.cs
-index e32fc3a..44740fc 100644
---- a/Tawasol.Tests/Domain/GuestDonationTests.cs
-+++ b/Tawasol.Tests/Domain/GuestDonationTests.cs
-@@ -44,7 +44,7 @@ public class GuestDonationTests
-     }
- 
-     [Fact]
--    public void A_guest_donation_must_be_on_a_case()
-+    public void A_guest_donation_cannot_target_an_empty_case_id()
-     {
-         Assert.Throws<DomainException>(() => Donation.CreateGuest(500m, Guid.Empty, "482913"));
-     }
-diff --git a/Tawasol.Tests/Domain/GuestGeneralDonationTests.cs b/Tawasol.Tests/Domain/GuestGeneralDonationTests.cs
+diff --git a/Tawasol.Tests/Application/UserIdentityHandlerTests.cs b/Tawasol.Tests/Application/UserIdentityHandlerTests.cs
 new file mode 100644
-index 0000000..6c18e6c
+index 0000000..bcd3968
 --- /dev/null
-+++ b/Tawasol.Tests/Domain/GuestGeneralDonationTests.cs
-@@ -0,0 +1,76 @@
++++ b/Tawasol.Tests/Application/UserIdentityHandlerTests.cs
+@@ -0,0 +1,184 @@
++using Moq;
++using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
++using Tawasol.Application.Features.Users.Commands.ReviewIdentity;
++using Tawasol.Application.Features.Users.Commands.SubmitIdentity;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++using Xunit;
++
++namespace Tawasol.Tests.Application;
++
++// رفع صورة البطاقة ومراجعتها: الملف بيتحفظ في مجلد identity بعد فحص البصمة،
++// والحالة بتتحرك من الدومين. أي رفع في وقت غلط بيترفض قبل ما يتحفظ أي ملف.
++public class UserIdentityHandlerTests
++{
++    private static User NewUser() => new("محمود يوسف", "01000000000");
++
++    private sealed record Harness(
++        SubmitIdentityCommandHandler Submit,
++        Mock<IUserRepository> Users,
++        Mock<IFileService> Files);
++
++    private static Harness Build(User user, string savedContentType = "image/jpeg")
++    {
++        var users = new Mock<IUserRepository>();
++        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
++             .ReturnsAsync(user);
++
++        var files = new Mock<IFileService>();
++        files.Setup(f => f.SaveSniffedFileAsync(
++                 It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
++             .ReturnsAsync(new SavedFile("/uploads/identity/new.jpg", savedContentType));
++
++        var unitOfWork = new Mock<IUnitOfWork>();
++        unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
++
++        return new Harness(
++            new SubmitIdentityCommandHandler(users.Object, files.Object, unitOfWork.Object),
++            users, files);
++    }
++
++    private static FileModel Image() => new(new MemoryStream(new byte[] { 1, 2, 3 }), "card.jpg", "application/octet-stream");
++
++    [Fact]
++    public async Task Submitting_a_card_image_puts_the_user_under_review()
++    {
++        var user = NewUser();
++        var h = Build(user);
++
++        var result = await h.Submit.Handle(new SubmitIdentityCommand(user.Id, Image()), CancellationToken.None);
++
++        Assert.True(result.IsSuccess);
++        Assert.Equal(nameof(UserIdentityStatus.Pending), result.Data!.IdentityStatus);
++        Assert.Equal("/uploads/identity/new.jpg", user.IdentityImageUrl);
++        Assert.Equal("image/jpeg", user.IdentityImageContentType);
++
++        // مجلد خاص لصور البطاقات، مش receipts ولا cases
++        h.Files.Verify(f => f.SaveSniffedFileAsync(
++            It.IsAny<Stream>(), "card.jpg", SubmitIdentityCommandHandler.IdentityFolder, It.IsAny<CancellationToken>()), Times.Once);
++    }
++
++    [Fact]
++    public async Task A_user_under_review_cannot_upload_again_and_no_file_is_saved()
++    {
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/old.jpg", "image/jpeg", DateTime.UtcNow);
++        var h = Build(user);
++
++        var result = await h.Submit.Handle(new SubmitIdentityCommand(user.Id, Image()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(SubmitIdentityCommandHandler.UnderReview, result.Errors!);
++        h.Files.Verify(f => f.SaveSniffedFileAsync(
++            It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
++    }
++
++    [Fact]
++    public async Task A_verified_user_cannot_upload_again()
++    {
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/old.jpg", "image/jpeg", DateTime.UtcNow);
++        user.ReviewIdentity(true, null, Guid.NewGuid(), DateTime.UtcNow);
++        var h = Build(user);
++
++        var result = await h.Submit.Handle(new SubmitIdentityCommand(user.Id, Image()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(SubmitIdentityCommandHandler.AlreadyVerified, result.Errors!);
++    }
++
++    [Fact]
++    public async Task A_rejected_user_can_upload_a_new_image_and_the_old_file_is_removed()
++    {
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/old.jpg", "image/jpeg", DateTime.UtcNow);
++        user.ReviewIdentity(false, "مش واضحة", Guid.NewGuid(), DateTime.UtcNow);
++        var h = Build(user);
++
++        var result = await h.Submit.Handle(new SubmitIdentityCommand(user.Id, Image()), CancellationToken.None);
++
++        Assert.True(result.IsSuccess);
++        Assert.Equal(UserIdentityStatus.Pending, user.IdentityStatus);
++        Assert.Null(user.IdentityRejectedReason);
++        h.Files.Verify(f => f.DeleteFile("/uploads/identity/old.jpg"), Times.Once);
++    }
++
++    [Fact]
++    public async Task A_pdf_is_refused_because_the_card_must_be_an_image()
++    {
++        var user = NewUser();
++        var h = Build(user, savedContentType: "application/pdf");
++
++        var result = await h.Submit.Handle(new SubmitIdentityCommand(user.Id, Image()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(SubmitIdentityCommandHandler.NotAnImage, result.Errors!);
++        Assert.Equal(UserIdentityStatus.NotSubmitted, user.IdentityStatus);
++        // الملف اللي اتحفظ بالغلط بيتشال، مايتسابش ملف يتيم
++        h.Files.Verify(f => f.DeleteFile("/uploads/identity/new.jpg"), Times.Once);
++    }
++
++    [Fact]
++    public async Task The_hakim_approval_verifies_the_user()
++    {
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++
++        var users = new Mock<IUserRepository>();
++        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(user);
++        var unitOfWork = new Mock<IUnitOfWork>();
++        unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
++
++        var handler = new ReviewIdentityCommandHandler(users.Object, unitOfWork.Object);
++        var reviewer = Guid.NewGuid();
++
++        var result = await handler.Handle(new ReviewIdentityCommand(user.Id, true, null, reviewer), CancellationToken.None);
++
++        Assert.True(result.IsSuccess);
++        Assert.Equal(nameof(UserIdentityStatus.Verified), result.Data!.IdentityStatus);
++        Assert.Equal(reviewer, user.IdentityReviewedBy);
++    }
++
++    [Fact]
++    public async Task The_hakim_can_reject_with_a_reason()
++    {
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++
++        var users = new Mock<IUserRepository>();
++        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(user);
++        var unitOfWork = new Mock<IUnitOfWork>();
++        unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
++
++        var handler = new ReviewIdentityCommandHandler(users.Object, unitOfWork.Object);
++
++        var result = await handler.Handle(
++            new ReviewIdentityCommand(user.Id, false, "الصورة مش واضحة", Guid.NewGuid()), CancellationToken.None);
++
++        Assert.True(result.IsSuccess);
++        Assert.Equal(nameof(UserIdentityStatus.Rejected), result.Data!.IdentityStatus);
++        Assert.Equal("الصورة مش واضحة", result.Data!.RejectedReason);
++    }
++
++    [Fact]
++    public async Task A_user_with_no_pending_image_cannot_be_reviewed()
++    {
++        var user = NewUser();
++
++        var users = new Mock<IUserRepository>();
++        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(user);
++        var unitOfWork = new Mock<IUnitOfWork>();
++        unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
++
++        var handler = new ReviewIdentityCommandHandler(users.Object, unitOfWork.Object);
++
++        var result = await handler.Handle(
++            new ReviewIdentityCommand(user.Id, true, null, Guid.NewGuid()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(ReviewIdentityCommandHandler.NotPending, result.Errors!);
++    }
++}
+diff --git a/Tawasol.Tests/Domain/UserIdentityTests.cs b/Tawasol.Tests/Domain/UserIdentityTests.cs
+new file mode 100644
+index 0000000..3c658bc
+--- /dev/null
++++ b/Tawasol.Tests/Domain/UserIdentityTests.cs
+@@ -0,0 +1,121 @@
 +using Tawasol.Domain.Entities;
 +using Tawasol.Domain.Enums;
 +using Tawasol.Domain.Exceptions;
-+using Tawasol.Domain.ValueObjects;
 +using Xunit;
 +
 +namespace Tawasol.Tests.Domain;
 +
-+// التبرع العام: تبرع ضيف من غير حالة خالص (للصندوق العام).
-+// نفس قواعد تبرع الحالة: كود مرجعي، إيصال اختياري، ومراجعة الحكيم قبل الاعتماد.
-+public class GuestGeneralDonationTests
++// تأكيد الهوية: صورة بطاقة، مراجعة حكيم، وقرار. المستخدم يقدر يستبدل صورته
++// بعد الرفض بس، مش وهو مستني ولا بعد التأكيد.
++public class UserIdentityTests
 +{
-+    private static readonly Guid CaseId = Guid.Parse("11111111-2222-3333-4444-555555555555");
++    private static User NewUser() => new("محمود يوسف", "01000000000");
 +
 +    [Fact]
-+    public void A_general_guest_donation_has_no_case_and_no_account()
++    public void A_new_user_has_not_submitted_an_identity()
 +    {
-+        var donation = Donation.CreateGuest(500m, caseId: null, "482936");
++        var user = NewUser();
 +
-+        Assert.Null(donation.CaseId);
-+        Assert.Null(donation.DonorId);
-+        Assert.True(donation.IsGuestDonation);
-+        Assert.Equal("482936", donation.ReferenceCode);
-+        Assert.Equal(DonationType.Financial, donation.Type);
-+        Assert.Equal(DonationStatus.Pending, donation.Status);
-+        Assert.Equal(500m, donation.Amount);
++        Assert.Equal(UserIdentityStatus.NotSubmitted, user.IdentityStatus);
++        Assert.Null(user.IdentityImageUrl);
++        Assert.False(user.IsIdentityVerified);
 +    }
 +
 +    [Fact]
-+    public void A_general_guest_donation_goes_to_the_sadaqa_wallet()
++    public void Submitting_an_image_puts_the_user_in_the_review_queue()
 +    {
-+        var general = Donation.CreateGuest(500m, caseId: null, "482936");
-+        var onCase = Donation.CreateGuest(500m, CaseId, "482937");
++        var user = NewUser();
++        var submittedAt = DateTime.UtcNow;
 +
-+        // من غير حالة: خزنة الصدقة. على حالة: خزنة الحالات.
-+        Assert.Equal(WalletCategory.SadaqaFund, general.RequiredWallet());
-+        Assert.Equal(WalletCategory.CasesFund, onCase.RequiredWallet());
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", submittedAt);
++
++        Assert.Equal(UserIdentityStatus.Pending, user.IdentityStatus);
++        Assert.Equal("/uploads/identity/a.jpg", user.IdentityImageUrl);
++        Assert.Equal("image/jpeg", user.IdentityImageContentType);
++        Assert.Equal(submittedAt, user.IdentitySubmittedAt);
++        Assert.False(user.IsIdentityVerified);
 +    }
 +
 +    [Fact]
-+    public void A_general_guest_donation_can_carry_a_receipt()
++    public void A_user_under_review_cannot_replace_the_image()
 +    {
-+        var donation = Donation.CreateGuest(500m, caseId: null, "482936");
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
 +
-+        donation.SetGuestReceipt("/uploads/receipts/g.pdf", "application/pdf", DateTime.UtcNow);
-+
-+        Assert.Equal("/uploads/receipts/g.pdf", donation.ReceiptUrl);
-+        Assert.Equal("application/pdf", donation.ReceiptContentType);
++        Assert.Throws<DomainException>(() =>
++            user.SubmitIdentity("/uploads/identity/b.jpg", "image/jpeg", DateTime.UtcNow));
 +    }
 +
 +    [Fact]
-+    public void A_general_guest_donation_still_needs_a_reference_code()
++    public void A_verified_user_cannot_resubmit()
 +    {
-+        Assert.Throws<DomainException>(() => Donation.CreateGuest(500m, caseId: null, "12"));
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++        user.ReviewIdentity(true, null, Guid.NewGuid(), DateTime.UtcNow);
++
++        Assert.Throws<DomainException>(() =>
++            user.SubmitIdentity("/uploads/identity/b.jpg", "image/jpeg", DateTime.UtcNow));
 +    }
 +
 +    [Fact]
-+    public void A_general_guest_donation_without_an_amount_is_refused()
++    public void The_hakim_approval_makes_the_identity_verified()
 +    {
-+        Assert.Throws<DomainException>(() => Donation.CreateGuest(0m, caseId: null, "482936"));
++        var user = NewUser();
++        var reviewer = Guid.NewGuid();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++
++        user.ReviewIdentity(true, null, reviewer, DateTime.UtcNow);
++
++        Assert.Equal(UserIdentityStatus.Verified, user.IdentityStatus);
++        Assert.True(user.IsIdentityVerified);
++        Assert.Equal(reviewer, user.IdentityReviewedBy);
++        Assert.Null(user.IdentityRejectedReason);
 +    }
 +
 +    [Fact]
-+    public void A_general_donation_is_not_inside_any_case_and_changes_no_case_number()
++    public void The_hakim_rejection_keeps_the_reason()
 +    {
-+        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
-+        @case.Donations.Add(Donation.CreateFinancial(Guid.NewGuid(), 2_500m, null, @case.Id));
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
 +
-+        var general = Donation.CreateGuest(1_500m, caseId: null, "482936");
++        user.ReviewIdentity(false, "  الصورة مش واضحة  ", Guid.NewGuid(), DateTime.UtcNow);
 +
-+        // التبرع العام مش مربوط بحالة، فمش بيدخل في مجموع تبرعاتها
-+        Assert.DoesNotContain(general, @case.Donations);
-+        Assert.Equal(2_500m, @case.PledgedAmountFromDonations);
-+        Assert.Equal(1, @case.DonorsCount);
++        Assert.Equal(UserIdentityStatus.Rejected, user.IdentityStatus);
++        Assert.False(user.IsIdentityVerified);
++        Assert.Equal("الصورة مش واضحة", user.IdentityRejectedReason);
++    }
++
++    [Fact]
++    public void A_rejected_user_can_submit_a_new_image_and_the_old_reason_is_cleared()
++    {
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++        user.ReviewIdentity(false, "الصورة مش واضحة", Guid.NewGuid(), DateTime.UtcNow);
++
++        user.SubmitIdentity("/uploads/identity/b.jpg", "image/jpeg", DateTime.UtcNow);
++
++        Assert.Equal(UserIdentityStatus.Pending, user.IdentityStatus);
++        Assert.Null(user.IdentityRejectedReason);
++        Assert.Equal("/uploads/identity/b.jpg", user.IdentityImageUrl);
++        Assert.Null(user.IdentityReviewedAt);
++    }
++
++    [Fact]
++    public void A_review_without_a_pending_image_is_refused()
++    {
++        var user = NewUser();
++
++        Assert.Throws<DomainException>(() =>
++            user.ReviewIdentity(true, null, Guid.NewGuid(), DateTime.UtcNow));
++    }
++
++    [Fact]
++    public void A_review_needs_a_reviewer()
++    {
++        var user = NewUser();
++        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
++
++        Assert.Throws<DomainException>(() =>
++            user.ReviewIdentity(true, null, Guid.Empty, DateTime.UtcNow));
 +    }
 +}
-diff --git a/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs b/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs
-index ae9972c..5ba3a70 100644
---- a/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs
-@@ -2,5 +2,6 @@ namespace Tawasol.Application.DTOs.Donations;
- 
--// جسم طلب تبرع الضيف: الحالة والمبلغ بس.
-+// جسم طلب تبرع الضيف: المبلغ، والحالة اختيارية.
-+// من غير CaseId التبرع بيبقى تبرع عام للصندوق العام.
- // مفيش اسم ولا رقم ولا صورة إثبات ولا أي حقل شخصي.
--public record GuestDonateRequestDto(Guid CaseId, decimal Amount);
-+public record GuestDonateRequestDto(Guid? CaseId, decimal Amount);
- 

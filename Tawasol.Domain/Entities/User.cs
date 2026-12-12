@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Identity;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 
 namespace Tawasol.Domain.Entities;
@@ -71,6 +72,72 @@ public class User : IdentityUser<Guid>
     public void IncrementVerifiedDeliveries()
     {
         VerifiedDeliveriesCount++;
+    }
+
+    // ===== تأكيد الهوية (صورة البطاقة) =====
+    // إجباري قبل إرسال أول حالة، والمراجعة للحكيم.
+    public UserIdentityStatus IdentityStatus { get; private set; } = UserIdentityStatus.NotSubmitted;
+
+    // مسار صورة البطاقة (/uploads/identity/<guid>.<ext>) ونوعها الحقيقي.
+    // الصورة خاصة: الحكيم وصاحبها بس (FileAccessService)، ومش بتظهر في أي رد.
+    public string? IdentityImageUrl { get; private set; }
+    public string? IdentityImageContentType { get; private set; }
+
+    public DateTime? IdentitySubmittedAt { get; private set; }
+    public DateTime? IdentityReviewedAt { get; private set; }
+    public Guid? IdentityReviewedBy { get; private set; }
+    public string? IdentityRejectedReason { get; private set; }
+
+    public bool IsIdentityVerified => IdentityStatus == UserIdentityStatus.Verified;
+
+    // رفع صورة البطاقة: من NotSubmitted أو بعد رفض. اللي مستني المراجعة أو المؤكد
+    // مايقدروش يستبدلوا الصورة، عشان الحكيم مايوافقش على صورة غير اللي شافها.
+    public void SubmitIdentity(string imageUrl, string contentType, DateTime submittedAt)
+    {
+        if (IdentityStatus == UserIdentityStatus.Pending)
+            throw new DomainException("صورة البطاقة مستنية مراجعة الحكيم، مش هينفع ترفع غيرها دلوقتي.");
+
+        if (IdentityStatus == UserIdentityStatus.Verified)
+            throw new DomainException("هويتك متأكدة بالفعل.");
+
+        if (string.IsNullOrWhiteSpace(imageUrl))
+            throw new DomainException("مسار صورة البطاقة مطلوب.");
+
+        if (string.IsNullOrWhiteSpace(contentType))
+            throw new DomainException("نوع صورة البطاقة مطلوب.");
+
+        IdentityImageUrl = imageUrl.Trim();
+        IdentityImageContentType = contentType.Trim();
+        IdentitySubmittedAt = submittedAt;
+        IdentityStatus = UserIdentityStatus.Pending;
+
+        // الرفض القديم بيتشال مع الصورة الجديدة
+        IdentityRejectedReason = null;
+        IdentityReviewedAt = null;
+        IdentityReviewedBy = null;
+    }
+
+    // قرار الحكيم: موافقة أو رفض بسبب اختياري
+    public void ReviewIdentity(bool approved, string? rejectionReason, Guid reviewerId, DateTime reviewedAt)
+    {
+        if (IdentityStatus != UserIdentityStatus.Pending)
+            throw new DomainException("مفيش صورة بطاقة مستنية مراجعة.");
+
+        if (reviewerId == Guid.Empty)
+            throw new DomainException("مراجع الهوية مطلوب.");
+
+        IdentityReviewedAt = reviewedAt;
+        IdentityReviewedBy = reviewerId;
+
+        if (approved)
+        {
+            IdentityStatus = UserIdentityStatus.Verified;
+            IdentityRejectedReason = null;
+            return;
+        }
+
+        IdentityStatus = UserIdentityStatus.Rejected;
+        IdentityRejectedReason = string.IsNullOrWhiteSpace(rejectionReason) ? null : rejectionReason.Trim();
     }
 
     public void Deactivate()

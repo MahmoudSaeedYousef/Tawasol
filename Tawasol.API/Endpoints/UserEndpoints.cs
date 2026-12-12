@@ -2,10 +2,19 @@ using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Tawasol.Application.Common.Models;
+using Tawasol.Application.DTOs.Users;
+using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Application.Features.Users.Commands.ReviewIdentity;
+using Tawasol.Application.Features.Users.Commands.SubmitIdentity;
 using Tawasol.Application.Features.Users.Commands.UpdateDeviceToken;
+using Tawasol.Application.Features.Users.Queries.GetPendingIdentities;
 using Tawasol.Application.Features.Users.Queries.GetUserProfile;
 
 namespace Tawasol.API.Endpoints;
+
+// جسم قرار الحكيم في صورة البطاقة: موافقة أو رفض، والسبب اختياري
+public record ReviewIdentityRequest(bool Approve, string? Reason);
 
 public static class UserEndpoints
 {
@@ -20,6 +29,71 @@ public static class UserEndpoints
             return Results.Ok(result);
         })
         .WithName("GetUserProfile");
+
+        // رفع صورة البطاقة: للمستخدم المسجل بس، multipart بحقل identityImage
+        // (أو image، أو أول ملف في الطلب). نفس منظومة الإيصالات في الفحص والتخزين،
+        // وصورة بس: JPG أو PNG.
+        group.MapPost("/identity", [Authorize] async (HttpRequest request, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+            if (!request.HasFormContentType)
+                return Results.BadRequest(Result<SubmitIdentityResponseDto>.Failure(
+                    SubmitIdentityCommandHandler.InvalidRequest,
+                    "الطلب لازم يكون multipart وفيه صورة البطاقة."));
+
+            var form = await request.ReadFormAsync(ct);
+            var uploaded = form.Files.GetFile("identityImage")
+                ?? form.Files.GetFile("image")
+                ?? form.Files.FirstOrDefault();
+
+            if (uploaded is not { Length: > 0 })
+                return Results.BadRequest(Result<SubmitIdentityResponseDto>.Failure(
+                    SubmitIdentityCommandHandler.InvalidRequest, "مفيش صورة بطاقة في الطلب."));
+
+            var result = await mediator.Send(new SubmitIdentityCommand(
+                userId, new FileModel(uploaded.OpenReadStream(), uploaded.FileName, uploaded.ContentType)), ct);
+
+            if (result.IsSuccess) return Results.Ok(result);
+
+            return result.Errors?.FirstOrDefault() switch
+            {
+                SubmitIdentityCommandHandler.UnderReview or SubmitIdentityCommandHandler.AlreadyVerified
+                    => Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+                SubmitIdentityCommandHandler.UserNotFound
+                    => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+                _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
+            };
+        })
+        .WithName("SubmitIdentity");
+
+        // طابور مراجعة الهوية عند الحكيم: مين، وصورة البطاقة، وامتى قدّم
+        group.MapGet("/identity/pending", [Authorize(Roles = "Hakim")] async (ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetPendingIdentitiesQuery(), ct);
+            return Results.Ok(result);
+        })
+        .WithName("GetPendingIdentities");
+
+        // قرار الحكيم في صورة البطاقة: موافقة أو رفض بسبب اختياري
+        group.MapPost("/identity/{userId:guid}/review", [Authorize(Roles = "Hakim")] async (
+            Guid userId, [FromBody] ReviewIdentityRequest body, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        {
+            var reviewerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new ReviewIdentityCommand(userId, body.Approve, body.Reason, reviewerId), ct);
+
+            if (result.IsSuccess) return Results.Ok(result);
+
+            return result.Errors?.FirstOrDefault() switch
+            {
+                ReviewIdentityCommandHandler.UserNotFound
+                    => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+                ReviewIdentityCommandHandler.NotPending
+                    => Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+                _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
+            };
+        })
+        .WithName("ReviewIdentity");
 
         group.MapPatch("/device-token", [Authorize] async ([FromBody] string token, ClaimsPrincipal user, ISender mediator) =>
         {

@@ -1,6 +1,7 @@
 using AutoMapper;
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Interfaces.Services;
@@ -14,11 +15,29 @@ public class CreateCaseCommandHandler(
     IUnitOfWork unitOfWork,
     IMapper mapper,
     IFileService fileService,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IUserRepository userRepository)
     : IRequestHandler<CreateCaseCommand, Result<CaseResponseDto>>
 {
+    // كود خطأ ثابت، عشان الـendpoint يحوّله لـ403 برسالة واضحة للموبايل
+    public const string IdentityNotVerified = "IDENTITY_NOT_VERIFIED";
+    public const string RequesterNotFound = "REQUESTER_NOT_FOUND";
+
     public async Task<Result<CaseResponseDto>> Handle(CreateCaseCommand request, CancellationToken ct)
     {
+        // بوابة الهوية: إرسال حالة جديدة محتاج هوية مؤكدة من الحكيم.
+        // الحكيم مستثنى لأنه هو المراجع نفسه.
+        var requester = await userRepository.GetByIdAsync(request.CreatedBy, ct);
+        if (requester is null)
+            return Result<CaseResponseDto>.Failure(RequesterNotFound, "المستخدم مش موجود.");
+
+        var requesterRoles = await userRepository.GetRolesAsync(request.CreatedBy, ct);
+        var isHakim = requesterRoles.Contains(CaseAccess.HakimRole);
+
+        if (!isHakim && !requester.IsIdentityVerified)
+            return Result<CaseResponseDto>.Failure(IdentityNotVerified,
+                "لازم تأكيد هويتك بصورة البطاقة قبل إرسال أول حالة.");
+
         Location? location = null;
         if (request.Latitude != 0 || request.Longitude != 0)
         {

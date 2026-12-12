@@ -85,6 +85,16 @@ public class FileAccessService(AppDbContext context) : IFileAccessService
         if (inKindDonor.HasValue)
             return (userId.HasValue && inKindDonor.Value == userId.Value) || CaseAccess.IsResearcher(role);
 
+        // صورة بطاقة المستخدم: صاحبها بس (والحكيم اتفحص فوق).
+        // الصورة دي فيها بيانات هوية، فمش بتتفتح لأي حد تاني ولا في أي رد عام.
+        var identityOwner = await context.Users.AsNoTracking()
+            .Where(u => u.IdentityImageUrl == stored)
+            .Select(u => (Guid?)u.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (identityOwner.HasValue)
+            return userId.HasValue && identityOwner.Value == userId.Value;
+
         // ملف مش مربوط بأي سجل معروف: مرفوض
         return false;
     }

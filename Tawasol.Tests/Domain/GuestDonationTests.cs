@@ -44,7 +44,7 @@ public class GuestDonationTests
     }
 
     [Fact]
-    public void A_guest_donation_must_be_on_a_case()
+    public void A_guest_donation_cannot_target_an_empty_case_id()
     {
         Assert.Throws<DomainException>(() => Donation.CreateGuest(500m, Guid.Empty, "482913"));
     }

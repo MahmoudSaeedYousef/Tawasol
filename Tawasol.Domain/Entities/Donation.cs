@@ -118,15 +118,17 @@ public class Donation
     // تبرع ضيف: نفس مسار التبرع المالي (Pending لحد ما الحكيم يأكد التحويل)،
     // بس من غير أي حساب ومن غير أي بيانات شخصية. اللي بيعرّفه هو الكود
     // المرجعي القصير اللي بيتقال للضيف وبيظهر للحكيم في طابور المراجعة.
+    // الحالة اختيارية: من غير حالة التبرع بيبقى تبرع عام للصندوق العام،
+    // ونفس القواعد بالظبط (كود مرجعي، إيصال اختياري، مراجعة الحكيم).
     public static Donation CreateGuest(
         decimal amount,
-        Guid caseId,
+        Guid? caseId,
         string referenceCode,
         string? guestFingerprint = null,
         DonationPurpose purpose = DonationPurpose.Sadaqa)
     {
         if (amount <= 0) throw new DomainException("مبلغ التبرع لازم يكون أكبر من صفر.");
-        if (caseId == Guid.Empty) throw new DomainException("التبرع لازم يكون على حالة.");
+        if (caseId == Guid.Empty) throw new DomainException("معرّف الحالة اللي جاي مش صالح. سيب الحالة فاضية لو التبرع عام.");
         if (!GuestReferenceCode.IsValid(referenceCode))
             throw new DomainException("الكود المرجعي لازم يكون من ٦ لـ ٨ حروف من غير 0 و1 وO وI.");
 

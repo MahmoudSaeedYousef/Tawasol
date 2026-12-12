@@ -1,197 +1,388 @@
-# B124 - الإيصال في قايمة تبرعات الحالة لشاشة مراجعة الحكيم
-# الأساس: c068d9f (رأس pre-test الحالي، وفيه B121 وB122b وB123)
-# الباتش اللي قبله: B123
-# التطبيق: git apply B124.patch
+# B125 - تبرع عام للزائر من غير حالة (الصندوق العام)
+# الأساس: c068d9f + B124 (لازم B124 يتطبق الأول)
+# الباتش اللي قبله: B124
+# التطبيق: git apply B125.patch
 #
-diff --git a/Tawasol.Application/Common/Security/CaseVisibility.cs b/Tawasol.Application/Common/Security/CaseVisibility.cs
-index effec91..2c293c1 100644
---- a/Tawasol.Application/Common/Security/CaseVisibility.cs
-+++ b/Tawasol.Application/Common/Security/CaseVisibility.cs
-@@ -25,6 +25,19 @@ public static class CaseVisibility
-     public static bool SeesRealValues(string? role) =>
-         CaseAccess.IsHakim(role) || CaseAccess.IsResearcher(role);
- 
-+    // الإيصال مبيظهرش غير للحكيم: بيتشال من كل تبرع في الرد لأي حد تاني،
-+    // حتى لو المشاهد شايف الحالة. الملف نفسه كمان محمي في FileAccessService.
-+    public static void HideReceipts(CaseResponseDto dto, string? role)
-+    {
-+        if (CaseAccess.IsHakim(role)) return;
-+
-+        foreach (var donation in dto.Donations)
-+        {
-+            donation.ReceiptUrl = null;
-+            donation.ReceiptContentType = null;
-+        }
-+    }
-+
-     public static void Mask(CaseResponseDto dto)
+diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
+index 38ebc4d..84bd074 100644
+--- a/Tawasol.API/Endpoints/DonationEndpoints.cs
++++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
+@@ -37,12 +37,13 @@ public static class DonationEndpoints
      {
-         // ملاحظة الإقفال داخلية: للحكيم والباحث بس (ودي الدالة اللي بتتنادى
-diff --git a/Tawasol.Application/DTOs/Cases/CaseItemDto.cs b/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
-index 02dd958..47944db 100644
---- a/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
-+++ b/Tawasol.Application/DTOs/Cases/CaseItemDto.cs
-@@ -30,6 +30,12 @@ public class DonationDto
-     public DonationType Type { get; set; }
-     public DonationStatus Status { get; set; }
-     public decimal? Amount { get; set; }
-+
-+    // إيصال التحويل اللي المتبرع رفعه (اختياري). الحكيم بس هو اللي بيشوفه
-+    // في قايمة تبرعات الحالة، والملف نفسه مبيتفتحش غير للحكيم ولصاحب التبرع.
-+    public string? ReceiptUrl { get; set; }
-+    public string? ReceiptContentType { get; set; }
-+
-     public Guid? CaseId { get; set; }
-     public Guid? CaseItemId { get; set; }
-     public Guid? WalletId { get; set; }
-diff --git a/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs b/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-index 4f8cb7a..6802edc 100644
---- a/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-@@ -72,6 +72,9 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
-             }
-         }
+         var group = app.MapGroup("/api/donations");
  
-+        // الإيصال للحكيم بس، في أي مكان بيتعرض فيه التبرع
-+        CaseVisibility.HideReceipts(response, request.ViewerRole);
-+
-         // الحجب بيتحسب هنا وقت القراءة، فمفيش نسخة محجوبة محفوظة في الداتابيز.
-         if (!CaseVisibility.SeesRealValues(request.ViewerRole))
-             CaseVisibility.Mask(response);
-diff --git a/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs b/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
-index 69bca50..6acbf5a 100644
---- a/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Queries/GetCases/GetCasesQueryHandler.cs
-@@ -89,6 +89,9 @@ public class GetCasesQueryHandler(
-                 }).ToList();
-             }
+-        // تبرع ضيف من غير تسجيل: الحالة والمبلغ بس، والرد فيه الكود المرجعي
+-        // اللي الضيف بيقوله للحكيم عشان يطابق التحويل.
++        // تبرع ضيف من غير تسجيل: المبلغ، والحالة اختيارية (من غيرها تبرع عام
++        // للصندوق العام)، والرد فيه الكود المرجعي اللي الضيف بيقوله للحكيم
++        // عشان يطابق التحويل.
+         // المسار عام ومحدود بمعدل طلبات لكل عنوان، ومفيش فيه أي بيانات شخصية.
+         //
+         // الطلب بيقبل شكلين:
+-        // • JSON: { amount, caseId } (من غير إيصال).
++        // • JSON: { amount, caseId? } (من غير إيصال). caseId اختياري.
+         // • multipart/form-data: amount وcaseId وproofImage (اختياري، نفس اسم /fund)،
+         //   و«receipt» مقبول كاسم بديل، ولو الاتنين موجودين proofImage هو اللي يتحفظ.
+         //   الإيصال بيروح مع إنشاء التبرع نفسه، مش خطوة رفع منفصلة.
+@@ -51,7 +52,8 @@ public static class DonationEndpoints
+         // الهيدر الاختياري X-Device-Id بيستخدم في السقف اليومي.
+         group.MapPost("/guest", async (HttpRequest request, HttpContext http, ISender mediator, CancellationToken ct) =>
+             {
+-                Guid caseId;
++                // الحالة اختيارية: Guid.Empty = تبرع عام للصندوق العام
++                Guid caseId = Guid.Empty;
+                 decimal amount;
+                 FileModel? receipt = null;
  
-+            // الإيصال للحكيم بس، في القايمة زي التفاصيل
-+            CaseVisibility.HideReceipts(caseDto, request.ViewerRole);
-+
-             // نفس حجب شاشة التفاصيل: الكارت في القوايم بيعرض اسم المستفيد كمان.
-             if (!CaseVisibility.SeesRealValues(request.ViewerRole))
-                 CaseVisibility.Mask(caseDto);
-diff --git a/Tawasol.Tests/Application/DonationReceiptVisibilityTests.cs b/Tawasol.Tests/Application/DonationReceiptVisibilityTests.cs
+diff --git a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
+index 9e2ed70..27a763e 100644
+--- a/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/GuestDonate/GuestDonateCommandHandler.cs
+@@ -53,15 +53,23 @@ public class GuestDonateCommandHandler(
+             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
+                 $"المبلغ لازم يكون بين {settings.GuestMinAmount} و{settings.GuestMaxAmount} جنيه.");
+ 
+-        var @case = await caseRepository.GetByIdAsync(caseId, ct);
++        // الحالة اختيارية: Guid.Empty (اللي الـendpoint بيبعته لما الطلب ييجي من
++        // غير caseId) معناها تبرع عام للصندوق العام، مش حالة غلط.
++        // ولو الحالة جاية، نفس الفحوصات القديمة بالحرف.
++        Guid? caseIdOrNull = caseId == Guid.Empty ? null : caseId;
++        Case? @case = null;
++        if (caseIdOrNull.HasValue)
++        {
++            @case = await caseRepository.GetByIdAsync(caseIdOrNull.Value, ct);
+ 
+-        // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
+-        if (@case is null || !@case.IsPublished)
+-            return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
++            // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
++            if (@case is null || !@case.IsPublished)
++                return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
+ 
+-        // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
+-        if (@case.Status != CaseStatus.Published)
+-            return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
++            // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
++            if (@case.Status != CaseStatus.Published)
++                return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
++        }
+ 
+         // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
+         if (!string.IsNullOrEmpty(fingerprint))
+@@ -94,7 +102,7 @@ public class GuestDonateCommandHandler(
+ 
+         var referenceCode = await NextFreeReferenceCodeAsync(ct);
+ 
+-        var donation = Donation.CreateGuest(amount, @case.Id, referenceCode, fingerprint);
++        var donation = Donation.CreateGuest(amount, @case?.Id, referenceCode, fingerprint);
+ 
+         if (savedReceipt is not null)
+             donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
+diff --git a/Tawasol.Domain/Entities/Donation.cs b/Tawasol.Domain/Entities/Donation.cs
+index 9c2a9ef..856eafc 100644
+--- a/Tawasol.Domain/Entities/Donation.cs
++++ b/Tawasol.Domain/Entities/Donation.cs
+@@ -118,15 +118,17 @@ public class Donation
+     // تبرع ضيف: نفس مسار التبرع المالي (Pending لحد ما الحكيم يأكد التحويل)،
+     // بس من غير أي حساب ومن غير أي بيانات شخصية. اللي بيعرّفه هو الكود
+     // المرجعي القصير اللي بيتقال للضيف وبيظهر للحكيم في طابور المراجعة.
++    // الحالة اختيارية: من غير حالة التبرع بيبقى تبرع عام للصندوق العام،
++    // ونفس القواعد بالظبط (كود مرجعي، إيصال اختياري، مراجعة الحكيم).
+     public static Donation CreateGuest(
+         decimal amount,
+-        Guid caseId,
++        Guid? caseId,
+         string referenceCode,
+         string? guestFingerprint = null,
+         DonationPurpose purpose = DonationPurpose.Sadaqa)
+     {
+         if (amount <= 0) throw new DomainException("مبلغ التبرع لازم يكون أكبر من صفر.");
+-        if (caseId == Guid.Empty) throw new DomainException("التبرع لازم يكون على حالة.");
++        if (caseId == Guid.Empty) throw new DomainException("معرّف الحالة اللي جاي مش صالح. سيب الحالة فاضية لو التبرع عام.");
+         if (!GuestReferenceCode.IsValid(referenceCode))
+             throw new DomainException("الكود المرجعي لازم يكون من ٦ لـ ٨ حروف من غير 0 و1 وO وI.");
+ 
+diff --git a/Tawasol.Tests/Application/GuestDonateHandlerTests.cs b/Tawasol.Tests/Application/GuestDonateHandlerTests.cs
 new file mode 100644
-index 0000000..d8c39e4
+index 0000000..db287b6
 --- /dev/null
-+++ b/Tawasol.Tests/Application/DonationReceiptVisibilityTests.cs
-@@ -0,0 +1,81 @@
-+using AutoMapper;
-+using Tawasol.Application.Common.Security;
-+using Tawasol.Application.DTOs.Cases;
-+using Tawasol.Application.Mappings;
++++ b/Tawasol.Tests/Application/GuestDonateHandlerTests.cs
+@@ -0,0 +1,170 @@
++using Microsoft.Extensions.Options;
++using Moq;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
++using Tawasol.Application.Features.Donations.Commands.GuestDonate;
++using Tawasol.Application.Interfaces.Services;
 +using Tawasol.Domain.Entities;
 +using Tawasol.Domain.Enums;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
 +using Xunit;
 +
 +namespace Tawasol.Tests.Application;
 +
-+// الإيصال لازم يوصل للحكيم في شاشة مراجعة الحالة (تبرعات الحالة نفسها،
-+// مش طابور التبرعات المعلقة بس)، وميظهرش لحد تاني.
-+public class DonationReceiptVisibilityTests
++// تبرع الضيف من غير حالة = تبرع عام للصندوق العام.
++// من غير caseId مفيش أي استعلام على الحالات، والتبرع بيروح خزنة الصدقة،
++// ولو الحالة جاية فحصها القديم بيفضل زي ما هو (404 / 409).
++public class GuestDonateHandlerTests
 +{
-+    private static readonly IMapper Mapper = new MapperConfiguration(cfg => cfg.AddProfile<CaseMappingProfile>()).CreateMapper();
++    private sealed record Harness(
++        GuestDonateCommandHandler Handler,
++        Mock<IDonationRepository> Donations,
++        Mock<ICaseRepository> Cases,
++        Mock<ICaseUpdateService> Updates,
++        Mock<IFileService> Files);
 +
-+    private static Donation DonationWithReceipt() =>
-+        new(Guid.NewGuid(), 500m, null, Guid.NewGuid());
-+
-+    [Fact]
-+    public void The_receipt_fields_are_mapped_to_the_case_donation_dto()
++    private static Case PublishedCase()
 +    {
-+        var donation = DonationWithReceipt();
-+        donation.SetReceipt(donation.DonorId!.Value, "/uploads/receipts/abc.jpg", "image/jpeg", DateTime.UtcNow);
++        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
++        @case.TransitionTo(CaseStatus.Researched);
++        @case.TransitionTo(CaseStatus.Published);
++        return @case;
++    }
 +
-+        var dto = Mapper.Map<DonationDto>(donation);
++    private static Harness Build(Case? existingCase = null, int recentGuestDonations = 0)
++    {
++        var donations = new Mock<IDonationRepository>();
++        donations
++            .Setup(r => r.CountGuestDonationsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
++            .ReturnsAsync(recentGuestDonations);
++        donations
++            .Setup(r => r.ReferenceCodeExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
++            .ReturnsAsync(false);
++        donations
++            .Setup(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()))
++            .Returns(Task.CompletedTask);
 +
-+        Assert.Equal("/uploads/receipts/abc.jpg", dto.ReceiptUrl);
-+        Assert.Equal("image/jpeg", dto.ReceiptContentType);
++        var cases = new Mock<ICaseRepository>();
++        cases
++            .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
++            .ReturnsAsync(existingCase);
++
++        var files = new Mock<IFileService>();
++        files
++            .Setup(f => f.SaveSniffedFileAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
++            .ReturnsAsync(new SavedFile("/uploads/receipts/g1.pdf", "application/pdf"));
++
++        var unitOfWork = new Mock<IUnitOfWork>();
++        unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
++
++        var updates = new Mock<ICaseUpdateService>();
++        updates
++            .Setup(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<Guid?>(), It.IsAny<Guid?>()))
++            .Returns(Task.CompletedTask);
++
++        var handler = new GuestDonateCommandHandler(
++            cases.Object, donations.Object, files.Object, unitOfWork.Object, updates.Object,
++            Options.Create(new DonationOptions()));
++
++        return new Harness(handler, donations, cases, updates, files);
 +    }
 +
 +    [Fact]
-+    public void The_hakim_sees_the_receipt_in_the_case_details()
++    public async Task A_guest_donation_without_a_case_becomes_a_general_donation()
 +    {
-+        var dto = CaseWithOneReceipt();
++        var h = Build();
 +
-+        CaseVisibility.HideReceipts(dto, CaseAccess.HakimRole);
++        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp"), CancellationToken.None);
 +
-+        Assert.Equal("/uploads/receipts/abc.jpg", dto.Donations[0].ReceiptUrl);
-+        Assert.Equal("image/jpeg", dto.Donations[0].ReceiptContentType);
++        Assert.True(result.IsSuccess);
++        Assert.Equal(6, result.Data!.ReferenceCode.Length);
++
++        // مفيش حالة تتقرا أصلاً لما caseId فاضي
++        h.Cases.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
++
++        h.Donations.Verify(r => r.AddAsync(
++            It.Is<Donation>(d =>
++                d.CaseId == null
++                && d.IsGuestDonation
++                && d.DonorId == null
++                && d.Status == DonationStatus.Pending
++                && d.Amount == 500m
++                && d.RequiredWallet() == WalletCategory.SadaqaFund),
++            It.IsAny<CancellationToken>()), Times.Once);
++
++        // الحكيم بس هو اللي بيتبعتله الحدث، ومن غير caseId
++        h.Updates.Verify(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), 500m, null, null), Times.Once);
 +    }
 +
-+    [Theory]
-+    [InlineData(null)]
-+    [InlineData(CaseAccess.ResearcherRole)]
-+    public void Everyone_else_gets_no_receipt_link(string? role)
-+    {
-+        var dto = CaseWithOneReceipt();
-+
-+        CaseVisibility.HideReceipts(dto, role);
-+
-+        Assert.Null(dto.Donations[0].ReceiptUrl);
-+        Assert.Null(dto.Donations[0].ReceiptContentType);
-+    }
-+
-+    // القواعد القديمة اللي لسه صحيحة: طابور المراجعة وسجل المتبرع فيهم الإيصال
 +    [Fact]
-+    public void The_review_queue_and_the_donor_history_still_carry_the_receipt()
++    public async Task A_guest_donation_on_a_published_case_stays_on_the_case()
 +    {
-+        Assert.NotNull(typeof(Tawasol.Application.DTOs.Donations.PendingDonationDto).GetProperty("ReceiptUrl"));
-+        Assert.NotNull(typeof(Tawasol.Application.DTOs.Donations.PendingDonationDto).GetProperty("ReceiptContentType"));
-+        Assert.NotNull(typeof(Tawasol.Application.DTOs.Donations.DonationHistoryDto).GetProperty("ReceiptUrl"));
++        var @case = PublishedCase();
++        var h = Build(@case);
++
++        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
++
++        Assert.True(result.IsSuccess);
++        h.Donations.Verify(r => r.AddAsync(
++            It.Is<Donation>(d => d.CaseId == @case.Id && d.RequiredWallet() == WalletCategory.CasesFund),
++            It.IsAny<CancellationToken>()), Times.Once);
++        h.Updates.Verify(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), 500m, @case.Id, null), Times.Once);
 +    }
 +
-+    private static CaseResponseDto CaseWithOneReceipt() => new()
++    [Fact]
++    public async Task An_unknown_case_is_still_refused()
 +    {
-+        Id = Guid.NewGuid(),
-+        Title = "عملية قلب",
-+        Donations =
-+        [
-+            new DonationDto
-+            {
-+                Id = Guid.NewGuid(),
-+                ReceiptUrl = "/uploads/receipts/abc.jpg",
-+                ReceiptContentType = "image/jpeg",
-+                Status = DonationStatus.Pending,
-+                Amount = 500m
-+            }
-+        ]
-+    };
++        var h = Build(existingCase: null);
++
++        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.NewGuid(), 500m, "fp"), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(GuestDonateCommandHandler.CaseNotFound, result.Errors!);
++        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
++    }
++
++    [Fact]
++    public async Task A_case_that_is_not_published_is_still_refused()
++    {
++        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
++        var h = Build(@case);
++
++        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(GuestDonateCommandHandler.CaseNotOpen, result.Errors!);
++    }
++
++    [Fact]
++    public async Task A_general_donation_can_carry_a_receipt()
++    {
++        var h = Build();
++        var receipt = new FileModel(new MemoryStream(new byte[] { 0x25, 0x50, 0x44, 0x46 }), "transfer.jpg", "application/octet-stream");
++
++        var result = await h.Handler.Handle(
++            new GuestDonateWithReceiptCommand(Guid.Empty, 500m, "fp", receipt), CancellationToken.None);
++
++        Assert.True(result.IsSuccess);
++        h.Files.Verify(f => f.SaveSniffedFileAsync(
++            It.IsAny<Stream>(), "transfer.jpg", "receipts", It.IsAny<CancellationToken>()), Times.Once);
++        h.Donations.Verify(r => r.AddAsync(
++            It.Is<Donation>(d =>
++                d.CaseId == null
++                && d.ReceiptUrl == "/uploads/receipts/g1.pdf"
++                && d.ReceiptContentType == "application/pdf"),
++            It.IsAny<CancellationToken>()), Times.Once);
++    }
++
++    [Fact]
++    public async Task The_daily_cap_still_applies_to_general_donations()
++    {
++        var h = Build(recentGuestDonations: new DonationOptions().GuestDailyCap);
++
++        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp"), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(GuestDonateCommandHandler.TooMany, result.Errors!);
++        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
++    }
 +}
-diff --git a/Tawasol.Tests/Application/ReceiptVisibilityTests.cs b/Tawasol.Tests/Application/ReceiptVisibilityTests.cs
-deleted file mode 100644
-index f874911..0000000
---- a/Tawasol.Tests/Application/ReceiptVisibilityTests.cs
-+++ /dev/null
-@@ -1,30 +0,0 @@
--using Tawasol.Application.DTOs.Cases;
--using Tawasol.Application.DTOs.Donations;
--using Xunit;
--
--namespace Tawasol.Tests.Application;
--
--// الإيصال بيظهر في شاشة مراجعة الحكيم وفي سجل المتبرع نفسه بس،
--// ومش بيظهر في تفاصيل الحالة اللي أي متصفح بيشوفها.
--public class ReceiptVisibilityTests
--{
--    [Fact]
--    public void The_review_screen_carries_the_receipt()
--    {
--        Assert.NotNull(typeof(PendingDonationDto).GetProperty("ReceiptUrl"));
--        Assert.NotNull(typeof(PendingDonationDto).GetProperty("ReceiptContentType"));
--    }
--
--    [Fact]
--    public void The_donor_history_carries_the_receipt()
--    {
--        Assert.NotNull(typeof(DonationHistoryDto).GetProperty("ReceiptUrl"));
--    }
--
--    [Fact]
--    public void The_case_donation_details_do_not_carry_the_receipt()
--    {
--        Assert.Null(typeof(DonationDto).GetProperty("ReceiptUrl"));
--        Assert.Null(typeof(DonationDto).GetProperty("ReceiptContentType"));
--    }
--}
+diff --git a/Tawasol.Tests/Domain/GuestDonationTests.cs b/Tawasol.Tests/Domain/GuestDonationTests.cs
+index e32fc3a..44740fc 100644
+--- a/Tawasol.Tests/Domain/GuestDonationTests.cs
++++ b/Tawasol.Tests/Domain/GuestDonationTests.cs
+@@ -44,7 +44,7 @@ public class GuestDonationTests
+     }
+ 
+     [Fact]
+-    public void A_guest_donation_must_be_on_a_case()
++    public void A_guest_donation_cannot_target_an_empty_case_id()
+     {
+         Assert.Throws<DomainException>(() => Donation.CreateGuest(500m, Guid.Empty, "482913"));
+     }
+diff --git a/Tawasol.Tests/Domain/GuestGeneralDonationTests.cs b/Tawasol.Tests/Domain/GuestGeneralDonationTests.cs
+new file mode 100644
+index 0000000..6c18e6c
+--- /dev/null
++++ b/Tawasol.Tests/Domain/GuestGeneralDonationTests.cs
+@@ -0,0 +1,76 @@
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Exceptions;
++using Tawasol.Domain.ValueObjects;
++using Xunit;
++
++namespace Tawasol.Tests.Domain;
++
++// التبرع العام: تبرع ضيف من غير حالة خالص (للصندوق العام).
++// نفس قواعد تبرع الحالة: كود مرجعي، إيصال اختياري، ومراجعة الحكيم قبل الاعتماد.
++public class GuestGeneralDonationTests
++{
++    private static readonly Guid CaseId = Guid.Parse("11111111-2222-3333-4444-555555555555");
++
++    [Fact]
++    public void A_general_guest_donation_has_no_case_and_no_account()
++    {
++        var donation = Donation.CreateGuest(500m, caseId: null, "482936");
++
++        Assert.Null(donation.CaseId);
++        Assert.Null(donation.DonorId);
++        Assert.True(donation.IsGuestDonation);
++        Assert.Equal("482936", donation.ReferenceCode);
++        Assert.Equal(DonationType.Financial, donation.Type);
++        Assert.Equal(DonationStatus.Pending, donation.Status);
++        Assert.Equal(500m, donation.Amount);
++    }
++
++    [Fact]
++    public void A_general_guest_donation_goes_to_the_sadaqa_wallet()
++    {
++        var general = Donation.CreateGuest(500m, caseId: null, "482936");
++        var onCase = Donation.CreateGuest(500m, CaseId, "482937");
++
++        // من غير حالة: خزنة الصدقة. على حالة: خزنة الحالات.
++        Assert.Equal(WalletCategory.SadaqaFund, general.RequiredWallet());
++        Assert.Equal(WalletCategory.CasesFund, onCase.RequiredWallet());
++    }
++
++    [Fact]
++    public void A_general_guest_donation_can_carry_a_receipt()
++    {
++        var donation = Donation.CreateGuest(500m, caseId: null, "482936");
++
++        donation.SetGuestReceipt("/uploads/receipts/g.pdf", "application/pdf", DateTime.UtcNow);
++
++        Assert.Equal("/uploads/receipts/g.pdf", donation.ReceiptUrl);
++        Assert.Equal("application/pdf", donation.ReceiptContentType);
++    }
++
++    [Fact]
++    public void A_general_guest_donation_still_needs_a_reference_code()
++    {
++        Assert.Throws<DomainException>(() => Donation.CreateGuest(500m, caseId: null, "12"));
++    }
++
++    [Fact]
++    public void A_general_guest_donation_without_an_amount_is_refused()
++    {
++        Assert.Throws<DomainException>(() => Donation.CreateGuest(0m, caseId: null, "482936"));
++    }
++
++    [Fact]
++    public void A_general_donation_is_not_inside_any_case_and_changes_no_case_number()
++    {
++        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
++        @case.Donations.Add(Donation.CreateFinancial(Guid.NewGuid(), 2_500m, null, @case.Id));
++
++        var general = Donation.CreateGuest(1_500m, caseId: null, "482936");
++
++        // التبرع العام مش مربوط بحالة، فمش بيدخل في مجموع تبرعاتها
++        Assert.DoesNotContain(general, @case.Donations);
++        Assert.Equal(2_500m, @case.PledgedAmountFromDonations);
++        Assert.Equal(1, @case.DonorsCount);
++    }
++}
+diff --git a/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs b/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs
+index ae9972c..5ba3a70 100644
+--- a/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs
++++ b/Tawasol.Application/DTOs/Donations/GuestDonationDto.cs
+@@ -2,5 +2,6 @@ namespace Tawasol.Application.DTOs.Donations;
+ 
+-// جسم طلب تبرع الضيف: الحالة والمبلغ بس.
++// جسم طلب تبرع الضيف: المبلغ، والحالة اختيارية.
++// من غير CaseId التبرع بيبقى تبرع عام للصندوق العام.
+ // مفيش اسم ولا رقم ولا صورة إثبات ولا أي حقل شخصي.
+-public record GuestDonateRequestDto(Guid CaseId, decimal Amount);
++public record GuestDonateRequestDto(Guid? CaseId, decimal Amount);
+ 

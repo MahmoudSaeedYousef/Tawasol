@@ -37,12 +37,13 @@ public static class DonationEndpoints
     {
         var group = app.MapGroup("/api/donations");
 
-        // تبرع ضيف من غير تسجيل: الحالة والمبلغ بس، والرد فيه الكود المرجعي
-        // اللي الضيف بيقوله للحكيم عشان يطابق التحويل.
+        // تبرع ضيف من غير تسجيل: المبلغ، والحالة اختيارية (من غيرها تبرع عام
+        // للصندوق العام)، والرد فيه الكود المرجعي اللي الضيف بيقوله للحكيم
+        // عشان يطابق التحويل.
         // المسار عام ومحدود بمعدل طلبات لكل عنوان، ومفيش فيه أي بيانات شخصية.
         //
         // الطلب بيقبل شكلين:
-        // • JSON: { amount, caseId } (من غير إيصال).
+        // • JSON: { amount, caseId? } (من غير إيصال). caseId اختياري.
         // • multipart/form-data: amount وcaseId وproofImage (اختياري، نفس اسم /fund)،
         //   و«receipt» مقبول كاسم بديل، ولو الاتنين موجودين proofImage هو اللي يتحفظ.
         //   الإيصال بيروح مع إنشاء التبرع نفسه، مش خطوة رفع منفصلة.
@@ -51,7 +52,8 @@ public static class DonationEndpoints
         // الهيدر الاختياري X-Device-Id بيستخدم في السقف اليومي.
         group.MapPost("/guest", async (HttpRequest request, HttpContext http, ISender mediator, CancellationToken ct) =>
             {
-                Guid caseId;
+                // الحالة اختيارية: Guid.Empty = تبرع عام للصندوق العام
+                Guid caseId = Guid.Empty;
                 decimal amount;
                 FileModel? receipt = null;
 

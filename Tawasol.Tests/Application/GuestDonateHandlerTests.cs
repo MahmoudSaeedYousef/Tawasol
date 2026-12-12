@@ -1,0 +1,170 @@
+using Microsoft.Extensions.Options;
+using Moq;
+using Tawasol.Application.Common.Settings;
+using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Application.Features.Donations.Commands.GuestDonate;
+using Tawasol.Application.Interfaces.Services;
+using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
+using Tawasol.Domain.Interfaces;
+using Tawasol.Domain.Interfaces.Repositories;
+using Xunit;
+
+namespace Tawasol.Tests.Application;
+
+// تبرع الضيف من غير حالة = تبرع عام للصندوق العام.
+// من غير caseId مفيش أي استعلام على الحالات، والتبرع بيروح خزنة الصدقة،
+// ولو الحالة جاية فحصها القديم بيفضل زي ما هو (404 / 409).
+public class GuestDonateHandlerTests
+{
+    private sealed record Harness(
+        GuestDonateCommandHandler Handler,
+        Mock<IDonationRepository> Donations,
+        Mock<ICaseRepository> Cases,
+        Mock<ICaseUpdateService> Updates,
+        Mock<IFileService> Files);
+
+    private static Case PublishedCase()
+    {
+        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
+        @case.TransitionTo(CaseStatus.Researched);
+        @case.TransitionTo(CaseStatus.Published);
+        return @case;
+    }
+
+    private static Harness Build(Case? existingCase = null, int recentGuestDonations = 0)
+    {
+        var donations = new Mock<IDonationRepository>();
+        donations
+            .Setup(r => r.CountGuestDonationsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(recentGuestDonations);
+        donations
+            .Setup(r => r.ReferenceCodeExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        donations
+            .Setup(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var cases = new Mock<ICaseRepository>();
+        cases
+            .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existingCase);
+
+        var files = new Mock<IFileService>();
+        files
+            .Setup(f => f.SaveSniffedFileAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SavedFile("/uploads/receipts/g1.pdf", "application/pdf"));
+
+        var unitOfWork = new Mock<IUnitOfWork>();
+        unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var updates = new Mock<ICaseUpdateService>();
+        updates
+            .Setup(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<Guid?>(), It.IsAny<Guid?>()))
+            .Returns(Task.CompletedTask);
+
+        var handler = new GuestDonateCommandHandler(
+            cases.Object, donations.Object, files.Object, unitOfWork.Object, updates.Object,
+            Options.Create(new DonationOptions()));
+
+        return new Harness(handler, donations, cases, updates, files);
+    }
+
+    [Fact]
+    public async Task A_guest_donation_without_a_case_becomes_a_general_donation()
+    {
+        var h = Build();
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp"), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(6, result.Data!.ReferenceCode.Length);
+
+        // مفيش حالة تتقرا أصلاً لما caseId فاضي
+        h.Cases.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        h.Donations.Verify(r => r.AddAsync(
+            It.Is<Donation>(d =>
+                d.CaseId == null
+                && d.IsGuestDonation
+                && d.DonorId == null
+                && d.Status == DonationStatus.Pending
+                && d.Amount == 500m
+                && d.RequiredWallet() == WalletCategory.SadaqaFund),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        // الحكيم بس هو اللي بيتبعتله الحدث، ومن غير caseId
+        h.Updates.Verify(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), 500m, null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_guest_donation_on_a_published_case_stays_on_the_case()
+    {
+        var @case = PublishedCase();
+        var h = Build(@case);
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        h.Donations.Verify(r => r.AddAsync(
+            It.Is<Donation>(d => d.CaseId == @case.Id && d.RequiredWallet() == WalletCategory.CasesFund),
+            It.IsAny<CancellationToken>()), Times.Once);
+        h.Updates.Verify(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), 500m, @case.Id, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task An_unknown_case_is_still_refused()
+    {
+        var h = Build(existingCase: null);
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.NewGuid(), 500m, "fp"), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(GuestDonateCommandHandler.CaseNotFound, result.Errors!);
+        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_case_that_is_not_published_is_still_refused()
+    {
+        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
+        var h = Build(@case);
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(GuestDonateCommandHandler.CaseNotOpen, result.Errors!);
+    }
+
+    [Fact]
+    public async Task A_general_donation_can_carry_a_receipt()
+    {
+        var h = Build();
+        var receipt = new FileModel(new MemoryStream(new byte[] { 0x25, 0x50, 0x44, 0x46 }), "transfer.jpg", "application/octet-stream");
+
+        var result = await h.Handler.Handle(
+            new GuestDonateWithReceiptCommand(Guid.Empty, 500m, "fp", receipt), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        h.Files.Verify(f => f.SaveSniffedFileAsync(
+            It.IsAny<Stream>(), "transfer.jpg", "receipts", It.IsAny<CancellationToken>()), Times.Once);
+        h.Donations.Verify(r => r.AddAsync(
+            It.Is<Donation>(d =>
+                d.CaseId == null
+                && d.ReceiptUrl == "/uploads/receipts/g1.pdf"
+                && d.ReceiptContentType == "application/pdf"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_daily_cap_still_applies_to_general_donations()
+    {
+        var h = Build(recentGuestDonations: new DonationOptions().GuestDailyCap);
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp"), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(GuestDonateCommandHandler.TooMany, result.Errors!);
+        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+}

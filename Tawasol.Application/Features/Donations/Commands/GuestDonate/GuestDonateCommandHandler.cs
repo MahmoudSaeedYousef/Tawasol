@@ -53,15 +53,23 @@ public class GuestDonateCommandHandler(
             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
                 $"المبلغ لازم يكون بين {settings.GuestMinAmount} و{settings.GuestMaxAmount} جنيه.");
 
-        var @case = await caseRepository.GetByIdAsync(caseId, ct);
+        // الحالة اختيارية: Guid.Empty (اللي الـendpoint بيبعته لما الطلب ييجي من
+        // غير caseId) معناها تبرع عام للصندوق العام، مش حالة غلط.
+        // ولو الحالة جاية، نفس الفحوصات القديمة بالحرف.
+        Guid? caseIdOrNull = caseId == Guid.Empty ? null : caseId;
+        Case? @case = null;
+        if (caseIdOrNull.HasValue)
+        {
+            @case = await caseRepository.GetByIdAsync(caseIdOrNull.Value, ct);
 
-        // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
-        if (@case is null || !@case.IsPublished)
-            return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
+            // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
+            if (@case is null || !@case.IsPublished)
+                return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
 
-        // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
-        if (@case.Status != CaseStatus.Published)
-            return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
+            // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
+            if (@case.Status != CaseStatus.Published)
+                return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
+        }
 
         // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
         if (!string.IsNullOrEmpty(fingerprint))
@@ -94,7 +102,7 @@ public class GuestDonateCommandHandler(
 
         var referenceCode = await NextFreeReferenceCodeAsync(ct);
 
-        var donation = Donation.CreateGuest(amount, @case.Id, referenceCode, fingerprint);
+        var donation = Donation.CreateGuest(amount, @case?.Id, referenceCode, fingerprint);
 
         if (savedReceipt is not null)
             donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);

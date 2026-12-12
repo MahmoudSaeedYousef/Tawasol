@@ -5,10 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Users;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Application.Features.Users.Commands.DeleteUser;
 using Tawasol.Application.Features.Users.Commands.ReviewIdentity;
 using Tawasol.Application.Features.Users.Commands.SubmitIdentity;
 using Tawasol.Application.Features.Users.Commands.UpdateDeviceToken;
 using Tawasol.Application.Features.Users.Queries.GetPendingIdentities;
+using Tawasol.Application.Features.Users.Queries.GetUserDeletionPreview;
 using Tawasol.Application.Features.Users.Queries.GetUserProfile;
 
 namespace Tawasol.API.Endpoints;
@@ -94,6 +96,39 @@ public static class UserEndpoints
             };
         })
         .WithName("ReviewIdentity");
+
+        // معاينة حذف مستخدم: أرقام اللي هيتمسح بس، عشان رسالة التأكيد في الموبايل
+        group.MapGet("/{id:guid}/deletion-preview", [Authorize(Roles = "Hakim")] async (
+            Guid id, ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetUserDeletionPreviewQuery(id), ct);
+
+            if (result.IsSuccess) return Results.Ok(result);
+
+            return Results.Json(result, statusCode: StatusCodes.Status404NotFound);
+        })
+        .WithName("GetUserDeletionPreview");
+
+        // حذف نهائي لمستخدم (أداة تنضيف للتطوير). مقفولة افتراضياً من الإعدادات،
+        // وممنوعة على حسابات الحكام وعلى حسابك أنت.
+        group.MapDelete("/{id:guid}", [Authorize(Roles = "Hakim")] async (
+            Guid id, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        {
+            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new DeleteUserCommand(id, actorId), ct);
+
+            if (result.IsSuccess) return Results.Ok(result);
+
+            return result.Errors?.FirstOrDefault() switch
+            {
+                DeleteUserCommandHandler.UserNotFound
+                    => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+                DeleteUserCommandHandler.Disabled
+                    => Results.Json(result, statusCode: StatusCodes.Status403Forbidden),
+                _ => Results.Json(result, statusCode: StatusCodes.Status409Conflict)
+            };
+        })
+        .WithName("DeleteUser");
 
         group.MapPatch("/device-token", [Authorize] async ([FromBody] string token, ClaimsPrincipal user, ISender mediator) =>
         {

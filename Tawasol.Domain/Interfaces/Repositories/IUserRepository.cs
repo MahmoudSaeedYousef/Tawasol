@@ -10,6 +10,9 @@ public interface IUserRepository
 
     // كل المستخدمين في حالة هوية معينة: طابور مراجعة الحكيم بيدور على Pending
     Task<List<User>> GetByStatusAsync(Tawasol.Domain.Enums.UserIdentityStatus status, CancellationToken ct = default);
+
+    // عدد المستخدمين في دور معين: حماية «آخر حكيم» قبل أي حذف
+    Task<int> CountInRoleAsync(string role, CancellationToken ct = default);
     Task<List<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken ct = default);
     Task AddAsync(User user, CancellationToken ct = default);
     Task<IList<string>> GetRolesAsync(Guid userId, CancellationToken ct = default);

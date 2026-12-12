@@ -100,6 +100,7 @@ builder.Services.Configure<LocationVerificationOptions>(builder.Configuration.Ge
 
 // الحذف النهائي للحالات (DangerousOperations:CaseDeletion): مقفول افتراضياً، والتطوير بيفتحه
 builder.Services.Configure<CaseDeletionOptions>(builder.Configuration.GetSection(CaseDeletionOptions.SectionName));
+builder.Services.Configure<UserDeletionOptions>(builder.Configuration.GetSection(UserDeletionOptions.SectionName));
 // إيصال التعهد: مقفول افتراضياً، وبيتفتح من إعداد لما الموبايل الجديد ينزل
 builder.Services.Configure<DonationOptions>(builder.Configuration.GetSection(DonationOptions.SectionName));
 

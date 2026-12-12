@@ -1,150 +1,939 @@
-# B128 - حالة هوية صاحب الحالة في كارت الحالة عند الحكيم
-# الأساس: c068d9f + B124 + B125 + B126 + B127
-# الباتش اللي قبله: B127
-# التطبيق: git apply B128.patch
-# مفيش ميجريشن
+# B129 - أداة تنضيف: حذف مستخدم نهائي (للتطوير، مقفولة افتراضياً)
+# الأساس: c068d9f + B124 + B125 + B126 + B127 + B128
+# الباتش اللي قبله: B128
+# التطبيق: git apply B129.patch
+# مفيش ميجريشن (مفيش تغيير في الشكل، بس عمود موجود وبيانات)
 #
-diff --git a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-index c7a293d..c9aa080 100644
---- a/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-+++ b/Tawasol.Application/DTOs/Cases/CaseResponseDto.cs
-@@ -41,6 +41,12 @@ public class CaseResponseDto
-     public Guid? ClosedBy { get; set; }
-     
-     public string CreatorName { get; set; } = string.Empty;
-+
-+    /// <summary>
-+    /// حالة تأكيد هوية صاحب الحالة (NotSubmitted/Pending/Verified/Rejected).
-+    /// للحكيم بس، عشان يراجع الهوية قبل ما يوافق على الحالة. null لأي حد تاني.
-+    /// </summary>
-+    public string? CreatorIdentityStatus { get; set; }
-     public DateTime? ClosedAt { get; set; }
+diff --git a/Tawasol.API/Endpoints/UserEndpoints.cs b/Tawasol.API/Endpoints/UserEndpoints.cs
+index 07baab3..b2668fa 100644
+--- a/Tawasol.API/Endpoints/UserEndpoints.cs
++++ b/Tawasol.API/Endpoints/UserEndpoints.cs
+@@ -5,10 +5,12 @@ using Microsoft.AspNetCore.Mvc;
+ using Tawasol.Application.Common.Models;
+ using Tawasol.Application.DTOs.Users;
+ using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
++using Tawasol.Application.Features.Users.Commands.DeleteUser;
+ using Tawasol.Application.Features.Users.Commands.ReviewIdentity;
+ using Tawasol.Application.Features.Users.Commands.SubmitIdentity;
+ using Tawasol.Application.Features.Users.Commands.UpdateDeviceToken;
+ using Tawasol.Application.Features.Users.Queries.GetPendingIdentities;
++using Tawasol.Application.Features.Users.Queries.GetUserDeletionPreview;
+ using Tawasol.Application.Features.Users.Queries.GetUserProfile;
  
-     /// <summary>وقت اكتمال الحالة. بيتملى لما الحالة تبقى Fulfilled، وبيتصفّر لو خرجت منها.</summary>
-diff --git a/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs b/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-index 60962b8..e1e8583 100644
---- a/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-+++ b/Tawasol.Application/Features/Cases/Queries/GetCaseById/GetCaseByIdQueryHandler.cs
-@@ -46,6 +46,11 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
-         var creator = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
-         response.CreatorName = creator?.FullName ?? "مستخدم غير معروف";
+ namespace Tawasol.API.Endpoints;
+@@ -95,6 +97,39 @@ public static class UserEndpoints
+         })
+         .WithName("ReviewIdentity");
  
-+        // حالة هوية صاحب الحالة: للحكيم بس، عشان يراجع الهوية الأول وبعدها يوافق
-+        // على الحالة أو يرفضها. بيانات مستخدم مش بيانات حالة، فمابتظهرش لحد تاني.
-+        if (CaseAccess.IsHakim(request.ViewerRole))
-+            response.CreatorIdentityStatus = creator?.IdentityStatus.ToString();
++        // معاينة حذف مستخدم: أرقام اللي هيتمسح بس، عشان رسالة التأكيد في الموبايل
++        group.MapGet("/{id:guid}/deletion-preview", [Authorize(Roles = "Hakim")] async (
++            Guid id, ISender mediator, CancellationToken ct) =>
++        {
++            var result = await mediator.Send(new GetUserDeletionPreviewQuery(id), ct);
 +
-         // أسماء المتبرعين: كانت بتتملي في قائمة الحالات (GetCasesQueryHandler) بس،
-         // فشاشة التفاصيل كانت بتستقبل DonorName فاضي وتعرض «متبرع» لكل حد حتى لو
-         // عنده اسم. بنملاها هنا بنفس الطريقة، وبنسيبها فاضية لو المستخدم نفسه
-diff --git a/Tawasol.Tests/Application/CaseCreatorIdentityStatusTests.cs b/Tawasol.Tests/Application/CaseCreatorIdentityStatusTests.cs
++            if (result.IsSuccess) return Results.Ok(result);
++
++            return Results.Json(result, statusCode: StatusCodes.Status404NotFound);
++        })
++        .WithName("GetUserDeletionPreview");
++
++        // حذف نهائي لمستخدم (أداة تنضيف للتطوير). مقفولة افتراضياً من الإعدادات،
++        // وممنوعة على حسابات الحكام وعلى حسابك أنت.
++        group.MapDelete("/{id:guid}", [Authorize(Roles = "Hakim")] async (
++            Guid id, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
++        {
++            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++            var result = await mediator.Send(new DeleteUserCommand(id, actorId), ct);
++
++            if (result.IsSuccess) return Results.Ok(result);
++
++            return result.Errors?.FirstOrDefault() switch
++            {
++                DeleteUserCommandHandler.UserNotFound
++                    => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
++                DeleteUserCommandHandler.Disabled
++                    => Results.Json(result, statusCode: StatusCodes.Status403Forbidden),
++                _ => Results.Json(result, statusCode: StatusCodes.Status409Conflict)
++            };
++        })
++        .WithName("DeleteUser");
++
+         group.MapPatch("/device-token", [Authorize] async ([FromBody] string token, ClaimsPrincipal user, ISender mediator) =>
+         {
+             var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
+index 98ef6a8..35a4317 100644
+--- a/Tawasol.API/Program.cs
++++ b/Tawasol.API/Program.cs
+@@ -100,6 +100,7 @@ builder.Services.Configure<LocationVerificationOptions>(builder.Configuration.Ge
+ 
+ // الحذف النهائي للحالات (DangerousOperations:CaseDeletion): مقفول افتراضياً، والتطوير بيفتحه
+ builder.Services.Configure<CaseDeletionOptions>(builder.Configuration.GetSection(CaseDeletionOptions.SectionName));
++builder.Services.Configure<UserDeletionOptions>(builder.Configuration.GetSection(UserDeletionOptions.SectionName));
+ // إيصال التعهد: مقفول افتراضياً، وبيتفتح من إعداد لما الموبايل الجديد ينزل
+ builder.Services.Configure<DonationOptions>(builder.Configuration.GetSection(DonationOptions.SectionName));
+ 
+diff --git a/Tawasol.API/appsettings.Development.json b/Tawasol.API/appsettings.Development.json
+index 7dca0af..8a04e27 100644
+--- a/Tawasol.API/appsettings.Development.json
++++ b/Tawasol.API/appsettings.Development.json
+@@ -5,6 +5,9 @@
+   "DangerousOperations": {
+     "CaseDeletion": {
+       "Enabled": true
++    },
++    "UserDeletion": {
++      "Enabled": true
+     }
+   },
+   "Delivery": {
+diff --git a/Tawasol.API/appsettings.json b/Tawasol.API/appsettings.json
+index c3f9bfd..724bf49 100644
+--- a/Tawasol.API/appsettings.json
++++ b/Tawasol.API/appsettings.json
+@@ -36,6 +36,9 @@
+   "DangerousOperations": {
+     "CaseDeletion": {
+       "Enabled": false
++    },
++    "UserDeletion": {
++      "Enabled": false
+     }
+   },
+   "RateLimiting": {
+diff --git a/Tawasol.Application/Common/Settings/UserDeletionOptions.cs b/Tawasol.Application/Common/Settings/UserDeletionOptions.cs
 new file mode 100644
-index 0000000..17b5a4b
+index 0000000..0e106de
 --- /dev/null
-+++ b/Tawasol.Tests/Application/CaseCreatorIdentityStatusTests.cs
-@@ -0,0 +1,105 @@
-+using AutoMapper;
-+using Moq;
++++ b/Tawasol.Application/Common/Settings/UserDeletionOptions.cs
+@@ -0,0 +1,13 @@
++namespace Tawasol.Application.Common.Settings;
++
++/// <summary>
++/// الحذف النهائي للمستخدم بيمسح حالات وتبرعات وملفات، فمقفول افتراضياً.
++/// أداة تنضيف للتطوير، والقسم في appsettings: DangerousOperations:UserDeletion
++/// </summary>
++public class UserDeletionOptions
++{
++    public const string SectionName = "DangerousOperations:UserDeletion";
++
++    // الافتراضي: مقفول. التطوير بيفتحه من appsettings.Development.json
++    public bool Enabled { get; set; } = false;
++}
+diff --git a/Tawasol.Application/DTOs/Users/UserDeletionDtos.cs b/Tawasol.Application/DTOs/Users/UserDeletionDtos.cs
+new file mode 100644
+index 0000000..bc276e9
+--- /dev/null
++++ b/Tawasol.Application/DTOs/Users/UserDeletionDtos.cs
+@@ -0,0 +1,31 @@
++namespace Tawasol.Application.DTOs.Users;
++
++// ملخص اللي هيتمسح قبل تأكيد الحذف: أرقام بس، عشان شاشة التأكيد تقول
++// للحكيم بالظبط هو بيمسح إيه.
++public record UserDeletionPreviewDto(
++    Guid UserId,
++    string FullName,
++    int Cases,
++    int CaseAttachments,
++    int VerificationReports,
++    int Donations,
++    int DonationsOnOwnCases,
++    int InKindDonations,
++    int Notifications,
++    int PointsTransactions,
++    int RefreshTokens,
++    int OtherCasesAffected,
++    int FilesToDelete);
++
++// نتيجة الحذف
++public record DeleteUserResponseDto(
++    Guid UserId,
++    int Cases,
++    int Donations,
++    int InKindDonations,
++    int Notifications,
++    int PointsTransactions,
++    int FilesQueued,
++    int FilesDeleted,
++    int FilesQueuedForRetry,
++    int OtherCasesRecalculated);
+diff --git a/Tawasol.Application/Features/Users/Commands/DeleteUser/DeleteUserCommand.cs b/Tawasol.Application/Features/Users/Commands/DeleteUser/DeleteUserCommand.cs
+new file mode 100644
+index 0000000..c8d9fb7
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Commands/DeleteUser/DeleteUserCommand.cs
+@@ -0,0 +1,9 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
++
++namespace Tawasol.Application.Features.Users.Commands.DeleteUser;
++
++// حذف نهائي لمستخدم وكل بياناته. أداة تنضيف للتطوير، ومقفولة افتراضياً.
++public record DeleteUserCommand(Guid TargetUserId, Guid ActorId)
++    : IRequest<Result<DeleteUserResponseDto>>;
+diff --git a/Tawasol.Application/Features/Users/Commands/DeleteUser/DeleteUserCommandHandler.cs b/Tawasol.Application/Features/Users/Commands/DeleteUser/DeleteUserCommandHandler.cs
+new file mode 100644
+index 0000000..c14f55d
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Commands/DeleteUser/DeleteUserCommandHandler.cs
+@@ -0,0 +1,124 @@
++using MediatR;
++using Microsoft.Extensions.Logging;
++using Microsoft.Extensions.Options;
++using Tawasol.Application.Common.Models;
 +using Tawasol.Application.Common.Security;
-+using Tawasol.Application.DTOs.Cases;
-+using Tawasol.Application.Features.Cases.Queries.GetCaseById;
-+using Tawasol.Application.Mappings;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.DTOs.Users;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++
++namespace Tawasol.Application.Features.Users.Commands.DeleteUser;
++
++// حذف نهائي لمستخدم تجريبي: صفوف الداتابيز في ترانزاكشن واحدة، وبعد الـ commit
++// بس الملفات بتدخل طابور حذف بيتنفذ فوراً، ولو فشل بيتعاد تلقائياً من الجوب.
++// حماية: مفيش حذف لحساب حكيم ولا لنفسك ولا لآخر حكيم في النظام.
++public class DeleteUserCommandHandler(
++    IUserRepository userRepository,
++    IUserDeletionRepository userDeletionRepository,
++    IPendingFileDeletionRepository pendingFileDeletionRepository,
++    IFileCleanupService fileCleanupService,
++    IOptions<UserDeletionOptions> options,
++    IUnitOfWork unitOfWork,
++    ILogger<DeleteUserCommandHandler> logger)
++    : IRequestHandler<DeleteUserCommand, Result<DeleteUserResponseDto>>
++{
++    public const string Disabled = "USER_DELETION_DISABLED";
++    public const string UserNotFound = "USER_NOT_FOUND";
++    public const string Self = "USER_DELETE_SELF";
++    public const string IsHakim = "USER_IS_HAKIM";
++    public const string LastHakim = "USER_LAST_HAKIM";
++    public const string Failed = "USER_DELETION_FAILED";
++
++    public async Task<Result<DeleteUserResponseDto>> Handle(DeleteUserCommand request, CancellationToken ct)
++    {
++        // حاجز أمان: الحذف مقفول في الإنتاج افتراضياً، مش تحذير في الرد
++        if (!options.Value.Enabled)
++            return Result<DeleteUserResponseDto>.Failure(Disabled,
++                "الحذف النهائي للمستخدمين متقفل في البيئة دي. يفتح من إعداد DangerousOperations:UserDeletion:Enabled.");
++
++        if (request.TargetUserId == request.ActorId)
++            return Result<DeleteUserResponseDto>.Failure(Self, "مش هينفع تحذف حسابك أنت.");
++
++        var user = await userRepository.GetByIdAsync(request.TargetUserId, ct);
++        if (user is null)
++            return Result<DeleteUserResponseDto>.Failure(UserNotFound, "المستخدم مش موجود.");
++
++        var roles = await userRepository.GetRolesAsync(request.TargetUserId, ct);
++        if (roles.Contains(CaseAccess.HakimRole))
++        {
++            var hakims = await userRepository.CountInRoleAsync(CaseAccess.HakimRole, ct);
++
++            return hakims <= 1
++                ? Result<DeleteUserResponseDto>.Failure(LastHakim,
++                    "ده آخر حساب حكيم في النظام، مينفعش يتحذف.")
++                : Result<DeleteUserResponseDto>.Failure(IsHakim,
++                    "حساب الحكيم مينفعش يتحذف من هنا.");
++        }
++
++        var plan = await userDeletionRepository.BuildPlanAsync(request.TargetUserId, ct);
++        if (plan is null)
++            return Result<DeleteUserResponseDto>.Failure(UserNotFound, "المستخدم مش موجود.");
++
++        var filePaths = plan.FilePaths
++            .Where(p => !string.IsNullOrWhiteSpace(p))
++            .Distinct(StringComparer.OrdinalIgnoreCase)
++            .ToList();
++
++        int recalculated;
++
++        await unitOfWork.BeginTransactionAsync(ct);
++        try
++        {
++            recalculated = await userDeletionRepository.DeleteAsync(plan, ct);
++
++            // طابور الملفات بيتكتب مع نفس الحذف: لو الداتابيز رجعت، مفيش ملفات
++            // هتتشال، ولو نجحت، كل ملف ليه صف نعرف نرجع نمسحه لو المسح فشل
++            if (filePaths.Count > 0)
++                await pendingFileDeletionRepository.AddRangeAsync(
++                    filePaths.Select(p => new PendingFileDeletion(p)), ct);
++
++            await unitOfWork.CommitTransactionAsync(ct);
++        }
++        catch (Exception ex)
++        {
++            await unitOfWork.RollbackTransactionAsync(ct);
++            logger.LogError(ex, "فشل حذف المستخدم {TargetUserId}، واترجعت كل التغييرات", request.TargetUserId);
++            return Result<DeleteUserResponseDto>.Failure(Failed, "فشل حذف المستخدم، ولم يتغير أي شيء.");
++        }
++
++        // بعد الـ commit بس: الملفات. أي فشل هنا بيسيب الصفوف في الطابور للجوب.
++        var cleanup = new FileCleanupResult(0, 0);
++        try
++        {
++            cleanup = await fileCleanupService.ProcessPendingAsync(500, null, ct);
++        }
++        catch (Exception ex)
++        {
++            logger.LogWarning(ex,
++                "الصفوف اتشالت لكن تعذر تشغيل حذف ملفات المستخدم {TargetUserId} الآن، وهيتعاد من الجوب",
++                request.TargetUserId);
++        }
++
++        // سجل العملية: مين حذف مين، امتى، وكم حاجة اتمسحت
++        logger.LogWarning(
++            "حذف نهائي لمستخدم: الحكيم {ActorId} حذف {TargetUserId} ({FullName}) في {DeletedAt}. " +
++            "حالات: {Cases}، تبرعات: {Donations}، تعهدات عينية: {InKind}، إشعارات: {Notifications}، ملفات: {Files}",
++            request.ActorId, plan.UserId, plan.FullName, DateTime.UtcNow,
++            plan.Cases, plan.TotalDonations, plan.InKindDonations, plan.Notifications, filePaths.Count);
++
++        return Result<DeleteUserResponseDto>.Success(new DeleteUserResponseDto(
++            plan.UserId,
++            plan.Cases,
++            plan.TotalDonations,
++            plan.InKindDonations,
++            plan.Notifications,
++            plan.PointsTransactions,
++            filePaths.Count,
++            cleanup.Deleted,
++            Math.Max(0, filePaths.Count - cleanup.Deleted),
++            recalculated), "تم حذف المستخدم وكل بياناته نهائياً.");
++    }
++}
+diff --git a/Tawasol.Application/Features/Users/Queries/GetUserDeletionPreview/GetUserDeletionPreviewQuery.cs b/Tawasol.Application/Features/Users/Queries/GetUserDeletionPreview/GetUserDeletionPreviewQuery.cs
+new file mode 100644
+index 0000000..fb246e6
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Queries/GetUserDeletionPreview/GetUserDeletionPreviewQuery.cs
+@@ -0,0 +1,9 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
++
++namespace Tawasol.Application.Features.Users.Queries.GetUserDeletionPreview;
++
++// معاينة حذف مستخدم: بتحسب اللي هيتمسح من غير ما تمسح حاجة
++public record GetUserDeletionPreviewQuery(Guid UserId)
++    : IRequest<Result<UserDeletionPreviewDto>>;
+diff --git a/Tawasol.Application/Features/Users/Queries/GetUserDeletionPreview/GetUserDeletionPreviewQueryHandler.cs b/Tawasol.Application/Features/Users/Queries/GetUserDeletionPreview/GetUserDeletionPreviewQueryHandler.cs
+new file mode 100644
+index 0000000..7fdfd69
+--- /dev/null
++++ b/Tawasol.Application/Features/Users/Queries/GetUserDeletionPreview/GetUserDeletionPreviewQueryHandler.cs
+@@ -0,0 +1,34 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Users;
++using Tawasol.Domain.Interfaces.Repositories;
++
++namespace Tawasol.Application.Features.Users.Queries.GetUserDeletionPreview;
++
++public class GetUserDeletionPreviewQueryHandler(IUserDeletionRepository userDeletionRepository)
++    : IRequestHandler<GetUserDeletionPreviewQuery, Result<UserDeletionPreviewDto>>
++{
++    public const string UserNotFound = "USER_NOT_FOUND";
++
++    public async Task<Result<UserDeletionPreviewDto>> Handle(GetUserDeletionPreviewQuery request, CancellationToken ct)
++    {
++        var plan = await userDeletionRepository.BuildPlanAsync(request.UserId, ct);
++        if (plan is null)
++            return Result<UserDeletionPreviewDto>.Failure(UserNotFound, "المستخدم مش موجود.");
++
++        return Result<UserDeletionPreviewDto>.Success(new UserDeletionPreviewDto(
++            plan.UserId,
++            plan.FullName,
++            plan.Cases,
++            plan.CaseAttachments,
++            plan.VerificationReports,
++            plan.Donations,
++            plan.DonationsOnOwnCases,
++            plan.InKindDonations,
++            plan.Notifications,
++            plan.PointsTransactions,
++            plan.RefreshTokens,
++            plan.OtherCasesAffected,
++            plan.FilesToDelete));
++    }
++}
+diff --git a/Tawasol.Domain/Interfaces/Repositories/IUserDeletionRepository.cs b/Tawasol.Domain/Interfaces/Repositories/IUserDeletionRepository.cs
+new file mode 100644
+index 0000000..5e93e00
+--- /dev/null
++++ b/Tawasol.Domain/Interfaces/Repositories/IUserDeletionRepository.cs
+@@ -0,0 +1,16 @@
++using Tawasol.Domain.ValueObjects;
++
++namespace Tawasol.Domain.Interfaces.Repositories;
++
++// حذف نهائي لمستخدم وكل ما يتعلق بيه. أداة تطوير، مش عملية يومية.
++public interface IUserDeletionRepository
++{
++    // بيجمع كل اللي هيتمسح من غير ما يمسح حاجة (للمعاينة وللحذف نفسه).
++    // بيرجع null لو المستخدم مش موجود.
++    Task<UserDeletionPlan?> BuildPlanAsync(Guid userId, CancellationToken ct = default);
++
++    // بيحذف صفوف المستخدم وكل اللي متعلق بيه، وبيعيد حساب أرقام الحالات التانية
++    // اللي كان ليه تبرعات فيها. لازم يتنفّذ جوه ترانزاكشن.
++    // بيرجع عدد الحالات التانية اللي اتعاد حسابها.
++    Task<int> DeleteAsync(UserDeletionPlan plan, CancellationToken ct = default);
++}
+diff --git a/Tawasol.Domain/Interfaces/Repositories/IUserRepository.cs b/Tawasol.Domain/Interfaces/Repositories/IUserRepository.cs
+index 152b396..4c2397c 100644
+--- a/Tawasol.Domain/Interfaces/Repositories/IUserRepository.cs
++++ b/Tawasol.Domain/Interfaces/Repositories/IUserRepository.cs
+@@ -10,6 +10,9 @@ public interface IUserRepository
+ 
+     // كل المستخدمين في حالة هوية معينة: طابور مراجعة الحكيم بيدور على Pending
+     Task<List<User>> GetByStatusAsync(Tawasol.Domain.Enums.UserIdentityStatus status, CancellationToken ct = default);
++
++    // عدد المستخدمين في دور معين: حماية «آخر حكيم» قبل أي حذف
++    Task<int> CountInRoleAsync(string role, CancellationToken ct = default);
+     Task<List<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken ct = default);
+     Task AddAsync(User user, CancellationToken ct = default);
+     Task<IList<string>> GetRolesAsync(Guid userId, CancellationToken ct = default);
+diff --git a/Tawasol.Domain/ValueObjects/UserDeletionPlan.cs b/Tawasol.Domain/ValueObjects/UserDeletionPlan.cs
+new file mode 100644
+index 0000000..c5912aa
+--- /dev/null
++++ b/Tawasol.Domain/ValueObjects/UserDeletionPlan.cs
+@@ -0,0 +1,27 @@
++namespace Tawasol.Domain.ValueObjects;
++
++// ملخص اللي هيتشال لو المستخدم اتحذف نهائي: أرقام للمعاينة، ومسارات الملفات
++// اللي بتتشال من الديسك بعد ما الحذف ينجح. بيتبني من غير أي حذف.
++public record UserDeletionPlan(
++    Guid UserId,
++    string FullName,
++    // حالات أنشأها المستخدم
++    int Cases,
++    int CaseAttachments,
++    int VerificationReports,
++    // تبرعات المستخدم نفسه (على حالات أو على الصندوق العام)
++    int Donations,
++    // تبرعات ناس تانية على حالات المستخدم (بتتشال مع الحالة)
++    int DonationsOnOwnCases,
++    int InKindDonations,
++    int Notifications,
++    int PointsTransactions,
++    int RefreshTokens,
++    // حالات ناس تانية عليها تبرعات من المستخدم: أرقامها هتتعدل بعد الحذف
++    int OtherCasesAffected,
++    IReadOnlyList<string> FilePaths)
++{
++    public int TotalDonations => Donations + DonationsOnOwnCases;
++    // الملفات المميزة بس: نفس المسار ممكن يتكرر أكتر من مرة في الخطة
++    public int FilesToDelete => FilePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count();
++}
+diff --git a/Tawasol.Infrastructure/DependencyInjection.cs b/Tawasol.Infrastructure/DependencyInjection.cs
+index fbbbfa4..79a1b69 100644
+--- a/Tawasol.Infrastructure/DependencyInjection.cs
++++ b/Tawasol.Infrastructure/DependencyInjection.cs
+@@ -61,6 +61,7 @@ public static class DependencyInjection
+ 
+         services.AddScoped<ICaseRepository, CaseRepository>();
+         services.AddScoped<IUserRepository, UserRepository>();
++        services.AddScoped<IUserDeletionRepository, UserDeletionRepository>();
+         services.AddScoped<ITransactionRepository, TransactionRepository>();
+         services.AddScoped<IWalletRepository, WalletRepository>();
+         services.AddScoped<INotificationRepository, NotificationRepository>();
+diff --git a/Tawasol.Infrastructure/Persistence/Repositories/UserDeletionRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/UserDeletionRepository.cs
+new file mode 100644
+index 0000000..cc2d1e0
+--- /dev/null
++++ b/Tawasol.Infrastructure/Persistence/Repositories/UserDeletionRepository.cs
+@@ -0,0 +1,254 @@
++using Microsoft.EntityFrameworkCore;
 +using Tawasol.Domain.Entities;
 +using Tawasol.Domain.Enums;
 +using Tawasol.Domain.Interfaces.Repositories;
++using Tawasol.Domain.ValueObjects;
++
++namespace Tawasol.Infrastructure.Persistence.Repositories;
++
++// حذف نهائي لمستخدم: بيجمع الخطة الأول (أرقام + مسارات ملفات)، وبعدين بيحذف
++// من الأوراق للجذر جوه ترانزاكشن. أرقام الحالات التانية بتتعاد حسابها عشان
++// ماتفضلش متضخمة بتبرعات اتحذفت.
++public class UserDeletionRepository(AppDbContext context) : IUserDeletionRepository
++{
++    public async Task<UserDeletionPlan?> BuildPlanAsync(Guid userId, CancellationToken ct = default)
++    {
++        var user = await context.Users.AsNoTracking()
++            .Where(u => u.Id == userId)
++            .Select(u => new { u.Id, u.FullName, u.IdentityImageUrl })
++            .FirstOrDefaultAsync(ct);
++
++        if (user is null) return null;
++
++        var caseIds = await context.Cases.AsNoTracking()
++            .Where(c => c.CreatedBy == userId)
++            .Select(c => c.Id)
++            .ToListAsync(ct);
++
++        var itemIds = caseIds.Count == 0
++            ? new List<Guid>()
++            : await context.CaseItems.AsNoTracking()
++                .Where(i => caseIds.Contains(i.CaseId))
++                .Select(i => i.Id)
++                .ToListAsync(ct);
++
++        var reportIds = caseIds.Count == 0
++            ? new List<Guid>()
++            : await context.VerificationReports.AsNoTracking()
++                .Where(r => caseIds.Contains(r.CaseId))
++                .Select(r => r.Id)
++                .ToListAsync(ct);
++
++        var donations = await context.Donations.AsNoTracking()
++            .Where(d => d.DonorId == userId)
++            .Select(d => new { d.CaseId, d.ProofPictureUrl, d.ReceiptUrl })
++            .ToListAsync(ct);
++
++        var donationsOnOwnCases = caseIds.Count == 0
++            ? new List<Guid?>()
++            : await context.Donations.AsNoTracking()
++                .Where(d => d.CaseId != null && caseIds.Contains(d.CaseId.Value) && d.DonorId != userId)
++                .Select(d => d.CaseId)
++                .ToListAsync(ct);
++
++        var inKindDonations = await context.InKindDonations.AsNoTracking()
++            .Where(d => d.DonorId == userId || (itemIds.Count > 0 && itemIds.Contains(d.CaseItemId)))
++            .Select(d => new { d.ProofPhotoUrl, d.EvidencePhotoUrl, d.DeliveryPhotoUrl })
++            .ToListAsync(ct);
++
++        var filePaths = new List<string>();
++
++        if (!string.IsNullOrWhiteSpace(user.IdentityImageUrl))
++            filePaths.Add(user.IdentityImageUrl!);
++
++        filePaths.AddRange(donations
++            .SelectMany(d => new[] { d.ProofPictureUrl, d.ReceiptUrl })
++            .Where(p => !string.IsNullOrWhiteSpace(p))
++            .Select(p => p!));
++
++        // إيصالات وصور تبرعات ناس تانية على حالات المستخدم: بتتشال مع الحالة
++        if (caseIds.Count > 0)
++        {
++            var ownCaseFiles = await context.Donations.AsNoTracking()
++                .Where(d => d.CaseId != null && caseIds.Contains(d.CaseId.Value) && d.DonorId != userId)
++                .Select(d => new { d.ProofPictureUrl, d.ReceiptUrl })
++                .ToListAsync(ct);
++
++            filePaths.AddRange(ownCaseFiles
++                .SelectMany(d => new[] { d.ProofPictureUrl, d.ReceiptUrl })
++                .Where(p => !string.IsNullOrWhiteSpace(p))
++                .Select(p => p!));
++        }
++
++        filePaths.AddRange(inKindDonations
++            .SelectMany(d => new[] { d.ProofPhotoUrl, d.EvidencePhotoUrl, d.DeliveryPhotoUrl })
++            .Where(p => !string.IsNullOrWhiteSpace(p))
++            .Select(p => p!));
++
++        var caseAttachments = 0;
++        if (caseIds.Count > 0)
++        {
++            var attachments = await context.Set<CaseAttachment>().AsNoTracking()
++                .Where(a => caseIds.Contains(a.CaseId))
++                .Select(a => new { a.FilePath, a.OriginalFilePath })
++                .ToListAsync(ct);
++
++            caseAttachments = attachments.Count;
++
++            filePaths.AddRange(attachments
++                .SelectMany(a => new[] { a.FilePath, a.OriginalFilePath })
++                .Where(p => !string.IsNullOrWhiteSpace(p))
++                .Select(p => p!));
++
++            if (reportIds.Count > 0)
++            {
++                filePaths.AddRange(await context.Set<VerificationReportAttachment>().AsNoTracking()
++                    .Where(a => reportIds.Contains(a.VerificationReportId))
++                    .Select(a => a.FilePath)
++                    .ToListAsync(ct));
++            }
++        }
++
++        var notifications = await context.Notifications.CountAsync(n => n.UserId == userId, ct);
++        var points = await context.PointsTransactions.CountAsync(p => p.UserId == userId, ct);
++        var tokens = await context.RefreshTokens.CountAsync(t => t.UserId == userId, ct);
++        var reports = reportIds.Count;
++
++        // حالات ناس تانية عليها تبرعات من المستخدم: أرقامها هتتعدل
++        var otherCasesAffected = donations
++            .Where(d => d.CaseId.HasValue && !caseIds.Contains(d.CaseId.Value))
++            .Select(d => d.CaseId!.Value)
++            .Distinct()
++            .Count();
++
++        return new UserDeletionPlan(
++            user.Id,
++            user.FullName,
++            caseIds.Count,
++            caseAttachments,
++            reports,
++            donations.Count,
++            donationsOnOwnCases.Count,
++            inKindDonations.Count,
++            notifications,
++            points,
++            tokens,
++            otherCasesAffected,
++            filePaths.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
++    }
++
++    public async Task<int> DeleteAsync(UserDeletionPlan plan, CancellationToken ct = default)
++    {
++        var userId = plan.UserId;
++
++        var caseIds = await context.Cases
++            .Where(c => c.CreatedBy == userId)
++            .Select(c => c.Id)
++            .ToListAsync(ct);
++
++        var itemIds = caseIds.Count == 0
++            ? new List<Guid>()
++            : await context.CaseItems
++                .Where(i => caseIds.Contains(i.CaseId))
++                .Select(i => i.Id)
++                .ToListAsync(ct);
++
++        var reportIds = caseIds.Count == 0
++            ? new List<Guid>()
++            : await context.VerificationReports
++                .Where(r => caseIds.Contains(r.CaseId))
++                .Select(r => r.Id)
++                .ToListAsync(ct);
++
++        // الحالات التانية اللي عليها تبرعات من المستخدم: بنجيبها قبل الحذف
++        var affectedOtherCaseIds = await context.Donations
++            .Where(d => d.DonorId == userId && d.CaseId != null && !caseIds.Contains(d.CaseId.Value))
++            .Select(d => d.CaseId!.Value)
++            .Distinct()
++            .ToListAsync(ct);
++
++        // 1) التبرعات: تبرعاته هو، وتبرعات الناس على حالاته (FK بـ Restrict)
++        await context.Donations.Where(d => d.DonorId == userId).ExecuteDeleteAsync(ct);
++
++        if (caseIds.Count > 0)
++            await context.Donations
++                .Where(d => d.CaseId != null && caseIds.Contains(d.CaseId.Value))
++                .ExecuteDeleteAsync(ct);
++
++        // 2) التعهدات العينية: بتاعته، أو على بنود حالاته
++        await context.InKindDonations.Where(d => d.DonorId == userId).ExecuteDeleteAsync(ct);
++
++        if (itemIds.Count > 0)
++            await context.InKindDonations
++                .Where(d => itemIds.Contains(d.CaseItemId))
++                .ExecuteDeleteAsync(ct);
++
++        // 3) نقاطه وإشعاراته وتوكناته
++        await context.PointsTransactions.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
++        await context.Notifications.Where(n => n.UserId == userId).ExecuteDeleteAsync(ct);
++        await context.RefreshTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync(ct);
++
++        // 4) حالاته: إشعارات الناس عنها، تقاريرها ومرفقاتها، مرفقاتها، أحداثها، بنودها
++        if (caseIds.Count > 0)
++        {
++            await context.Notifications
++                .Where(n => n.CaseId != null && caseIds.Contains(n.CaseId.Value))
++                .ExecuteDeleteAsync(ct);
++
++            if (reportIds.Count > 0)
++                await context.Set<VerificationReportAttachment>()
++                    .Where(a => reportIds.Contains(a.VerificationReportId))
++                    .ExecuteDeleteAsync(ct);
++
++            await context.VerificationReports
++                .Where(r => caseIds.Contains(r.CaseId))
++                .ExecuteDeleteAsync(ct);
++
++            await context.Set<CaseAttachment>()
++                .Where(a => caseIds.Contains(a.CaseId))
++                .ExecuteDeleteAsync(ct);
++
++            await context.CaseEvents
++                .Where(e => caseIds.Contains(e.CaseId))
++                .ExecuteDeleteAsync(ct);
++
++            await context.CaseItems
++                .Where(i => caseIds.Contains(i.CaseId))
++                .ExecuteDeleteAsync(ct);
++
++            await context.Cases
++                .Where(c => caseIds.Contains(c.Id))
++                .ExecuteDeleteAsync(ct);
++        }
++
++        // 5) المستخدم نفسه (بيتحفظ مع الحفظ اللي جوه الـ commit)
++        var user = await context.Users.FirstAsync(u => u.Id == userId, ct);
++        context.Users.Remove(user);
++
++        // 6) أرقام الحالات التانية اللي كان ليه تبرعات فيها: بنعيد حسابها من
++        // التبرعات الباقية، عشان ما تفضلش متضخمة بتبرعات اتحذفت
++        foreach (var caseId in affectedOtherCaseIds)
++        {
++            var @case = await context.Cases.FirstOrDefaultAsync(c => c.Id == caseId, ct);
++            if (@case is null) continue;
++
++            var collected = await context.Donations
++                .Where(d => d.CaseId == caseId
++                            && d.Type == DonationType.Financial
++                            && (d.Status == DonationStatus.Verified || d.Status == DonationStatus.Delivered))
++                .SumAsync(d => d.Amount ?? 0, ct);
++
++            var pledged = await context.Donations
++                .Where(d => d.CaseId == caseId
++                            && d.Type == DonationType.Financial
++                            && d.Status == DonationStatus.Pending
++                            && !d.IsGuestDonation)
++                .SumAsync(d => d.Amount ?? 0, ct);
++
++            @case.CollectedAmount = collected;
++            @case.SetPledgedAmount(pledged);
++        }
++
++        return affectedOtherCaseIds.Count;
++    }
++}
+diff --git a/Tawasol.Infrastructure/Persistence/Repositories/UserRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/UserRepository.cs
+index d2bed22..0d831c6 100644
+--- a/Tawasol.Infrastructure/Persistence/Repositories/UserRepository.cs
++++ b/Tawasol.Infrastructure/Persistence/Repositories/UserRepository.cs
+@@ -51,6 +51,12 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
+         return await userManager.GetRolesAsync(user);
+     }
+ 
++    public async Task<int> CountInRoleAsync(string role, CancellationToken ct = default)
++    {
++        var users = await userManager.GetUsersInRoleAsync(role);
++        return users.Count;
++    }
++
+     public async Task<List<User>> GetByStatusAsync(Tawasol.Domain.Enums.UserIdentityStatus status, CancellationToken ct = default)
+     {
+         return await context.Users
+diff --git a/Tawasol.Tests/Application/DeleteUserTests.cs b/Tawasol.Tests/Application/DeleteUserTests.cs
+new file mode 100644
+index 0000000..d4e07d7
+--- /dev/null
++++ b/Tawasol.Tests/Application/DeleteUserTests.cs
+@@ -0,0 +1,216 @@
++using Microsoft.Extensions.Logging;
++using Microsoft.Extensions.Options;
++using Moq;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.Features.Users.Commands.DeleteUser;
++using Tawasol.Application.Features.Users.Queries.GetUserDeletionPreview;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++using Tawasol.Domain.ValueObjects;
 +using Xunit;
 +
 +namespace Tawasol.Tests.Application;
 +
-+// كارت الحالة عند الحكيم بيعرض حالة هوية صاحبها عشان يراجع الهوية قبل القرار.
-+// الحقل ده للحكيم بس، ومابيتسرّبش لأي مشاهد تاني.
-+public class CaseCreatorIdentityStatusTests
++// أداة حذف المستخدم للتطوير: مقفولة افتراضياً، وممنوعة على الحكام وعلى نفسك،
++// والحذف بيتم في ترانزاكشن واحدة والملفات بتتسجل في الطابور قبل الـ commit.
++public class DeleteUserTests
 +{
-+    private static readonly IMapper Mapper =
-+        new MapperConfiguration(cfg => cfg.AddProfile<CaseMappingProfile>()).CreateMapper();
++    private static User NewUser(string name = "محمود يوسف") => new(name, "01000000000");
 +
-+    private static Case PublishedCase(Guid owner, bool holdForIdentity = false)
++    private static UserDeletionPlan Plan(Guid userId) => new(
++        userId, "مستخدم تجريبي",
++        Cases: 2, CaseAttachments: 3, VerificationReports: 1,
++        Donations: 4, DonationsOnOwnCases: 5, InKindDonations: 1,
++        Notifications: 6, PointsTransactions: 10, RefreshTokens: 2,
++        OtherCasesAffected: 1,
++        FilePaths: new[] { "/uploads/identity/a.jpg", "/uploads/receipts/r.jpg", "/uploads/identity/a.jpg" });
++
++    private sealed record Harness(
++        DeleteUserCommandHandler Handler,
++        Mock<IUserDeletionRepository> Deletion,
++        Mock<IPendingFileDeletionRepository> Queue,
++        Mock<IUnitOfWork> UnitOfWork,
++        Mock<IFileCleanupService> Cleanup);
++
++    private static Harness Build(
++        User? target,
++        bool enabled = true,
++        string[]? roles = null,
++        int hakimCount = 2,
++        UserDeletionPlan? plan = null,
++        bool deleteThrows = false)
 +    {
-+        var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, owner);
-+        @case.TransitionTo(CaseStatus.Researched);
-+        @case.TransitionTo(CaseStatus.Published);
-+
-+        if (holdForIdentity) @case.HoldForIdentity();
-+
-+        return @case;
-+    }
-+
-+    private static User OwnerWithPendingIdentity(out Guid ownerId)
-+    {
-+        var user = new User("محمود يوسف", "01000000000");
-+        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
-+        ownerId = user.Id;
-+        return user;
-+    }
-+
-+    private static GetCaseByIdQueryHandler Build(Case @case, User owner)
-+    {
-+        var cases = new Mock<ICaseRepository>();
-+        cases.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(@case);
-+
 +        var users = new Mock<IUserRepository>();
-+        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(owner);
-+        users.Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
-+             .ReturnsAsync(new List<User>());
++        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(target);
++        users.Setup(r => r.GetRolesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
++             .ReturnsAsync((roles ?? Array.Empty<string>()).ToList());
++        users.Setup(r => r.CountInRoleAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
++             .ReturnsAsync(hakimCount);
 +
-+        return new GetCaseByIdQueryHandler(cases.Object, users.Object, Mapper);
++        var deletion = new Mock<IUserDeletionRepository>();
++        deletion.Setup(r => r.BuildPlanAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
++                .ReturnsAsync(plan);
++        deletion.Setup(r => r.DeleteAsync(It.IsAny<UserDeletionPlan>(), It.IsAny<CancellationToken>()))
++                .ReturnsAsync(1);
++
++        if (deleteThrows)
++        {
++            deletion.Setup(r => r.DeleteAsync(It.IsAny<UserDeletionPlan>(), It.IsAny<CancellationToken>()))
++                    .ThrowsAsync(new InvalidOperationException("DB down"));
++        }
++
++        var queue = new Mock<IPendingFileDeletionRepository>();
++        queue.Setup(r => r.AddRangeAsync(It.IsAny<IEnumerable<PendingFileDeletion>>(), It.IsAny<CancellationToken>()))
++             .Returns(Task.CompletedTask);
++
++        var unitOfWork = new Mock<IUnitOfWork>();
++        unitOfWork.Setup(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
++        unitOfWork.Setup(u => u.CommitTransactionAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
++        unitOfWork.Setup(u => u.RollbackTransactionAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
++
++        var cleanup = new Mock<IFileCleanupService>();
++        cleanup.Setup(c => c.ProcessPendingAsync(It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
++               .ReturnsAsync(new FileCleanupResult(2, 0));
++
++        var handler = new DeleteUserCommandHandler(
++            users.Object, deletion.Object, queue.Object, cleanup.Object,
++            Options.Create(new UserDeletionOptions { Enabled = enabled }),
++            unitOfWork.Object, Mock.Of<ILogger<DeleteUserCommandHandler>>());
++
++        return new Harness(handler, deletion, queue, unitOfWork, cleanup);
 +    }
 +
 +    [Fact]
-+    public async Task The_hakim_sees_the_creator_identity_status()
++    public async Task Deleting_is_refused_while_the_feature_is_closed()
 +    {
-+        var owner = OwnerWithPendingIdentity(out var ownerId);
-+        var handler = Build(PublishedCase(ownerId, holdForIdentity: true), owner);
++        var target = NewUser();
++        var h = Build(target, enabled: false, plan: Plan(target.Id));
 +
-+        var result = await handler.Handle(
-+            new GetCaseByIdQuery(ownerId, Guid.NewGuid(), CaseAccess.HakimRole), CancellationToken.None);
++        var result = await h.Handler.Handle(new DeleteUserCommand(target.Id, Guid.NewGuid()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(DeleteUserCommandHandler.Disabled, result.Errors!);
++        h.Deletion.Verify(r => r.DeleteAsync(It.IsAny<UserDeletionPlan>(), It.IsAny<CancellationToken>()), Times.Never);
++    }
++
++    [Fact]
++    public async Task A_hakim_cannot_delete_his_own_account()
++    {
++        var target = NewUser();
++        var h = Build(target, plan: Plan(target.Id));
++
++        var result = await h.Handler.Handle(new DeleteUserCommand(target.Id, target.Id), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(DeleteUserCommandHandler.Self, result.Errors!);
++    }
++
++    [Fact]
++    public async Task A_hakim_account_cannot_be_deleted()
++    {
++        var target = NewUser();
++        var h = Build(target, roles: new[] { nameof(UserRole.Hakim) }, hakimCount: 2, plan: Plan(target.Id));
++
++        var result = await h.Handler.Handle(new DeleteUserCommand(target.Id, Guid.NewGuid()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(DeleteUserCommandHandler.IsHakim, result.Errors!);
++    }
++
++    [Fact]
++    public async Task The_last_hakim_cannot_be_deleted()
++    {
++        var target = NewUser();
++        var h = Build(target, roles: new[] { nameof(UserRole.Hakim) }, hakimCount: 1, plan: Plan(target.Id));
++
++        var result = await h.Handler.Handle(new DeleteUserCommand(target.Id, Guid.NewGuid()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(DeleteUserCommandHandler.LastHakim, result.Errors!);
++    }
++
++    [Fact]
++    public async Task A_missing_user_is_a_clean_failure()
++    {
++        var h = Build(target: null);
++
++        var result = await h.Handler.Handle(new DeleteUserCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(DeleteUserCommandHandler.UserNotFound, result.Errors!);
++    }
++
++    [Fact]
++    public async Task A_successful_delete_queues_the_files_and_commits_once()
++    {
++        var target = NewUser();
++        var h = Build(target, plan: Plan(target.Id));
++
++        var result = await h.Handler.Handle(new DeleteUserCommand(target.Id, Guid.NewGuid()), CancellationToken.None);
 +
 +        Assert.True(result.IsSuccess);
-+        Assert.Equal(nameof(UserIdentityStatus.Pending), result.Data!.CreatorIdentityStatus);
-+        Assert.Equal(ownerId, result.Data!.CreatedBy);
++
++        // ملفين مميزين بس (المسار المكرر بيتشال)
++        h.Queue.Verify(r => r.AddRangeAsync(
++            It.Is<IEnumerable<PendingFileDeletion>>(items => items.Count() == 2),
++            It.IsAny<CancellationToken>()), Times.Once);
++
++        h.UnitOfWork.Verify(u => u.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
++        h.Cleanup.Verify(c => c.ProcessPendingAsync(It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
++
++        Assert.Equal(2, result.Data!.FilesQueued);
++        Assert.Equal(9, result.Data!.Donations);           // 4 + 5
++        Assert.Equal(1, result.Data!.OtherCasesRecalculated);
 +    }
 +
 +    [Fact]
-+    public async Task A_visitor_does_not_get_the_creator_identity_status()
++    public async Task A_failed_delete_rolls_back_and_queues_nothing()
 +    {
-+        var owner = OwnerWithPendingIdentity(out var ownerId);
-+        var handler = Build(PublishedCase(ownerId), owner);
++        var target = NewUser();
++        var h = Build(target, plan: Plan(target.Id), deleteThrows: true);
 +
-+        var result = await handler.Handle(
-+            new GetCaseByIdQuery(ownerId, null, null), CancellationToken.None);
++        var result = await h.Handler.Handle(new DeleteUserCommand(target.Id, Guid.NewGuid()), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(DeleteUserCommandHandler.Failed, result.Errors!);
++        h.UnitOfWork.Verify(u => u.RollbackTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
++        h.UnitOfWork.Verify(u => u.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
++        h.Queue.Verify(r => r.AddRangeAsync(It.IsAny<IEnumerable<PendingFileDeletion>>(), It.IsAny<CancellationToken>()), Times.Never);
++    }
++
++    [Fact]
++    public async Task The_preview_reports_the_numbers_without_deleting_anything()
++    {
++        var target = NewUser();
++        var deletion = new Mock<IUserDeletionRepository>();
++        deletion.Setup(r => r.BuildPlanAsync(target.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Plan(target.Id));
++
++        var handler = new GetUserDeletionPreviewQueryHandler(deletion.Object);
++
++        var result = await handler.Handle(new GetUserDeletionPreviewQuery(target.Id), CancellationToken.None);
 +
 +        Assert.True(result.IsSuccess);
-+        Assert.Null(result.Data!.CreatorIdentityStatus);
++        Assert.Equal(2, result.Data!.Cases);
++        Assert.Equal(9, result.Data!.Donations + result.Data!.DonationsOnOwnCases);
++        Assert.Equal(2, result.Data!.FilesToDelete); // مسارين مميزين بعد إزالة التكرار
++        deletion.Verify(r => r.DeleteAsync(It.IsAny<UserDeletionPlan>(), It.IsAny<CancellationToken>()), Times.Never);
 +    }
 +
 +    [Fact]
-+    public async Task The_owner_does_not_get_his_own_identity_status_through_the_case()
++    public async Task The_preview_of_a_missing_user_fails_cleanly()
 +    {
-+        var owner = OwnerWithPendingIdentity(out var ownerId);
-+        var handler = Build(PublishedCase(ownerId), owner);
++        var deletion = new Mock<IUserDeletionRepository>();
++        deletion.Setup(r => r.BuildPlanAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
++                .ReturnsAsync((UserDeletionPlan?)null);
 +
-+        var result = await handler.Handle(
-+            new GetCaseByIdQuery(ownerId, ownerId, null), CancellationToken.None);
++        var handler = new GetUserDeletionPreviewQueryHandler(deletion.Object);
 +
-+        Assert.True(result.IsSuccess);
-+        Assert.Null(result.Data!.CreatorIdentityStatus);
-+    }
++        var result = await handler.Handle(new GetUserDeletionPreviewQuery(Guid.NewGuid()), CancellationToken.None);
 +
-+    [Fact]
-+    public void Publishing_a_held_case_does_not_make_it_public()
-+    {
-+        var ownerId = Guid.NewGuid();
-+        var @case = PublishedCase(ownerId, holdForIdentity: true);
-+
-+        // الحكيم نشرها (مرحلتها Published) وهي مستنية الهوية: لسه مخفية عن الناس
-+        Assert.Equal(CaseStatus.Published, @case.Status);
-+        Assert.False(CaseAccess.CanView(@case, Guid.NewGuid(), null));
-+        Assert.True(CaseAccess.CanView(@case, ownerId, null));
-+        Assert.True(CaseAccess.CanView(@case, Guid.NewGuid(), CaseAccess.HakimRole));
++        Assert.False(result.IsSuccess);
++        Assert.Contains(GetUserDeletionPreviewQueryHandler.UserNotFound, result.Errors!);
 +    }
 +}

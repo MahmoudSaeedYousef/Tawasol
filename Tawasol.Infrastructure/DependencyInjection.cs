@@ -61,6 +61,7 @@ public static class DependencyInjection
 
         services.AddScoped<ICaseRepository, CaseRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IUserDeletionRepository, UserDeletionRepository>();
         services.AddScoped<ITransactionRepository, TransactionRepository>();
         services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();

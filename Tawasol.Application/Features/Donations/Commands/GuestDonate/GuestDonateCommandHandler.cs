@@ -2,10 +2,13 @@ using MediatR;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
+using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.DTOs.Donations;
+using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
+using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 using Tawasol.Domain.ValueObjects;
@@ -15,28 +18,42 @@ namespace Tawasol.Application.Features.Donations.Commands.GuestDonate;
 public class GuestDonateCommandHandler(
     ICaseRepository caseRepository,
     IDonationRepository donationRepository,
+    IFileService fileService,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
     IOptions<DonationOptions> options)
-    : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>
+    : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>,
+      IRequestHandler<GuestDonateWithReceiptCommand, Result<GuestDonationResponseDto>>
 {
     // أكواد الأخطاء اللي الـendpoint بيحوّلها لكود HTTP واضح
     public const string CaseNotFound = "CASE_NOT_FOUND";
     public const string CaseNotOpen = "CASE_NOT_OPEN";
     public const string AmountOutOfRange = "AMOUNT_OUT_OF_RANGE";
     public const string TooMany = "TOO_MANY_GUEST_DONATIONS";
+    public const string ReceiptInvalid = "RECEIPT_INVALID";
 
     private const int CodeAttempts = 5;
 
-    public async Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct)
+    public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct) =>
+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, ct);
+
+    public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateWithReceiptCommand request, CancellationToken ct) =>
+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, ct);
+
+    private async Task<Result<GuestDonationResponseDto>> HandleCore(
+        Guid caseId,
+        decimal amount,
+        string? fingerprint,
+        FileModel? receipt,
+        CancellationToken ct)
     {
         var settings = options.Value;
 
-        if (request.Amount < settings.GuestMinAmount || request.Amount > settings.GuestMaxAmount)
+        if (amount < settings.GuestMinAmount || amount > settings.GuestMaxAmount)
             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
                 $"المبلغ لازم يكون بين {settings.GuestMinAmount} و{settings.GuestMaxAmount} جنيه.");
 
-        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
+        var @case = await caseRepository.GetByIdAsync(caseId, ct);
 
         // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
         if (@case is null || !@case.IsPublished)
@@ -47,19 +64,38 @@ public class GuestDonateCommandHandler(
             return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
 
         // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
-        if (!string.IsNullOrEmpty(request.Fingerprint))
+        if (!string.IsNullOrEmpty(fingerprint))
         {
             var since = DateTime.UtcNow.AddHours(-24);
-            var recent = await donationRepository.CountGuestDonationsAsync(request.Fingerprint, since, ct);
+            var recent = await donationRepository.CountGuestDonationsAsync(fingerprint, since, ct);
 
             if (recent >= settings.GuestDailyCap)
                 return Result<GuestDonationResponseDto>.Failure(TooMany,
                     "عدد كبير من التبرعات من نفس الجهاز. جرّب تاني بعد شوية.");
         }
 
+        // الإيصال (اختياري) بيتحفظ قبل إنشاء التبرع، عشان لو الملف مرفوض
+        // مايتسابش تبرع من غير إيصال. نفس خدمة التخزين ونفس مجلد receipts.
+        string? receiptUrl = null;
+        if (receipt is not null)
+        {
+            try
+            {
+                receiptUrl = await fileService.SaveFileAsync(
+                    receipt.Stream, receipt.FileName, "receipts", ct);
+            }
+            catch (DomainException ex)
+            {
+                return Result<GuestDonationResponseDto>.Failure(ReceiptInvalid, UploadErrors.ToArabic(ex));
+            }
+        }
+
         var referenceCode = await NextFreeReferenceCodeAsync(ct);
 
-        var donation = Donation.CreateGuest(request.Amount, @case.Id, referenceCode, request.Fingerprint);
+        var donation = Donation.CreateGuest(amount, @case.Id, referenceCode, fingerprint);
+
+        if (receiptUrl is not null)
+            donation.SetGuestReceipt(receiptUrl, receipt!.ContentType, DateTime.UtcNow);
 
         await donationRepository.AddAsync(donation, ct);
         await unitOfWork.SaveChangesAsync(ct);

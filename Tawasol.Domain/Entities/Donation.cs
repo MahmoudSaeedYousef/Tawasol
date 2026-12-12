@@ -205,6 +205,30 @@ public class Donation
     public void EnsureCanSetReceipt(Guid donorId)
     {
         if (DonorId != donorId) throw new DomainException("التبرع ده مش بتاعك.");
+
+        EnsureReceiptWindow();
+    }
+
+    // إيصال تبرع الضيف: مفيش صاحب حساب، فالإيصال بيتربط بالتبرع نفسه.
+    // نفس شروط إيصال المسجل: تبرع مالي لسه مستني مراجعة الحكيم.
+    public void EnsureCanSetGuestReceipt()
+    {
+        if (!IsGuestDonation) throw new DomainException("التبرع ده مش تبرع ضيف.");
+
+        EnsureReceiptWindow();
+    }
+
+    public void SetGuestReceipt(string receiptUrl, string? receiptContentType, DateTime uploadedAtUtc)
+    {
+        EnsureCanSetGuestReceipt();
+
+        ReceiptUrl = receiptUrl;
+        ReceiptContentType = receiptContentType;
+        ReceiptUploadedAt = uploadedAtUtc;
+    }
+
+    private void EnsureReceiptWindow()
+    {
         if (Type != DonationType.Financial) throw new DomainException("الإيصال بيتضاف للتبرعات المالية بس.");
         if (Status != DonationStatus.Pending) throw new DomainException("الإيصال مبيتغيرش بعد ما التبرع يتراجع.");
     }

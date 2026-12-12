@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -39,14 +40,51 @@ public static class DonationEndpoints
         // تبرع ضيف من غير تسجيل: الحالة والمبلغ بس، والرد فيه الكود المرجعي
         // اللي الضيف بيقوله للحكيم عشان يطابق التحويل.
         // المسار عام ومحدود بمعدل طلبات لكل عنوان، ومفيش فيه أي بيانات شخصية.
-        group.MapPost("/guest", async ([FromBody] GuestDonateRequestDto body, HttpContext http, ISender mediator, CancellationToken ct) =>
+        //
+        // الطلب بيقبل شكلين:
+        // • JSON: { amount, caseId } (من غير إيصال).
+        // • multipart/form-data: amount وcaseId وproofImage (اختياري، نفس اسم /fund)،
+        //   و«receipt» مقبول كاسم بديل، ولو الاتنين موجودين proofImage هو اللي يتحفظ.
+        //   الإيصال بيروح مع إنشاء التبرع نفسه، مش خطوة رفع منفصلة.
+        // الحدود اللي الموبايل بيطبقها قبل الرفع (GET /api/settings/uploads) هي هي
+        // اللي السيرفر بيرفض بيها: صورة ١.٢ ميجا، PDF ٥ ميجا، برسالة عربية واضحة.
+        // الهيدر الاختياري X-Device-Id بيستخدم في السقف اليومي.
+        group.MapPost("/guest", async (HttpRequest request, HttpContext http, ISender mediator, CancellationToken ct) =>
             {
+                Guid caseId;
+                decimal amount;
+                FileModel? receipt = null;
+
+                // multipart لو فيه إيصال، أو JSON لو التبرع من غير إيصال (زي B121)
+                if (request.HasFormContentType)
+                {
+                    var form = await request.ReadFormAsync(ct);
+
+                    Guid.TryParse(form["caseId"], out caseId);
+                    decimal.TryParse(form["amount"], NumberStyles.Number, CultureInfo.InvariantCulture, out amount);
+
+                    // proofImage هو الاسم اللي الموبايل بيبعته (ونفس اسم /fund)،
+                    // وreceipt اسم بديل مقبول. لو الاتنين موجودين، proofImage بيكسب.
+                    var uploaded = form.Files.GetFile("proofImage") ?? form.Files.GetFile("receipt");
+                    if (uploaded is { Length: > 0 })
+                        receipt = new FileModel(uploaded.OpenReadStream(), uploaded.FileName, uploaded.ContentType);
+                }
+                else
+                {
+                    var body = await request.ReadFromJsonAsync<GuestDonateRequestDto>(ct);
+                    caseId = body?.CaseId ?? Guid.Empty;
+                    amount = body?.Amount ?? 0;
+                }
+
                 // بصمة تقنية (هاش) للسقف اليومي: العنوان، ومعرّف الجهاز لو الموبايل بعته
                 var fingerprint = GuestFingerprint.Compute(
                     http.Connection.RemoteIpAddress?.ToString(),
                     http.Request.Headers["X-Device-Id"].FirstOrDefault());
 
-                var result = await mediator.Send(new GuestDonateCommand(body.CaseId, body.Amount, fingerprint), ct);
+                // الإيصال اختياري: الطلب من غيره بيروح للكوماند القديم زي ما هو
+                var result = receipt is null
+                    ? await mediator.Send(new GuestDonateCommand(caseId, amount, fingerprint), ct)
+                    : await mediator.Send(new GuestDonateWithReceiptCommand(caseId, amount, fingerprint, receipt), ct);
 
                 if (result.IsSuccess)
                     return Results.Ok(result);
@@ -65,6 +103,7 @@ public static class DonationEndpoints
             })
             .AllowAnonymous()
             .RequireRateLimiting("guest-donation")
+            .DisableAntiforgery()
             .WithName("GuestDonate");
 
         // Existing Financial Donation

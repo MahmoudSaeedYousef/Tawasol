@@ -136,6 +136,51 @@ public class GuestDonationTests
     }
 
     [Fact]
+    public void A_guest_donation_can_carry_a_receipt()
+    {
+        var donation = Guest();
+        var uploadedAt = DateTime.UtcNow;
+
+        donation.SetGuestReceipt("/uploads/receipts/abc.pdf", "application/pdf", uploadedAt);
+
+        Assert.Equal("/uploads/receipts/abc.pdf", donation.ReceiptUrl);
+        Assert.Equal("application/pdf", donation.ReceiptContentType);
+        Assert.Equal(uploadedAt, donation.ReceiptUploadedAt);
+    }
+
+    [Fact]
+    public void A_registered_donation_cannot_take_a_guest_receipt()
+    {
+        var donation = new Donation(Guid.NewGuid(), 500m, null, CaseId);
+
+        Assert.Throws<DomainException>(() =>
+            donation.SetGuestReceipt("/uploads/receipts/abc.pdf", "application/pdf", DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void A_guest_receipt_cannot_be_added_after_the_hakim_reviews_it()
+    {
+        var donation = Guest();
+        donation.Status = DonationStatus.Verified;
+
+        Assert.Throws<DomainException>(() =>
+            donation.SetGuestReceipt("/uploads/receipts/abc.pdf", "application/pdf", DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void A_rejected_guest_donation_keeps_its_receipt_for_the_record()
+    {
+        var donation = Guest();
+        donation.SetGuestReceipt("/uploads/receipts/abc.pdf", "application/pdf", DateTime.UtcNow);
+
+        donation.Reject("مبلغ غير مطابق");
+
+        // الإيصال بيفضل محفوظ (زي التبرع المسجل) عشان الحكيم يراجعه لو احتاجه
+        Assert.Equal(DonationStatus.Rejected, donation.Status);
+        Assert.Equal("/uploads/receipts/abc.pdf", donation.ReceiptUrl);
+    }
+
+    [Fact]
     public void Confirming_a_guest_donation_adds_to_collected_without_touching_pledged()
     {
         var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());

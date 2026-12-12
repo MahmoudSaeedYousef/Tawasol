@@ -10,6 +10,9 @@ namespace Tawasol.Application.Interfaces.Services
         Task PublishAsync(CaseEventEnvelope envelope, params string[] groups);
         // الحالة اللي اكتملت (بنودها اتسلمت أو التحصيل وصل الهدف) — الحدث بيقول Fulfilled مش Closed
         Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt, string? title = null);
+        // الحالة غطّت هدفها بالتعهدات ولسه مستنية تأكيد الحكيم على التحويلات.
+        // مفيش بيانات شخصية: الحالة والمتعهد بيه والهدف بس.
+        Task NotifyCaseAwaitingConfirmationAsync(Guid caseId, decimal pledgedAmount, decimal targetAmount, string? title = null);
         // تعهد عيني جديد: الاسم الحقيقي للحكيم وللمتعهد، والاسم البديل (لو مخفي)
         // لمجموعة الحالة، ومعاهم اسم البند والكمية عشان الشريط الطاير.
         Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false);

@@ -38,6 +38,10 @@ public class CaseMappingProfile : Profile
             // Priority بيتعمل بالاسم، وIsUrgent محسوب من نفس النطاق اللي الفلتر بيقراه.
             .ForMember(dest => dest.IsUrgent, opt => opt.MapFrom(src => src.Priority > 0 && src.Priority < 5))
             .ForMember(dest => dest.ExtraDetails, opt => opt.MapFrom(src => src.ExtraDetails))
+            // المتعهد بيه والمتبقي وإعلان انتظار التأكيد: كلهم محسوبين في الدومين
+            .ForMember(dest => dest.PledgedAmount, opt => opt.MapFrom(src => src.PledgedAmount))
+            .ForMember(dest => dest.RemainingToPledge, opt => opt.MapFrom(src => src.RemainingToPledge))
+            .ForMember(dest => dest.IsAwaitingConfirmation, opt => opt.MapFrom(src => src.IsAwaitingConfirmation))
             .ForMember(dest => dest.CreatedBy, opt => opt.MapFrom(src => src.CreatedBy))
             .ForMember(dest => dest.ApprovedBy, opt => opt.MapFrom(src => src.ApprovedBy))
             .ForMember(dest => dest.ApprovedAt, opt => opt.MapFrom(src => src.ApprovedAt))

@@ -49,10 +49,14 @@ public class VerifyDonationCommandHandler(
             string? caseTitle = null;
             if (donation.CaseId.HasValue)
             {
-                var @case = await caseRepository.GetByIdAsync(donation.CaseId.Value, ct);
+                // قفل صف الحالة: تأكيدين متزامنين على نفس الحالة ما يضيعوش مبلغ
+                var @case = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
                 caseTitle = @case?.Title;
                 var wasFulfilled = @case?.Status == CaseStatus.Fulfilled;
-                @case?.AddContribution(donation.Amount ?? 0);
+
+                // المبلغ بيتنقل من المتعهد بيه للمستلم، ولو المستلم وصل الهدف
+                // الحالة بتبقى Fulfilled (نفس قاعدة AddContribution)
+                @case?.ConfirmPledge(donation.Amount ?? 0);
                 collectedAmount = @case?.CollectedAmount ?? 0;
 
                 // التحصيل لما يوصل الهدف بيخلّي الحالة Fulfilled، والحدث بيتبعت بعد الـ commit

@@ -9,6 +9,7 @@ using Tawasol.Application.Features.Donations.Commands.AcceptPledge;
 using Tawasol.Application.Features.Donations.Commands.ConfirmDelivery;
 using Tawasol.Application.Features.Donations.Commands.Donate;
 using Tawasol.Application.Features.Donations.Commands.DonateToFund;
+using Tawasol.Application.Features.Donations.Commands.ExtendDonationDeadline;
 using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectPledge;
@@ -48,6 +49,12 @@ public static class DonationEndpoints
                 ? null
                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
+            // إيصال التحويل اللي بيتبعت مع التعهد (إلزاميته من إعداد Donations)
+            var receipt = form.Files.GetFile("receipt");
+            var receiptModel = receipt == null
+                ? null
+                : new FileModel(receipt.OpenReadStream(), receipt.FileName, receipt.ContentType);
+
             // اختياري: افتراضياً الاسم ظاهر، ولو isAnonymous=true بيتحجب عن الناس
             var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
 
@@ -57,7 +64,7 @@ public static class DonationEndpoints
                 ? parsedPurpose
                 : DonationPurpose.Sadaqa;
 
-            var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous, purpose);
+            var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous, purpose, receiptModel);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -109,9 +116,15 @@ public static class DonationEndpoints
                 ? null
                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
+            // إيصال التحويل (إلزاميته من إعداد Donations)
+            var receipt = form.Files.GetFile("receipt");
+            var receiptModel = receipt == null
+                ? null
+                : new FileModel(receipt.OpenReadStream(), receipt.FileName, receipt.ContentType);
+
             var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
 
-            var command = new DonateToFundCommand(donorId, caseId, amount, fileModel, isAnonymous, purpose);
+            var command = new DonateToFundCommand(donorId, caseId, amount, fileModel, isAnonymous, purpose, receiptModel);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -159,12 +172,21 @@ public static class DonationEndpoints
         })
         .WithName("VerifyDonation");
 
-        group.MapPatch("/{id:guid}/reject", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator) =>
+        // رفض التعهد: reason اختياري في الـ query، والمبلغ بيرجع للمتبقي
+        group.MapPatch("/{id:guid}/reject", [Authorize(Roles = "Hakim")] async (Guid id, [FromQuery] string? reason, ISender mediator) =>
         {
-            var result = await mediator.Send(new RejectDonationCommand(id));
+            var result = await mediator.Send(new RejectDonationCommand(id, reason));
             return Results.Ok(result);
         })
         .WithName("RejectDonation");
+
+        // تمديد مهلة تأكيد التعهد: مرة واحدة بس، ٧٢ ساعة افتراضياً
+        group.MapPatch("/{id:guid}/extend", [Authorize(Roles = "Hakim")] async (Guid id, [FromQuery] int? hours, ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new ExtendDonationDeadlineCommand(id, hours ?? 72), ct);
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
+        })
+        .WithName("ExtendDonationDeadline");
 
         // ───────── التبرعات المالية المستنية قرار الحكيم ─────────
 

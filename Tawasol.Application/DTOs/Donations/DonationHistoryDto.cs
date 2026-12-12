@@ -11,5 +11,7 @@ public record DonationHistoryDto(
     string? DeliveryPhotoUrl,
     Guid? CaseId = null,        // الحالة اللي التبرع عليها، عشان التطبيق يفتحها من السجل
     Guid? CaseItemId = null,    // بند الحالة للتبرع العيني، عشان يفتح البند
-    string? ReceiptUrl = null   // إيصال التبرع المالي لو المتبرع رفعه
+    string? ReceiptUrl = null,  // إيصال التبرع المالي لو المتبرع رفعه
+    DateTime? ConfirmDeadline = null, // آخر وقت لتأكيد التحويل (للتعهدات المعلقة)
+    int? HoursLeftToConfirm = null    // الساعات الباقية للتأكيد
 );

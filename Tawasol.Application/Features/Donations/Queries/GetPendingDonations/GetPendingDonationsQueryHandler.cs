@@ -41,7 +41,13 @@ public class GetPendingDonationsQueryHandler(
                 ProofPictureUrl = donation.ProofPictureUrl,
                 ReceiptUrl = donation.ReceiptUrl,
                 ReceiptContentType = donation.ReceiptContentType,
-                CreatedAt = donation.CreatedAt
+                CreatedAt = donation.CreatedAt,
+
+                // المهلة محسوبة من التبرع نفسه، ومفيش استعلام زيادة
+                ConfirmDeadline = donation.ConfirmDeadline,
+                HoursLeftToConfirm = donation.HoursLeftToConfirm(DateTime.UtcNow),
+                IsExpired = donation.IsExpired(DateTime.UtcNow),
+                ExtendedAt = donation.ExtendedAt
             });
         }
 

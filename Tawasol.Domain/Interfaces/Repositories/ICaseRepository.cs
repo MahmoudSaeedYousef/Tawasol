@@ -7,6 +7,10 @@ namespace Tawasol.Domain.Interfaces.Repositories;
 public interface ICaseRepository
 {
     Task<Case?> GetByIdAsync(Guid id, CancellationToken ct = default);
+
+    // قراءة الحالة بقفل صف (UPDLOCK, ROWLOCK) جوه ترانزاكشن مفتوحة: تعهدين
+    // متزامنين على نفس الحالة بيتنفذوا واحد ورا التاني، فالمتعهد بيه مايتعداش الهدف.
+    Task<Case?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default);
     Task<Case?> GetByIdWithReportsAsync(Guid id, CancellationToken ct = default);
     Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(List<CaseStatus> statuses,
         string? searchTerm,

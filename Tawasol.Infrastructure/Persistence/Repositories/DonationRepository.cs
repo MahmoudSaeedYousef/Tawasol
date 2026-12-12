@@ -36,19 +36,18 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
             .ToListAsync(ct);
     }
 
+    public Task<int> CountPendingByCaseAsync(Guid caseId, CancellationToken ct = default)
+    {
+        return context.Donations.CountAsync(
+            d => d.CaseId == caseId
+                 && d.Type == DonationType.Financial
+                 && d.Status == DonationStatus.Pending,
+            ct);
+    }
+
     public void Delete(Donation donation)
     {
         context.Donations.Remove(donation);
     }
 
-    public Task<bool> HasPendingDonationOnCaseAsync(Guid donorId, Guid caseId, CancellationToken ct = default)
-    {
-        // المعلق بس هو اللي بيمنع تبرع جديد: المؤكد والمسلّم والمرفوض والملغي كلهم بيسمحوا
-        return context.Donations.AnyAsync(
-            d => d.DonorId == donorId
-                 && d.CaseId == caseId
-                 && d.Type == DonationType.Financial
-                 && d.Status == DonationStatus.Pending,
-            ct);
-    }
 }

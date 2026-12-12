@@ -17,11 +17,11 @@ public interface IDonationRepository
     // كل التبرعات اللي حالتها كذا (بيتستخدم في طابور مراجعة الحكيم)
     Task<List<Donation>> GetByStatusAsync(DonationStatus status, CancellationToken ct = default);
 
+    // عدد التعهدات المالية اللي لسه مستنية تأكيد الحكيم على حالة معينة.
+    // بيتستخدم لمنع إقفال الحالة وفي طابور المراجعة.
+    Task<int> CountPendingByCaseAsync(Guid caseId, CancellationToken ct = default);
+
     // حذف نهائي لتبرع مالي (بيتستخدم عند حذف الحالة مع تبرعاتها)
     void Delete(Donation donation);
-
-    // هل عند المتبرع تبرع مالي لسه مستني مراجعة على الحالة دي؟
-    // بيتستخدم لمنع التكرار: طلب معلق واحد لكل حالة.
-    Task<bool> HasPendingDonationOnCaseAsync(Guid donorId, Guid caseId, CancellationToken ct = default);
 
 }

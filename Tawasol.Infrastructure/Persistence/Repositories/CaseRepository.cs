@@ -23,6 +23,14 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
     {
         context.Cases.Update(@case);
     }
+    // قفل صف الحالة: بيتنادى قبل أي قراءة في ترانزاكشن التعهد
+    public async Task<Case?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default)
+    {
+        return await Context.Cases
+            .FromSqlInterpolated($"SELECT * FROM [Cases] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}")
+            .FirstOrDefaultAsync(ct);
+    }
+
     public override async Task<Case?> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
         return await context.Cases

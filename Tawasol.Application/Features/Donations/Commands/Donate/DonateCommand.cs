@@ -5,11 +5,13 @@ using Tawasol.Domain.Enums;
 
 namespace Tawasol.Application.Features.Donations.Commands.Donate;
 
-// الغرض افتراضياً صدقة، وهو اللي بيحدد الخزنة (مش العميل)
+// الغرض افتراضياً صدقة، وهو اللي بيحدد الخزنة (مش العميل).
+// Receipt هو إيصال التحويل اللي بيتحفظ مع التعهد (اختياري حسب الإعداد).
 public record DonateCommand(
     Guid DonorId,
     decimal Amount,
     Guid? CaseId,
     FileModel? ProofImage,
     bool IsAnonymous = false,
-    DonationPurpose Purpose = DonationPurpose.Sadaqa) : IRequest<Result<Guid>>;
+    DonationPurpose Purpose = DonationPurpose.Sadaqa,
+    FileModel? Receipt = null) : IRequest<Result<Guid>>;

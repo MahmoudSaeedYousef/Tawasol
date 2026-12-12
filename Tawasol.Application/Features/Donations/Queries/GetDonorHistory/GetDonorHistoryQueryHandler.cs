@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Donations;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
@@ -46,7 +47,9 @@ public class GetDonorHistoryQueryHandler(
                 t.ProofPictureUrl, // Include ProofPictureUrl as a fallback, though technically for donors it's their proof, not delivery
                 t.CaseId,
                 null,
-                t.ReceiptUrl
+                t.ReceiptUrl,
+                t.Status == DonationStatus.Pending ? t.ConfirmDeadline : null,
+                t.Status == DonationStatus.Pending ? t.HoursLeftToConfirm(DateTime.UtcNow) : null
             ));
         }
 

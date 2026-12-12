@@ -18,4 +18,12 @@ public class PendingDonationDto
     public string? ReceiptContentType { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    // مهلة تأكيد التحويل: آخر وقت، والساعات الباقية، وهل خلصت
+    public DateTime? ConfirmDeadline { get; set; }
+    public int HoursLeftToConfirm { get; set; }
+    public bool IsExpired { get; set; }
+
+    // وقت التمديد لو اتمدد (التمديد مرة واحدة)
+    public DateTime? ExtendedAt { get; set; }
 }

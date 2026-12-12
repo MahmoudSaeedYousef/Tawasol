@@ -1,8 +1,12 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Settings;
+using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
+using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 
@@ -13,41 +17,91 @@ public class DonateCommandHandler(
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
     IFileService fileService,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IOptions<DonationOptions> donationOptions)
     : IRequestHandler<DonateCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateCommand request, CancellationToken ct)
     {
-        // التبرع المالي على حالة منشورة بس، والفحص قبل حفظ أي ملف
-        if (request.CaseId.HasValue)
+        // إيصال التحويل إلزامي مع تعهد الحالة لما الإعداد يتفتح (مقفول دلوقتي
+        // عشان النسخ القديمة من الموبايل ماتتكسرش)
+        if (request.CaseId.HasValue
+            && donationOptions.Value.RequireReceiptForCaseDonation
+            && request.Receipt == null)
+            return Result<Guid>.Failure("إيصال التحويل مطلوب مع التعهد.");
+
+        // قفل صف الحالة قبل أي قراءة: تعهدين في نفس اللحظة ما يعدّوش هدف الحالة
+        await unitOfWork.BeginTransactionAsync(ct);
+
+        Case? @case = null;
+        try
         {
-            var @case = await caseRepository.GetByIdAsync(request.CaseId.Value, ct);
-            if (@case == null) return Result<Guid>.Failure("Case not found.");
-            if (@case.Status != CaseStatus.Published)
-                return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");
+            if (request.CaseId.HasValue)
+            {
+                @case = await caseRepository.GetByIdForUpdateAsync(request.CaseId.Value, ct);
+                if (@case == null)
+                {
+                    await unitOfWork.RollbackTransactionAsync(ct);
+                    return Result<Guid>.Failure("الحالة غير موجودة.");
+                }
 
-            // طلب معلق واحد بس لكل حالة: الفحص هنا في الباك اند مش في الموبايل بس
-            if (await donationRepository.HasPendingDonationOnCaseAsync(request.DonorId, request.CaseId.Value, ct))
-                return Result<Guid>.Failure(
-                    "عندك تبرع على الحالة دي لسه تحت المراجعة. استنى لحد ما يتم تأكيده أو رفضه قبل ما تبعت تبرع جديد.");
+                if (@case.Status != CaseStatus.Published)
+                {
+                    await unitOfWork.RollbackTransactionAsync(ct);
+                    return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");
+                }
+
+                // المبلغ بيتسجل متعهد بيه فوراً (مش مستلم)، والحكيم هو اللي بيأكده.
+                // التعهد بيرفض لو أكبر من المتبقي، فالهدف مايتعداش.
+                @case.AddPledge(request.Amount);
+            }
+
+            // الصورة اختيارية: بنحفظ بس لو اتبعتت
+            var proofUrl = request.ProofImage == null
+                ? null
+                : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
+
+            var receiptUrl = request.Receipt == null
+                ? null
+                : await fileService.SaveFileAsync(request.Receipt.Stream, request.Receipt.FileName, "receipts", ct);
+
+            // الغرض بيتحفظ على التبرع، والخزنة بتتحسب منه وقت الاعتماد
+            var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId,
+                isAnonymous: request.IsAnonymous, purpose: request.Purpose);
+
+            // مهلة تأكيد التحويل بتبدأ من لحظة التعهد
+            donation.StartConfirmationWindow();
+
+            if (receiptUrl != null)
+                donation.SetReceipt(request.DonorId, receiptUrl, request.Receipt!.ContentType, DateTime.UtcNow);
+
+            await donationRepository.AddAsync(donation, ct);
+            await unitOfWork.SaveChangesAsync(ct);
+            await unitOfWork.CommitTransactionAsync(ct);
+
+            // البث بعد الـ commit بس
+            // الحكيم يعرف إن فيه تعهد مستني تأكيد التحويل
+            await caseUpdateService.NotifyDonationPendingCreatedAsync(
+                donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
+
+            // الحالة غطّت هدفها بالتعهدات: بتعلن إنها مستنية تأكيد الحكيم
+            if (@case is not null && @case.IsAwaitingConfirmation)
+            {
+                await caseUpdateService.NotifyCaseAwaitingConfirmationAsync(
+                    @case.Id, @case.PledgedAmount, @case.TargetAmount, @case.Title);
+            }
+
+            return Result<Guid>.Success(donation.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
         }
-
-        // الصورة اختيارية: بنحفظ بس لو اتبعتت
-        var proofUrl = request.ProofImage == null
-            ? null
-            : await fileService.SaveFileAsync(request.ProofImage.Stream, request.ProofImage.FileName, "donations", ct);
-        
-        // الغرض بيتحفظ على التبرع، والخزنة بتتحسب منه وقت الاعتماد
-        var donation = new Donation(request.DonorId, request.Amount, proofUrl, request.CaseId,
-            isAnonymous: request.IsAnonymous, purpose: request.Purpose);
-        
-        await donationRepository.AddAsync(donation, ct);
-        await unitOfWork.SaveChangesAsync(ct);
-
-        // الحكيم يعرف إن فيه تبرع مستني مراجعة، والتبرع نفسه لسه Pending
-        await caseUpdateService.NotifyDonationPendingCreatedAsync(
-            donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
-
-        return Result<Guid>.Success(donation.Id, "Donation submitted for verification.");
+        catch (DomainException ex)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            return Result<Guid>.Failure(UploadErrors.ToArabic(ex));
+        }
+        catch
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            throw;
+        }
     }
 }

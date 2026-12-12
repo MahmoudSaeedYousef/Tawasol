@@ -21,11 +21,30 @@ public class Donation
 
     // إيصال التبرع (اختياري): المتبرع بيرفعه بعد إنشاء التبرع، وممكن يستبدله
     // لحد ما الحكيم يراجعه. حاجة تانية غير ProofPictureUrl اللي بتتبعت مع الإنشاء.
+    // مهلة تأكيد تحويل التعهد: ٧٢ ساعة، تذكيرين، وتمديد واحد
+    public const int ConfirmationWindowHours = 72;
+    public const int FirstReminderAfterHours = 48;
+    public const int FinalReminderAfterHours = 66;
+    public const int ExtensionHours = 72;
+
     public string? ReceiptUrl { get; private set; }
     public string? ReceiptContentType { get; private set; }
     public DateTime? ReceiptUploadedAt { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
+
+    // آخر وقت للحكيم يأكد فيه التحويل (null = مفيش مهلة، زي التبرعات القديمة)
+    public DateTime? ConfirmDeadline { get; private set; }
+
+    // علامات التذكيرات، عشان كل تذكير يتبعت مرة واحدة بس
+    public DateTime? ReminderSentAt { get; private set; }
+    public DateTime? FinalReminderSentAt { get; private set; }
+
+    // وقت التمديد (null = متمددش). التمديد مرة واحدة بس.
+    public DateTime? ExtendedAt { get; private set; }
+
+    // سبب الرفض أو التحرير
+    public string? RejectionReason { get; private set; }
 
     // المتبرع اختار يخفي هويته: الاسم بيتحجب عن الناس، والمبلغ بيفضل ظاهر،
     // والحكيم وصاحب التبرع بيشوفوا الاسم الحقيقي.
@@ -120,6 +139,72 @@ public class Donation
         ReceiptUploadedAt = uploadedAtUtc;
     }
 
+    // بدء مهلة تأكيد التعهد (بتتنادى وقت إنشاء التعهد)
+    public void StartConfirmationWindow(DateTime? fromUtc = null)
+    {
+        ConfirmDeadline = (fromUtc ?? DateTime.UtcNow).AddHours(ConfirmationWindowHours);
+    }
+
+    // الساعات الباقية للتأكيد (بتقرّب لفوق، وصفر لو الوقت خلص)
+    public int HoursLeftToConfirm(DateTime nowUtc)
+    {
+        if (!ConfirmDeadline.HasValue) return 0;
+
+        var left = (int)Math.Ceiling((ConfirmDeadline.Value - nowUtc).TotalHours);
+        return left < 0 ? 0 : left;
+    }
+
+    // المهلة خلصت والتحويل لسه ماتأكدش
+    public bool IsExpired(DateTime nowUtc) =>
+        ConfirmDeadline.HasValue && nowUtc >= ConfirmDeadline.Value;
+
+    // تعليم إن التذكير اتبعت (isFinal = التذكير الأخير قبل التحرير)
+    public void MarkReminderSent(bool isFinal)
+    {
+        if (isFinal)
+            FinalReminderSentAt = DateTime.UtcNow;
+        else
+            ReminderSentAt = DateTime.UtcNow;
+    }
+
+    // آخر ٦ ساعات في المهلة: التذكير الأخير قبل التحرير
+    public const int FinalReminderWindowHours = 6;
+
+    // اللي الجوب المفروض يعمله للتعهد ده في اللحظة دي. الترتيب مقصود:
+    // التحرير أولاً، وبعده التذكير الأخير، وبعده التذكير الأول.
+    public DonationReminderAction NextReminderAction(DateTime nowUtc)
+    {
+        if (Status != DonationStatus.Pending || !ConfirmDeadline.HasValue)
+            return DonationReminderAction.None;
+
+        if (nowUtc >= ConfirmDeadline.Value)
+            return DonationReminderAction.Expire;
+
+        var hoursLeft = HoursLeftToConfirm(nowUtc);
+
+        if (hoursLeft <= FinalReminderWindowHours && !FinalReminderSentAt.HasValue)
+            return DonationReminderAction.FinalReminder;
+
+        if (hoursLeft <= ConfirmationWindowHours - FirstReminderAfterHours && !ReminderSentAt.HasValue)
+            return DonationReminderAction.FirstReminder;
+
+        return DonationReminderAction.None;
+    }
+
+    // تمديد المهلة مرة واحدة بس
+    public void Extend(int hours = ExtensionHours)
+    {
+        if (Status != DonationStatus.Pending)
+            throw new DomainException("التمديد للتعهدات اللي لسه مستنية تأكيد بس.");
+        if (ExtendedAt.HasValue)
+            throw new DomainException("التعهد ده اتمدد قبل كده، والتمديد مرة واحدة.");
+        if (!ConfirmDeadline.HasValue)
+            throw new DomainException("التعهد ده مفيهوش مهلة أصلاً.");
+
+        ConfirmDeadline = ConfirmDeadline.Value.AddHours(hours);
+        ExtendedAt = DateTime.UtcNow;
+    }
+
     public void Verify()
     {
         if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be verified.");
@@ -132,9 +217,12 @@ public class Donation
         Status = DonationStatus.Delivered;
     }
 
-    public void Reject()
+    public void Reject(string? reason = null)
     {
         if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be rejected.");
         Status = DonationStatus.Rejected;
+
+        // السبب اختياري: بنشيل المسافات الزايدة، والفاضي بيتخزن null
+        RejectionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
     }
 }

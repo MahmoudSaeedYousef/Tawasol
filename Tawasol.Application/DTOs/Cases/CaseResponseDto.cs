@@ -10,6 +10,15 @@ public class CaseResponseDto
     public decimal TargetAmount { get; set; }
     public decimal CollectedAmount { get; set; }
 
+    /// <summary>المتعهد بيه: فلوس متوقع وصولها ولسه الحكيم مأكدهاش (مش داخلة في المستلم).</summary>
+    public decimal PledgedAmount { get; set; }
+
+    /// <summary>المتبقي للتعهد = الهدف ناقص المتعهد بيه.</summary>
+    public decimal RemainingToPledge { get; set; }
+
+    /// <summary>الحالة غطّت هدفها بالتعهدات ولسه مستنية تأكيد الحكيم على التحويلات.</summary>
+    public bool IsAwaitingConfirmation { get; set; }
+
     /// <summary>0 أو null = عادية، 1-4 = مستعجلة (1 أعلى).</summary>
     public int? Priority { get; set; }
 

@@ -17,5 +17,4 @@ public interface IInKindDonationRepository
 
     // هل عند المتبرع تعهد عيني لسه مستني مراجعة على أي بند من بنود الحالة دي؟
     // بيتستخدم لمنع التكرار: طلب معلق واحد لكل حالة.
-    Task<bool> HasPendingPledgeOnCaseAsync(Guid donorId, Guid caseId, CancellationToken ct = default);
 }

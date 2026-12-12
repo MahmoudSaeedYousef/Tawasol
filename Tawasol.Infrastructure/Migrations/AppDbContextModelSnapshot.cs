@@ -233,6 +233,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<bool>("IsPublished")
                         .HasColumnType("bit");
 
+                    b.Property<decimal>("PledgedAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<int?>("Priority")
                         .HasColumnType("int");
 
@@ -431,6 +434,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<Guid?>("CaseItemId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("ConfirmDeadline")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -439,6 +445,12 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<Guid>("DonorId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ExtendedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("FinalReminderSentAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<bool>("IsAnonymous")
                         .HasColumnType("bit");
@@ -454,6 +466,12 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<string>("ReceiptUrl")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ReminderSentAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Status")
                         .IsRequired()

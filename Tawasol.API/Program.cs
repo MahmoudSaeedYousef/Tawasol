@@ -100,6 +100,8 @@ builder.Services.Configure<LocationVerificationOptions>(builder.Configuration.Ge
 
 // الحذف النهائي للحالات (DangerousOperations:CaseDeletion): مقفول افتراضياً، والتطوير بيفتحه
 builder.Services.Configure<CaseDeletionOptions>(builder.Configuration.GetSection(CaseDeletionOptions.SectionName));
+// إيصال التعهد: مقفول افتراضياً، وبيتفتح من إعداد لما الموبايل الجديد ينزل
+builder.Services.Configure<DonationOptions>(builder.Configuration.GetSection(DonationOptions.SectionName));
 
 // حدود رفع الملفات (Uploads): أرقام واحدة للصور والملفات، وأي قيمة غلط توقف التطبيق عند البدء
 builder.Services.AddOptions<UploadsOptions>()
@@ -210,6 +212,7 @@ builder.Services.AddControllers()
 // Coravel Scheduler
 builder.Services.AddScheduler();
 builder.Services.AddTransient<PledgeExpirationJob>();
+builder.Services.AddTransient<DonationConfirmationExpiryJob>();
 builder.Services.AddTransient<LogCleanupJob>();
 builder.Services.AddTransient<PendingFileCleanupJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
@@ -284,6 +287,10 @@ app.Services.UseScheduler(scheduler =>
     scheduler.Schedule<PledgeExpirationJob>()
              .Hourly();
 
+    // كل ساعة: تذكير أول عند ٤٨ ساعة، تذكير أخير في آخر ٦ ساعات، وتحرير عند ٧٢
+    scheduler.Schedule<DonationConfirmationExpiryJob>()
+             .Hourly();
+
     // تنضيف جدول سجل الأخطاء مرة كل يوم (المساحة على السيرفر محدودة)
     scheduler.Schedule<LogCleanupJob>()
              .DailyAtHour(3);
@@ -305,6 +312,14 @@ app.MapSettingsEndpoints();
 app.MapNotificationEndpoints();
 app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
 app.MapGet("/ping", () => "pong");
+
+// إلزام الإيصال مقفول في الإنتاج = مخاطرة مقصودة ومؤقتة: بنطبع تحذير عشان
+// تفضل ظاهرة في اللوج لحد ما الموبايل الجديد ينزل ويتفتح
+if (app.Environment.IsProduction()
+    && !app.Configuration.GetValue<bool>($"{DonationOptions.SectionName}:{nameof(DonationOptions.RequireReceiptForCaseDonation)}"))
+{
+    Log.Warning("إيصال التعهد مش إلزامي في الإنتاج: Donations:RequireReceiptForCaseDonation = false");
+}
 
 try
 {

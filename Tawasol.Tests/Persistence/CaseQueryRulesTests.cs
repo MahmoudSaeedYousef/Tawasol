@@ -88,50 +88,5 @@ public class CaseQueryRulesTests
         Assert.Equal(500m, stats.totalDonationAmount);
     }
 
-    [Fact]
-    public async Task A_pending_financial_donation_blocks_a_second_request_on_the_same_case()
-    {
-        await using var context = NewContext();
 
-        var donorId = Guid.NewGuid();
-        var caseId = Guid.NewGuid();
-        var repository = new DonationRepository(context);
-
-        Assert.False(await repository.HasPendingDonationOnCaseAsync(donorId, caseId));
-
-        var pending = Donation.CreateFinancial(donorId, 100m, proofPictureUrl: null, caseId: caseId);
-        context.Donations.Add(pending);
-        await context.SaveChangesAsync();
-
-        Assert.True(await repository.HasPendingDonationOnCaseAsync(donorId, caseId));
-
-        // بعد ما التبرع يتعتمد، طلب جديد بقى مسموح
-        pending.Status = DonationStatus.Verified;
-        await context.SaveChangesAsync();
-
-        Assert.False(await repository.HasPendingDonationOnCaseAsync(donorId, caseId));
-    }
-
-    [Fact]
-    public async Task A_pending_pledge_blocks_a_second_request_on_the_same_case()
-    {
-        await using var context = NewContext();
-
-        var donorId = Guid.NewGuid();
-        var @case = PublishedCase("حالة");
-        context.Cases.Add(@case);
-
-        var item = new CaseItem(@case.Id, "بطاطين", "وصف", CaseItemType.PhysicalItem, 10);
-        context.CaseItems.Add(item);
-        await context.SaveChangesAsync();
-
-        var repository = new InKindDonationRepository(context);
-
-        Assert.False(await repository.HasPendingPledgeOnCaseAsync(donorId, @case.Id));
-
-        context.InKindDonations.Add(new InKindDonation(donorId, item.Id, ItemCondition.New, 2));
-        await context.SaveChangesAsync();
-
-        Assert.True(await repository.HasPendingPledgeOnCaseAsync(donorId, @case.Id));
-    }
 }

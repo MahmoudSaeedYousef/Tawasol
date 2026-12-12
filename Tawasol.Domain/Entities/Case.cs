@@ -12,6 +12,10 @@ public class Case
     public string Description { get; private set; }
     public decimal TargetAmount { get; private set; }
     public decimal CollectedAmount { get; set; }
+
+    // المبالغ اللي المتبرعين تعهدوا بيها والحكيم لسه مأكدهاش: فلوس متوقعة،
+    // مش مستلمة. بتزيد بالتعهد، وبتنقص لما الحكيم يأكد أو يرفض أو المهلة تخلص.
+    public decimal PledgedAmount { get; private set; }
     public int? Priority { get; set; }
 
     // آخر ميعاد للحالة. null يعني مفيش ميعاد محدد.
@@ -169,6 +173,49 @@ public class Case
             paths.Add(attachment.OriginalFilePath!);
 
         return paths;
+    }
+
+    // المتبقي للتعهد: هدف الحالة ناقص المتعهد بيه
+    public decimal RemainingToPledge => Math.Max(0, TargetAmount - PledgedAmount);
+
+    // الحالة وصلت الهدف بالتعهدات ولسه مستنية تأكيد الحكيم على التحويلات.
+    // محسوبة مش مخزنة، عشان لو تعهد اتحرر ترجع تتفتح لوحدها.
+    public bool IsAwaitingConfirmation =>
+        Status == CaseStatus.Published && TargetAmount > 0 && PledgedAmount >= TargetAmount;
+
+    // تعهد مبلغ على الحالة: بيسجل فلوس متوقعة من غير ما يلمس المستلم.
+    // بيرفض أي مبلغ أكبر من المتبقي عشان الحالة ماتعديش هدفها بتعهدات.
+    public void AddPledge(decimal amount)
+    {
+        if (amount <= 0) throw new DomainException("مبلغ التعهد لازم يكون أكبر من صفر.");
+        if (Status != CaseStatus.Published)
+            throw new DomainException("مينفعش تعهد على حالة مش منشورة.");
+        if (amount > RemainingToPledge)
+            throw new DomainException($"المبلغ أكبر من المتبقي للتعهد ({RemainingToPledge}).");
+
+        PledgedAmount += amount;
+    }
+
+    // تحرير تعهد (رفض من الحكيم أو انتهاء المهلة): المبلغ بيرجع للمتبقي
+    public void ReleasePledge(decimal amount)
+    {
+        if (amount <= 0) throw new DomainException("مبلغ التحرير لازم يكون أكبر من صفر.");
+        if (amount > PledgedAmount)
+            throw new DomainException("المبلغ أكبر من إجمالي المتعهد بيه.");
+
+        PledgedAmount -= amount;
+    }
+
+    // تأكيد وصول تحويل متعهد بيه: بيتشال من المتعهد ويدخل في المستلم،
+    // ولو المستلم وصل الهدف الحالة بتبقى Fulfilled (نفس قاعدة AddContribution).
+    public void ConfirmPledge(decimal amount)
+    {
+        if (amount <= 0) throw new DomainException("مبلغ التأكيد لازم يكون أكبر من صفر.");
+
+        // تبرعات قديمة ممكن تكون مش محسوبة في المتعهد بيه (قبل الباك-فيل)،
+        // فبننقص اللي موجود من غير ما نرفض التأكيد
+        PledgedAmount = Math.Max(0, PledgedAmount - amount);
+        AddContribution(amount);
     }
 
     public void AddContribution(decimal amount)

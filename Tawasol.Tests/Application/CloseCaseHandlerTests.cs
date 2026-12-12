@@ -35,6 +35,7 @@ public class CloseCaseHandlerTests
 
         return new CloseCaseCommandHandler(
             caseRepository.Object,
+            Mock.Of<IDonationRepository>(),
             Mock.Of<IUnitOfWork>(),
             fileService.Object,
             caseUpdateService.Object,

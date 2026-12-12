@@ -34,6 +34,14 @@ namespace Tawasol.Infrastructure.Services
 
         // معاه وقت الاكتمال وعنوان الحالة: وقت للترتيب في شاشة «مكتملة»،
         // وعنوان عشان الشريط الطاير يكتب «الحالة X اكتملت» من غير ما يقرا الحالة.
+        // الحالة وصلت الهدف بالتعهدات: إعلان «مكتملة في انتظار تأكيد الحكيم».
+        // مفيش بيانات شخصية في الحدث، فبيروح لمجموعة الحالة كمان.
+        public Task NotifyCaseAwaitingConfirmationAsync(Guid caseId, decimal pledgedAmount, decimal targetAmount, string? title = null) =>
+            PublishAsync(
+                new CaseEventEnvelope("CaseAwaitingConfirmation", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, PledgedAmount = pledgedAmount, TargetAmount = targetAmount, Title = title }),
+                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
+
         public Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt, string? title = null) =>
             PublishAsync(
                 new CaseEventEnvelope("CaseFulfilled", caseId, DateTime.UtcNow, EnvelopeVersion,

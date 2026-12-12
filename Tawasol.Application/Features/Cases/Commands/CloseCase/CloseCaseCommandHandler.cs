@@ -13,6 +13,7 @@ namespace Tawasol.Application.Features.Cases.Commands.CloseCase;
 
 public class CloseCaseCommandHandler(
     ICaseRepository caseRepository,
+    IDonationRepository donationRepository,
     IUnitOfWork unitOfWork,
     IFileService fileService,
     ICaseUpdateService caseUpdateService,
@@ -28,6 +29,13 @@ public class CloseCaseCommandHandler(
         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
         if (@case == null)
             return Result<bool>.Failure("Case not found.");
+
+        // مفيش إقفال يدوي وفي تعهدات لسه مستنية تأكيد: المبلغ المتعهد بيه هيتعلق
+        // في الهوا، والحالة المقفولة مابتقبلش تأكيد (AddContribution بيرفضها).
+        var pendingPledges = await donationRepository.CountPendingByCaseAsync(@case.Id, ct);
+        if (pendingPledges > 0)
+            return Result<bool>.Failure(
+                $"فيه {pendingPledges} تعهد لسه مستني تأكيد التحويل. أكدهم أو ارفضهم قبل إقفال الحالة.");
 
         var photos = request.Photos ?? [];
 

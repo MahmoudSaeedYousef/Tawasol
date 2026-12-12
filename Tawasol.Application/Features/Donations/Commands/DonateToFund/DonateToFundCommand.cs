@@ -5,11 +5,13 @@ using Tawasol.Domain.Enums;
 
 namespace Tawasol.Application.Features.Donations.Commands.DonateToFund;
 
-// الخزنة مابقتش من العميل: بتتحسب من الغرض في الدومين (WalletRouting)
+// الخزنة مابقتش من العميل: بتتحسب من الغرض في الدومين (WalletRouting).
+// Receipt هو إيصال التحويل اللي بيتحفظ مع التعهد (اختياري حسب الإعداد).
 public record DonateToFundCommand(
     Guid DonorId,
     Guid? CaseId,
     decimal Amount,
     FileModel? ProofImage,
     bool IsAnonymous = false,
-    DonationPurpose Purpose = DonationPurpose.Sadaqa) : IRequest<Result<Guid>>;
+    DonationPurpose Purpose = DonationPurpose.Sadaqa,
+    FileModel? Receipt = null) : IRequest<Result<Guid>>;

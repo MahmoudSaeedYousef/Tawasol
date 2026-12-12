@@ -3,4 +3,5 @@ using Tawasol.Application.Common.Models;
 
 namespace Tawasol.Application.Features.Donations.Commands.RejectDonation;
 
-public record RejectDonationCommand(Guid DonationId) : IRequest<Result<bool>>;
+// Reason اختياري: سبب الرفض اللي الحكيم بيبعته، وبيوصل للمتعهد
+public record RejectDonationCommand(Guid DonationId, string? Reason = null) : IRequest<Result<bool>>;

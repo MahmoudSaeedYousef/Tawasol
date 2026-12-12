@@ -25,6 +25,19 @@ public static class CaseVisibility
     public static bool SeesRealValues(string? role) =>
         CaseAccess.IsHakim(role) || CaseAccess.IsResearcher(role);
 
+    // الإيصال مبيظهرش غير للحكيم: بيتشال من كل تبرع في الرد لأي حد تاني،
+    // حتى لو المشاهد شايف الحالة. الملف نفسه كمان محمي في FileAccessService.
+    public static void HideReceipts(CaseResponseDto dto, string? role)
+    {
+        if (CaseAccess.IsHakim(role)) return;
+
+        foreach (var donation in dto.Donations)
+        {
+            donation.ReceiptUrl = null;
+            donation.ReceiptContentType = null;
+        }
+    }
+
     public static void Mask(CaseResponseDto dto)
     {
         // ملاحظة الإقفال داخلية: للحكيم والباحث بس (ودي الدالة اللي بتتنادى

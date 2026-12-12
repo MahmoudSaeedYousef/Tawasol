@@ -89,6 +89,9 @@ public class GetCasesQueryHandler(
                 }).ToList();
             }
 
+            // الإيصال للحكيم بس، في القايمة زي التفاصيل
+            CaseVisibility.HideReceipts(caseDto, request.ViewerRole);
+
             // نفس حجب شاشة التفاصيل: الكارت في القوايم بيعرض اسم المستفيد كمان.
             if (!CaseVisibility.SeesRealValues(request.ViewerRole))
                 CaseVisibility.Mask(caseDto);

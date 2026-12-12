@@ -72,6 +72,9 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
             }
         }
 
+        // الإيصال للحكيم بس، في أي مكان بيتعرض فيه التبرع
+        CaseVisibility.HideReceipts(response, request.ViewerRole);
+
         // الحجب بيتحسب هنا وقت القراءة، فمفيش نسخة محجوبة محفوظة في الداتابيز.
         if (!CaseVisibility.SeesRealValues(request.ViewerRole))
             CaseVisibility.Mask(response);

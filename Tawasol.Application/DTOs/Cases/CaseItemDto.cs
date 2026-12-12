@@ -30,6 +30,12 @@ public class DonationDto
     public DonationType Type { get; set; }
     public DonationStatus Status { get; set; }
     public decimal? Amount { get; set; }
+
+    // إيصال التحويل اللي المتبرع رفعه (اختياري). الحكيم بس هو اللي بيشوفه
+    // في قايمة تبرعات الحالة، والملف نفسه مبيتفتحش غير للحكيم ولصاحب التبرع.
+    public string? ReceiptUrl { get; set; }
+    public string? ReceiptContentType { get; set; }
+
     public Guid? CaseId { get; set; }
     public Guid? CaseItemId { get; set; }
     public Guid? WalletId { get; set; }

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Interfaces;
@@ -31,9 +32,14 @@ public static class DependencyInjection
             options.UseSqlServer(connectionString,
                 b => b.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName));
 
-            // ⚡ السطرين السحريين عشان نخلي الـ EF Core يعترف بكل الـ Queries والـ Parameters في الـ Console
-            options.LogTo(Console.WriteLine, Microsoft.Extensions.Logging.LogLevel.Information)
-                .EnableSensitiveDataLogging();
+            // لوج الاستعلامات وقيم الباراميترز: في التطوير بس.
+            // في الإنتاج بيسرّب أسماء وأرقام ومبالغ المستخدمين في لوج الحاوية،
+            // فالتحقق من البيئة هنا مش رفاهية.
+            if (sp.GetRequiredService<IHostEnvironment>().IsDevelopment())
+            {
+                options.LogTo(Console.WriteLine, Microsoft.Extensions.Logging.LogLevel.Information)
+                    .EnableSensitiveDataLogging();
+            }
         });
         
         // services.AddDbContext<AppDbContext>(options =>

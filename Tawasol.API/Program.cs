@@ -322,10 +322,14 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     await IdentityDataSeeder.SeedDataAsync(app.Services);
 }
 
-// داخل الحاوية يعمل التطبيق على HTTP، فإعادة التوجيه لـ HTTPS تتم على الحافة.
-// تُفعّل هنا فقط عند Http:UseHttpsRedirection=true (خادم بلا وكيل).
-if (builder.Configuration.GetValue<bool>("Http:UseHttpsRedirection"))
+// HTTPS في الإنتاج بس: التطبيق نفسه بيشتغل HTTP جوه الحاوية وnginx بيفك الـTLS،
+// بس لسه لازم نقول للمتصفح يفتكر إن الموقع HTTPS (HSTS)، ونحوّل أي طلب جاي HTTP.
+// الـForwardedHeaders فوق بتخلي المخطط الصحيح يوصل من الوكيل، فالشرط إن الوكيل
+// يبعت X-Forwarded-Proto (نفس اللي الكود بيعتمد عليه في عنوان العميل).
+// في التطوير مابنفعّلهمش عشان ما نثبّتش localhost كـHTTPS في المتصفح.
+if (!app.Environment.IsDevelopment())
 {
+    app.UseHsts();
     app.UseHttpsRedirection();
 }
 

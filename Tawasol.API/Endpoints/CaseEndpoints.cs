@@ -51,8 +51,10 @@ public static class CaseEndpoints
                 // فلتر المكان (اختياري): محافظة و/أو قرية، بيشتغل مع باقي الفلاتر
                 [FromQuery] string? governorate,
                 [FromQuery] string? village,
-                // حالاتي: الحالات اللي صاحبها المستخدم الحالي بس (افتراضي: مش مفعّل)
-                [FromQuery] bool onlyMine,
+                // حالاتي: الحالات اللي صاحبها المستخدم الحالي بس (افتراضي: مش مفعّل).
+                // string? عن قصد: bool بيرفض القيمة الفاضية والغياب بـ400 في
+                // الـbinding، وهنا الفاضي والمش معروف بيتقروا false عادي.
+                [FromQuery] string? onlyMine,
                 ISender mediator,
                 ClaimsPrincipal user,
                 [FromQuery] int pageNumber = 1,
@@ -76,10 +78,13 @@ public static class CaseEndpoints
                     : user.IsInRole(CaseAccess.ResearcherRole) ? CaseAccess.ResearcherRole
                     : null;
 
+                // الفاضي أو المش معروف = مش مفعّل، بدل ما الطلب يترفض
+                var onlyMineFlag = bool.TryParse(onlyMine, out var onlyMineValue) && onlyMineValue;
+
                 // onlyMine من غير تسجيل دخول: مفيش «حالاتي» أصلاً، فبترجع صفحة
                 // فاضية بدل 401، عشان وضع الزائر في الموبايل مايتعاملش معاها
                 // كجلسة منتهية. والفلتر مابيغيّرش أي حاجة لما يبقى false.
-                if (onlyMine && viewerId is null)
+                if (onlyMineFlag && viewerId is null)
                 {
                     return Results.Ok(PagedResult<CasePublicDto>.Success(
                         Enumerable.Empty<CasePublicDto>(), 0, pageNumber, pageSize));
@@ -87,7 +92,7 @@ public static class CaseEndpoints
 
                 var query = new GetCasesQuery(caseStatuses, searchTerm, categoryFilter, isUrgent,
                     new PaginationParams(pageNumber, pageSize), viewerId, viewerRole,
-                    onlyMine ? viewerId : null, sortBy,
+                    onlyMineFlag ? viewerId : null, sortBy,
                     governorate, village);
                 var result = await mediator.Send(query);
 

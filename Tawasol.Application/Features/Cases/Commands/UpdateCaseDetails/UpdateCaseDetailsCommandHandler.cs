@@ -13,16 +13,25 @@ public class UpdateCaseDetailsCommandHandler(
     ICaseUpdateService caseUpdateService)
     : IRequestHandler<UpdateCaseDetailsCommand, Result<bool>>
 {
+    // كود خطأ ثابت لطلب مفيهوش أي حقل يتعدل
+    public const string NothingToUpdate = "NOTHING_TO_UPDATE";
+
     public async Task<Result<bool>> Handle(UpdateCaseDetailsCommand request, CancellationToken ct)
     {
         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
         if (@case == null) return Result<bool>.Failure("Case not found.");
 
+        if (request.Title is null && request.Description is null)
+            return Result<bool>.Failure(NothingToUpdate, "مفيش حاجة تتعدل: ابعت عنوان أو وصف.");
+
         try
         {
-            @case.UpdateTitle(request.Title);
+            // كل حقل بيتعدل بس لو اتبعت: تعديل الوصف لوحده مايلمسش العنوان،
+            // وتعديل العنوان لوحده مايلمسش الوصف (نفس سلوك الموبايل الحالي).
+            if (request.Title is not null)
+                @case.UpdateTitle(request.Title);
 
-            if (request.Description != null)
+            if (request.Description is not null)
                 @case.UpdateDescription(request.Description);
         }
         catch (DomainException ex)

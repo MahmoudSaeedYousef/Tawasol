@@ -466,12 +466,23 @@ public class Case
         Title = trimmed;
     }
 
+    // سقف طول وصف الحالة، نفس السقف اللي في شاشة التعديل في الموبايل
+    public const int MaxDescriptionLength = 4000;
+
+    // تعديل وصف الحالة من شاشة الحكيم: المسافات اللي على الأطراف بتتشال،
+    // والفاضي مرفوض، والأطول من السقف مرفوض برسالة واضحة بدل ما يتخزن
+    // نص أطول من اللي الواجهة بتسمح بيه.
     public void UpdateDescription(string description)
     {
-        if (string.IsNullOrWhiteSpace(description))
+        var trimmed = description?.Trim();
+
+        if (string.IsNullOrEmpty(trimmed))
             throw new DomainException("Case description cannot be empty.");
 
-        Description = description;
+        if (trimmed.Length > MaxDescriptionLength)
+            throw new DomainException($"وصف الحالة أطول من {MaxDescriptionLength} حرف.");
+
+        Description = trimmed;
     }
 
 }

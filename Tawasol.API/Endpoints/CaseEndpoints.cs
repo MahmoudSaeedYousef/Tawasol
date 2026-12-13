@@ -8,6 +8,7 @@ using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Application.Features.Cases.Commands.AddCaseNote;
 using Tawasol.Application.Features.Cases.Commands.ApproveCase;
 using Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
@@ -252,6 +253,24 @@ public static class CaseEndpoints
                     return Results.Ok(result);
                 })
             .WithName("GetCaseTimeline");
+
+        // ملاحظة على الحالة: بتتسجل في سجل الأحداث بنصها وصاحبها ووقتها — الحكيم بس.
+        // سبب أي إجراء عمله (صورة اتضافت، نشر اتوقف، إلخ).
+        group.MapPost("/{id:guid}/notes", [Authorize(Roles = "Hakim")]
+                async (Guid id, [FromBody] AddCaseNoteRequestDto body, ISender mediator, CancellationToken ct) =>
+                {
+                    var result = await mediator.Send(new AddCaseNoteCommand(id, body.Note), ct);
+
+                    if (result.IsSuccess) return Results.Ok(result);
+
+                    return result.Errors?.FirstOrDefault() switch
+                    {
+                        AddCaseNoteCommandHandler.CaseNotFound
+                            => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+                        _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
+                    };
+                })
+            .WithName("AddCaseNote");
 
         // Researcher Endpoints
         group.MapGet("/tasks", [Authorize(Roles = "Researcher")] async (ISender mediator) =>

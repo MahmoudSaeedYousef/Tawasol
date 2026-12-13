@@ -87,6 +87,9 @@ public static class CaseEventTypes
     public const string PledgeStatusChanged = "PledgeStatusChanged";
     public const string PledgeDeleted = "PledgeDeleted";
     public const string DeliveryConfirmed = "DeliveryConfirmed";
+
+    // ملاحظة كتبها الحكيم بنفسه على الحالة (سبب أي إجراء عمله)
+    public const string NoteAdded = "NoteAdded";
 }
 
 // أسماء الكيانات اللي الحدث ممكن يكون مربوط بيها.

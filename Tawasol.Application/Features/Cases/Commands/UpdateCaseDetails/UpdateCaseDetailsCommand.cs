@@ -5,6 +5,6 @@ namespace Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
 
 public record UpdateCaseDetailsCommand(
     Guid CaseId,
-    string Title,
+    string? Title,
     string? Description,
     Guid ActorId) : IRequest<Result<bool>>;

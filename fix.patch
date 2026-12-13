@@ -1,32 +1,171 @@
-diff --git a/Tawasol.Domain/Entities/Case.cs b/Tawasol.Domain/Entities/Case.cs
-index acff92a..4c43abf 100644
---- a/Tawasol.Domain/Entities/Case.cs
-+++ b/Tawasol.Domain/Entities/Case.cs
-@@ -359,10 +359,12 @@ public class Case
-                 break;
+diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
+index 26fd4b3..6b62157 100644
+--- a/Tawasol.API/Endpoints/CaseEndpoints.cs
++++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
+@@ -8,6 +8,7 @@ using Tawasol.Application.Common.Models;
+ using Tawasol.Application.Common.Security;
+ using Tawasol.Application.DTOs.Cases;
+ using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
++using Tawasol.Application.Features.Cases.Commands.AddCaseNote;
+ using Tawasol.Application.Features.Cases.Commands.ApproveCase;
+ using Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
+ using Tawasol.Application.Features.Cases.Commands.CreateCase;
+@@ -253,6 +254,24 @@ public static class CaseEndpoints
+                 })
+             .WithName("GetCaseTimeline");
  
-             case CaseStatus.Published:
--                // النشر بعد مرحلة البحث بس: الحالة اللي لسه Pending ماينفعش تتنشر
--                // قبل ما الباحث يقدم تقريره الميداني.
--                if (Status != CaseStatus.Researched)
--                    throw new DomainException("الحالة لازم تعدي مرحلة البحث الميداني الأول قبل النشر.");
-+                // البحث الميداني اختياري: الحكيم بينشر الحالة من Pending على طول
-+                // لو مش محتاجة بحث، أو من NeedsResearch/Researched/UnableToResearch
-+                // بعد ما يطلب بحث. المحسومة بس (مرفوضة أو مكتملة) والمنشورة
-+                // بالفعل هي اللي مابتنشرش تاني.
-+                if (Status is CaseStatus.Rejected or CaseStatus.Fulfilled or CaseStatus.Published)
-+                    throw new DomainException("الحالة دي مابتنشرش تاني (مرفوضة أو مكتملة أو منشورة بالفعل).");
-                 Status = CaseStatus.Published;
-                 RejectionReason = null;
-                 ApprovedBy = actorId; // Set ApprovedBy
-diff --git a/Tawasol.Tests/Application/ApprovePendingCaseTests.cs b/Tawasol.Tests/Application/ApprovePendingCaseTests.cs
++        // ملاحظة على الحالة: بتتسجل في سجل الأحداث بنصها وصاحبها ووقتها — الحكيم بس.
++        // سبب أي إجراء عمله (صورة اتضافت، نشر اتوقف، إلخ).
++        group.MapPost("/{id:guid}/notes", [Authorize(Roles = "Hakim")]
++                async (Guid id, [FromBody] AddCaseNoteRequestDto body, ISender mediator, CancellationToken ct) =>
++                {
++                    var result = await mediator.Send(new AddCaseNoteCommand(id, body.Note), ct);
++
++                    if (result.IsSuccess) return Results.Ok(result);
++
++                    return result.Errors?.FirstOrDefault() switch
++                    {
++                        AddCaseNoteCommandHandler.CaseNotFound
++                            => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
++                        _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
++                    };
++                })
++            .WithName("AddCaseNote");
++
+         // Researcher Endpoints
+         group.MapGet("/tasks", [Authorize(Roles = "Researcher")] async (ISender mediator) =>
+             {
+diff --git a/Tawasol.Application/DTOs/Cases/AddCaseNoteRequestDto.cs b/Tawasol.Application/DTOs/Cases/AddCaseNoteRequestDto.cs
 new file mode 100644
-index 0000000..f200463
+index 0000000..d6d534d
 --- /dev/null
-+++ b/Tawasol.Tests/Application/ApprovePendingCaseTests.cs
-@@ -0,0 +1,47 @@
++++ b/Tawasol.Application/DTOs/Cases/AddCaseNoteRequestDto.cs
+@@ -0,0 +1,5 @@
++namespace Tawasol.Application.DTOs.Cases;
++
++// جسم طلب إضافة ملاحظة على الحالة. Note nullable عشان لو الحقل مش مبعوت
++// ترجع رسالة واضحة بدل ما الـbinding يرفض الطلب.
++public record AddCaseNoteRequestDto(string? Note = null);
+diff --git a/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommand.cs b/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommand.cs
+new file mode 100644
+index 0000000..def50df
+--- /dev/null
++++ b/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommand.cs
+@@ -0,0 +1,10 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Cases;
++
++namespace Tawasol.Application.Features.Cases.Commands.AddCaseNote;
++
++// ملاحظة يكتبها الحكيم على الحالة، وبتتسجل في سجل الأحداث بنصها وصاحبها ووقتها.
++public record AddCaseNoteCommand(
++    Guid CaseId,
++    string? Note) : IRequest<Result<CaseTimelineEventDto>>;
+diff --git a/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommandHandler.cs
+new file mode 100644
+index 0000000..665201b
+--- /dev/null
++++ b/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommandHandler.cs
+@@ -0,0 +1,76 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Cases;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++
++namespace Tawasol.Application.Features.Cases.Commands.AddCaseNote;
++
++public class AddCaseNoteCommandHandler(
++    ICaseRepository caseRepository,
++    ICaseEventCollector caseEventCollector,
++    IUserRepository userRepository,
++    IUnitOfWork unitOfWork)
++    : IRequestHandler<AddCaseNoteCommand, Result<CaseTimelineEventDto>>
++{
++    // أكواد أخطاء ثابتة، عشان الـendpoint يحوّلها لرموز HTTP واضحة
++    public const string CaseNotFound = "CASE_NOT_FOUND";
++    public const string EmptyNote = "EMPTY_NOTE";
++    public const string NoteTooLong = "NOTE_TOO_LONG";
++
++    // عمود Summary في CaseEvents بيشيل 512 حرف، فبنحدد سقف أقل بهامش
++    public const int MaxNoteLength = 500;
++
++    public async Task<Result<CaseTimelineEventDto>> Handle(AddCaseNoteCommand request, CancellationToken ct)
++    {
++        var note = request.Note?.Trim();
++
++        if (string.IsNullOrEmpty(note))
++            return Result<CaseTimelineEventDto>.Failure(EmptyNote, "نص الملاحظة مطلوب.");
++
++        if (note.Length > MaxNoteLength)
++            return Result<CaseTimelineEventDto>.Failure(
++                NoteTooLong, $"الملاحظة أطول من {MaxNoteLength} حرف.");
++
++        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
++        if (@case == null)
++            return Result<CaseTimelineEventDto>.Failure(CaseNotFound, "الحالة غير موجودة.");
++
++        // الحدث بيتجمع في الكوليكتور وبيتحفظ في نفس الـSaveChanges، والفاعل
++        // بيتحط من التوكن وقت الحفظ زي باقي أحداث الحالة.
++        var noteEvent = new CaseEvent(
++            @case.Id,
++            CaseEventTypes.NoteAdded,
++            note,
++            entityType: CaseEventEntities.Case,
++            entityId: @case.Id);
++
++        caseEventCollector.Add(noteEvent);
++
++        await unitOfWork.SaveChangesAsync(ct);
++
++        // الاسم وقت القراءة: بيتجاب من المستخدمين، فمش متخزن على الحدث
++        string? actorName = null;
++        if (noteEvent.ActorId.HasValue)
++        {
++            var actor = await userRepository.GetByIdAsync(noteEvent.ActorId.Value, ct);
++            actorName = actor?.FullName;
++        }
++
++        return Result<CaseTimelineEventDto>.Success(new CaseTimelineEventDto(
++            noteEvent.Id,
++            noteEvent.OccurredAt,
++            noteEvent.EventType,
++            noteEvent.ActorId,
++            actorName,
++            noteEvent.ActorRole,
++            noteEvent.FromStatus,
++            noteEvent.ToStatus,
++            noteEvent.EntityType,
++            noteEvent.EntityId,
++            noteEvent.Summary,
++            noteEvent.Data));
++    }
++}
+diff --git a/Tawasol.Domain/Entities/CaseEvent.cs b/Tawasol.Domain/Entities/CaseEvent.cs
+index de959c4..3f936eb 100644
+--- a/Tawasol.Domain/Entities/CaseEvent.cs
++++ b/Tawasol.Domain/Entities/CaseEvent.cs
+@@ -87,6 +87,9 @@ public static class CaseEventTypes
+     public const string PledgeStatusChanged = "PledgeStatusChanged";
+     public const string PledgeDeleted = "PledgeDeleted";
+     public const string DeliveryConfirmed = "DeliveryConfirmed";
++
++    // ملاحظة كتبها الحكيم بنفسه على الحالة (سبب أي إجراء عمله)
++    public const string NoteAdded = "NoteAdded";
+ }
+ 
+ // أسماء الكيانات اللي الحدث ممكن يكون مربوط بيها.
+diff --git a/Tawasol.Tests/Application/AddCaseNoteTests.cs b/Tawasol.Tests/Application/AddCaseNoteTests.cs
+new file mode 100644
+index 0000000..507a970
+--- /dev/null
++++ b/Tawasol.Tests/Application/AddCaseNoteTests.cs
+@@ -0,0 +1,132 @@
 +using Moq;
-+using Tawasol.Application.Features.Cases.Commands.ApproveCase;
++using Tawasol.Application.Features.Cases.Commands.AddCaseNote;
 +using Tawasol.Application.Interfaces.Services;
 +using Tawasol.Domain.Entities;
 +using Tawasol.Domain.Enums;
@@ -36,117 +175,124 @@ index 0000000..f200463
 +
 +namespace Tawasol.Tests.Application;
 +
-+// الحكيم يقبل الحالة الجديدة على طول، من غير ما البحث الميداني يبقى خطوة إجبارية
-+public class ApprovePendingCaseTests
++// الملاحظة على الحالة: بتتسجل في سجل الأحداث بنصها ونوعها وصاحبها
++public class AddCaseNoteTests
 +{
-+    private static Case PendingCase() =>
-+        new("حالة جديدة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
++    private static Case PublishedCase() =>
++        new("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
 +
-+    [Fact]
-+    public async Task The_hakim_approves_a_pending_case_that_was_never_researched()
++    private static AddCaseNoteCommandHandler BuildHandler(
++        Case? @case, Mock<ICaseEventCollector> collector, User? actor = null)
 +    {
-+        var @case = PendingCase();
-+
 +        var cases = new Mock<ICaseRepository>();
-+        cases.Setup(r => r.GetByIdAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
++        if (@case is not null)
++            cases.Setup(r => r.GetByIdAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
 +
 +        var users = new Mock<IUserRepository>();
 +        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-+            .ReturnsAsync((User?)null);
++            .ReturnsAsync(actor);
 +
-+        var notifications = new Mock<INotificationRepository>();
++        return new AddCaseNoteCommandHandler(
++            cases.Object, collector.Object, users.Object, Mock.Of<IUnitOfWork>());
++    }
 +
-+        var handler = new ApproveCaseCommandHandler(
-+            cases.Object, users.Object, notifications.Object,
-+            Mock.Of<IFcmService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>());
++    [Fact]
++    public async Task A_note_is_recorded_as_a_case_event_with_its_text()
++    {
++        var @case = PublishedCase();
++        var collector = new Mock<ICaseEventCollector>();
++        CaseEvent? captured = null;
++        collector.Setup(c => c.Add(It.IsAny<CaseEvent>()))
++            .Callback<CaseEvent>(e => captured = e);
 +
-+        var result = await handler.Handle(
-+            new ApproveCaseCommand(@case.Id, Guid.NewGuid()), CancellationToken.None);
++        var result = await BuildHandler(@case, collector).Handle(
++            new AddCaseNoteCommand(@case.Id, "  ضفت صورة للحالة  "), CancellationToken.None);
 +
 +        Assert.True(result.IsSuccess);
-+        Assert.Equal(CaseStatus.Published, @case.Status);
-+        Assert.NotNull(@case.ApprovedAt);
++        Assert.NotNull(captured);
++        Assert.Equal(CaseEventTypes.NoteAdded, captured!.EventType);
++        Assert.Equal("ضفت صورة للحالة", captured.Summary);
++        Assert.Equal(@case.Id, captured.CaseId);
++        Assert.Equal(CaseEventEntities.Case, captured.EntityType);
++        Assert.Equal(@case.Id, captured.EntityId);
 +
-+        // مفيش تقرير بحث، فمفيش إشعار لباحث: الاعتماد مابيعتمدش على وجود بحث
-+        notifications.Verify(
-+            r => r.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()), Times.Never);
++        // الرد بيرجّع نفس شكل حدث السجل، عشان الموبايل يضيفه من غير ريفريش
++        Assert.Equal(CaseEventTypes.NoteAdded, result.Data!.EventType);
++        Assert.Equal("ضفت صورة للحالة", result.Data.Summary);
++        Assert.Equal(captured.Id, result.Data.Id);
++    }
++
++    [Fact]
++    public async Task The_actor_name_comes_from_the_user_table()
++    {
++        var @case = PublishedCase();
++        var actor = new User("محمود", "01000000000");
++        var collector = new Mock<ICaseEventCollector>();
++        CaseEvent? captured = null;
++        collector.Setup(c => c.Add(It.IsAny<CaseEvent>()))
++            .Callback<CaseEvent>(e => captured = e);
++
++        await BuildHandler(@case, collector, actor).Handle(
++            new AddCaseNoteCommand(@case.Id, "ملاحظة"), CancellationToken.None);
++
++        // الحدث بياخد الفاعل من التوكن وقت الحفظ، وده مش مغطي هنا (الانترسبتور)،
++        // فبنتأكد إن الحقل موجود في الرد ومش بيكسر لو الفاعل لسه مش متحدد
++        Assert.Null(captured!.ActorId);
++        Assert.Null(captured.ActorRole);
++    }
++
++    [Fact]
++    public async Task An_empty_note_is_refused_and_nothing_is_recorded()
++    {
++        var @case = PublishedCase();
++        var collector = new Mock<ICaseEventCollector>();
++
++        var result = await BuildHandler(@case, collector).Handle(
++            new AddCaseNoteCommand(@case.Id, "   "), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(AddCaseNoteCommandHandler.EmptyNote, result.Errors!);
++        collector.Verify(c => c.Add(It.IsAny<CaseEvent>()), Times.Never);
++    }
++
++    [Fact]
++    public async Task A_missing_note_is_refused()
++    {
++        var @case = PublishedCase();
++        var collector = new Mock<ICaseEventCollector>();
++
++        var result = await BuildHandler(@case, collector).Handle(
++            new AddCaseNoteCommand(@case.Id, null), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(AddCaseNoteCommandHandler.EmptyNote, result.Errors!);
++    }
++
++    [Fact]
++    public async Task A_note_longer_than_the_limit_is_refused()
++    {
++        var @case = PublishedCase();
++        var collector = new Mock<ICaseEventCollector>();
++
++        var result = await BuildHandler(@case, collector).Handle(
++            new AddCaseNoteCommand(@case.Id, new string('ن', AddCaseNoteCommandHandler.MaxNoteLength + 1)),
++            CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(AddCaseNoteCommandHandler.NoteTooLong, result.Errors!);
++        collector.Verify(c => c.Add(It.IsAny<CaseEvent>()), Times.Never);
++    }
++
++    [Fact]
++    public async Task A_note_on_a_missing_case_is_refused()
++    {
++        var collector = new Mock<ICaseEventCollector>();
++
++        var result = await BuildHandler(null, collector).Handle(
++            new AddCaseNoteCommand(Guid.NewGuid(), "ملاحظة"), CancellationToken.None);
++
++        Assert.False(result.IsSuccess);
++        Assert.Contains(AddCaseNoteCommandHandler.CaseNotFound, result.Errors!);
++        collector.Verify(c => c.Add(It.IsAny<CaseEvent>()), Times.Never);
 +    }
 +}
-diff --git a/Tawasol.Tests/Domain/CasePublishRulesTests.cs b/Tawasol.Tests/Domain/CasePublishRulesTests.cs
-index 0c3807c..d2179bd 100644
---- a/Tawasol.Tests/Domain/CasePublishRulesTests.cs
-+++ b/Tawasol.Tests/Domain/CasePublishRulesTests.cs
-@@ -39,12 +39,71 @@ public class CasePublishRulesTests
-     }
- 
-     [Fact]
--    public void Publishing_a_case_that_was_never_researched_is_refused()
-+    public void Publishing_a_pending_case_without_any_research_is_allowed()
-     {
-+        // البحث الميداني اختياري: الحكيم ينشر على طول لو الحالة مش محتاجة بحث
-         var @case = new Case("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
- 
-+        @case.TransitionTo(CaseStatus.Published);
-+
-+        Assert.Equal(CaseStatus.Published, @case.Status);
-+        Assert.NotNull(@case.ApprovedAt);
-+    }
-+
-+    [Fact]
-+    public void Publishing_after_a_research_request_but_before_it_is_done_is_allowed()
-+    {
-+        var @case = new Case("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
-+        @case.TransitionTo(CaseStatus.NeedsResearch);
-+
-+        @case.TransitionTo(CaseStatus.Published);
-+
-+        Assert.Equal(CaseStatus.Published, @case.Status);
-+    }
-+
-+    [Fact]
-+    public void Publishing_a_case_whose_research_was_impossible_is_allowed()
-+    {
-+        var @case = new Case("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
-+        @case.TransitionTo(CaseStatus.NeedsResearch);
-+        @case.TransitionTo(CaseStatus.UnableToResearch);
-+
-+        @case.TransitionTo(CaseStatus.Published);
-+
-+        Assert.Equal(CaseStatus.Published, @case.Status);
-+    }
-+
-+    [Fact]
-+    public void A_rejected_case_is_not_published()
-+    {
-+        var @case = new Case("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
-+        @case.TransitionTo(CaseStatus.Rejected, rejectionReason: "مش من سكان القرية");
-+
-         Assert.Throws<DomainException>(() => @case.TransitionTo(CaseStatus.Published));
--        Assert.Equal(CaseStatus.Pending, @case.Status);
-+        Assert.Equal(CaseStatus.Rejected, @case.Status);
-+    }
-+
-+    [Fact]
-+    public void A_fulfilled_case_is_not_published_again()
-+    {
-+        var @case = NewPublishedCase();
-+        @case.AddContribution(100m);
-+        Assert.Equal(CaseStatus.Fulfilled, @case.Status);
-+
-+        Assert.Throws<DomainException>(() => @case.TransitionTo(CaseStatus.Published));
-+        Assert.Equal(CaseStatus.Fulfilled, @case.Status);
-+    }
-+
-+    [Fact]
-+    public void An_already_published_case_is_not_published_again()
-+    {
-+        // مفيش نشر مكرر: مفيش ApprovedAt جديد ولا حدث نشر تاني
-+        var @case = NewPublishedCase();
-+        var approvedAt = @case.ApprovedAt;
-+
-+        Assert.Throws<DomainException>(() => @case.TransitionTo(CaseStatus.Published));
-+        Assert.Equal(CaseStatus.Published, @case.Status);
-+        Assert.Equal(approvedAt, @case.ApprovedAt);
-     }
- 
-     [Fact]

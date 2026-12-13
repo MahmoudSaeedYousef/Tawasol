@@ -74,7 +74,7 @@ public class PledgedAmountIncludesPendingTests
         cases.Setup(r => r.GetCasesPagedAsync(
                 It.IsAny<List<CaseStatus>>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<Case> { @case }, 1));
 
         var users = new Mock<IUserRepository>();

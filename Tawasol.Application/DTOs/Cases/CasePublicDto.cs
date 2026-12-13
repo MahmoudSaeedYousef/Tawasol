@@ -27,4 +27,12 @@ public partial record CasePublicDto(
     bool HideName = false,
     bool HideContact = false,
     DateTime? FulfilledAt = null,
-    string? DefaultImageUrl = null);
+    string? DefaultImageUrl = null,
+    // مكان الحالة: محافظة وقرية/مركز. اختيارية، وبتظهر للزائر عشان
+    // فلتر «قريب منك» يشتغل من غير تسجيل دخول.
+    string? Governorate = null,
+    string? Village = null,
+    // صاحب الحالة: اللي فتحها. الحقل موجود في العقد بس، وقيمته null دايمًا
+    // في رد الزائر: شيب «حالتي» مش بيظهر لغير المسجل، فمفيش داعي معرّف حساب
+    // يتعرض لمستخدم مجهول. للمسجل الرد الكامل (CaseResponseDto) فيه createdBy.
+    Guid? CreatedBy = null);

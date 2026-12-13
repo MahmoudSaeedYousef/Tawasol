@@ -21,6 +21,10 @@ public class CreateCaseCommand : IRequest<Result<CaseResponseDto>>
     public Guid CreatedBy { get; set; }
     public double Latitude { get; set; }
     public double Longitude { get; set; }
+
+    // مكان الحالة (اختياري): أي طلب قديم من غير الحقلين بيعمل حالة عادية
+    public string? Governorate { get; set; }
+    public string? Village { get; set; }
     
     private Dictionary<string, string>? _extraDetails;
     public Dictionary<string, string> ExtraDetails => _extraDetails ??= 

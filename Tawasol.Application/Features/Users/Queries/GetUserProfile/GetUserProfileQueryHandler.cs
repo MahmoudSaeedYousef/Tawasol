@@ -45,7 +45,9 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
                 donationsCount,
                 badges,
                 user.IdentityReviewedAt,
-                ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration));
+                ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration),
+                user.Governorate,
+                user.Village);
 
             return Result<UserProfileDto>.Success(profile);
         }

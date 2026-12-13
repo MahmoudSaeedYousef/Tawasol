@@ -18,6 +18,9 @@ public class RegisterCommandHandler(IIdentityService identityService, IPhoneVeri
         }
 
         // لا يوجد دور في الأمر: أي حقل role يرسله العميل يُتجاهل، والدور GeneralUser يُحدَّد في الخدمة
-        return await identityService.RegisterAsync(request.FullName, request.PhoneNumber, request.Password);
+        // المحافظة والقرية اختياريين: مابيتفرضوش على المستخدم، وبيتحفظوا لو اتبعتوا
+        return await identityService.RegisterAsync(
+            request.FullName, request.PhoneNumber, request.Password,
+            request.Governorate, request.Village);
     }
 }

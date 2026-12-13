@@ -26,6 +26,9 @@ public interface ICaseRepository
         Guid? viewerId = null,
         string? viewerRole = null,
         string? sortBy = null,
+        // فلتر المكان: بيطبّق بس لو القيمة موجودة، والفاضي بيتجاهل
+        string? governorate = null,
+        string? village = null,
         CancellationToken ct = default);
     Task<IEnumerable<Case>> GetCasesByStatusAsync(CaseStatus status, CancellationToken ct = default);
 

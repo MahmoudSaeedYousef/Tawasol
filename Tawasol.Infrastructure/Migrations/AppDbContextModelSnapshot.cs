@@ -224,6 +224,10 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<DateTime?>("FulfilledAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Governorate")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<bool>("HideContact")
                         .HasColumnType("bit");
 
@@ -263,6 +267,10 @@ namespace Tawasol.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Village")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
 
@@ -771,6 +779,10 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<string>("Governorate")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("IdentityImageContentType")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -852,6 +864,10 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<int>("VerifiedDeliveriesCount")
                         .HasColumnType("int");
+
+                    b.Property<string>("Village")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
 

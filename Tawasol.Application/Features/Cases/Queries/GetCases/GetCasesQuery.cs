@@ -14,4 +14,7 @@ public record GetCasesQuery(
     Guid? ViewerId = null,
     string? ViewerRole = null,
     Guid? OwnerId = null,
-    string? SortBy = null) : IRequest<PagedResult<CaseResponseDto>>;
+    string? SortBy = null,
+    // فلتر المكان (اختياري): محافظة و/أو قرية. null أو فاضي = مفيش فلترة
+    string? Governorate = null,
+    string? Village = null) : IRequest<PagedResult<CaseResponseDto>>;

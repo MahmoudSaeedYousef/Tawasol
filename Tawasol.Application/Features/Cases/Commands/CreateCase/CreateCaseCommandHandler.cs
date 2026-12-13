@@ -62,6 +62,9 @@ public class CreateCaseCommandHandler(
                 request.CreatedBy, 
                 location,
                 request.ExtraDetails);
+
+        // مكان الحالة (اختياري): مفيش قيمة = مفيش مكان، زي أي حالة قديمة
+        @case.SetPlace(request.Governorate, request.Village);
         
         // 1. إضافة البنود العينية بالكميات الجديدة
         foreach (var item in request.CaseItems)

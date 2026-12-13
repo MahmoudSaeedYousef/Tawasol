@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Domain.Entities;
 
@@ -51,6 +52,18 @@ public class User : IdentityUser<Guid>
         FullName = fullName.Trim();
         PhoneNumber = phoneNumber.Trim();
         UserName = phoneNumber.Trim();
+    }
+
+    // مكان المستخدم: المحافظة والقرية/المركز. اختيارية، وبترجع في /me عشان
+    // فلتر «قريب منك» في الموبايل. الحسابات القديمة فاضية وبتفضل شغالة،
+    // والتسجيل القديم اللي مابيبعتش الحقول دي بيعمل حساب عادي زي الأول.
+    public string? Governorate { get; private set; }
+    public string? Village { get; private set; }
+
+    public void SetPlace(string? governorate, string? village)
+    {
+        Governorate = PlaceName.Normalize(governorate, "المحافظة");
+        Village = PlaceName.Normalize(village, "القرية");
     }
 
     public string GetTitle()

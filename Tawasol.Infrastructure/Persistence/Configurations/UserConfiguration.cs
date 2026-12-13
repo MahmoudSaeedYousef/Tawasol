@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Infrastructure.Persistence.Configurations;
 
@@ -34,6 +35,13 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         // سبب التعطيل اللي الحكيم بيكتبه: نص قصير، بيتشال لما الحساب يرجع شغال
         builder.Property(u => u.SuspensionReason)
             .HasMaxLength(500);
+
+        // مكان المستخدم: محافظة وقرية/مركز، اختياري، بيظهر في /me
+        builder.Property(u => u.Governorate)
+            .HasMaxLength(PlaceName.MaxLength);
+
+        builder.Property(u => u.Village)
+            .HasMaxLength(PlaceName.MaxLength);
 
         builder.Property(u => u.FullName)
             .IsRequired()

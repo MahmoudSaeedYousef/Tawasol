@@ -38,6 +38,8 @@ public class GetCasesQueryHandler(
             request.ViewerId,
             request.ViewerRole,
             request.SortBy,
+            request.Governorate,
+            request.Village,
             ct);
 
         var creatorIds = result.Cases.Select(c => c.CreatedBy);

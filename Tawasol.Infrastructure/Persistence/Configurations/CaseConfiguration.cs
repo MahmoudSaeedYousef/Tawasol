@@ -48,6 +48,13 @@ public class CaseConfiguration : IEntityTypeConfiguration<Case>
         builder.Property(c => c.CompletionNote)
             .HasMaxLength(2000);
 
+        // مكان الحالة: نص اختياري، وطوله محدود زي حد PlaceName
+        builder.Property(c => c.Governorate)
+            .HasMaxLength(PlaceName.MaxLength);
+
+        builder.Property(c => c.Village)
+            .HasMaxLength(PlaceName.MaxLength);
+
         // More robust Value Converter
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 

@@ -48,6 +48,11 @@ public static class CaseEndpoints
                 [FromQuery] string? categoryFilter,
                 [FromQuery] bool? isUrgent,
                 [FromQuery] string? sortBy,
+                // فلتر المكان (اختياري): محافظة و/أو قرية، بيشتغل مع باقي الفلاتر
+                [FromQuery] string? governorate,
+                [FromQuery] string? village,
+                // حالاتي: الحالات اللي صاحبها المستخدم الحالي بس (افتراضي: مش مفعّل)
+                [FromQuery] bool onlyMine,
                 ISender mediator,
                 ClaimsPrincipal user,
                 [FromQuery] int pageNumber = 1,
@@ -71,7 +76,19 @@ public static class CaseEndpoints
                     : user.IsInRole(CaseAccess.ResearcherRole) ? CaseAccess.ResearcherRole
                     : null;
 
-                var query = new GetCasesQuery(caseStatuses, searchTerm, categoryFilter, isUrgent, new PaginationParams(pageNumber, pageSize), viewerId, viewerRole, null, sortBy);
+                // onlyMine من غير تسجيل دخول: مفيش «حالاتي» أصلاً، فبترجع صفحة
+                // فاضية بدل 401، عشان وضع الزائر في الموبايل مايتعاملش معاها
+                // كجلسة منتهية. والفلتر مابيغيّرش أي حاجة لما يبقى false.
+                if (onlyMine && viewerId is null)
+                {
+                    return Results.Ok(PagedResult<CasePublicDto>.Success(
+                        Enumerable.Empty<CasePublicDto>(), 0, pageNumber, pageSize));
+                }
+
+                var query = new GetCasesQuery(caseStatuses, searchTerm, categoryFilter, isUrgent,
+                    new PaginationParams(pageNumber, pageSize), viewerId, viewerRole,
+                    onlyMine ? viewerId : null, sortBy,
+                    governorate, village);
                 var result = await mediator.Send(query);
 
                 // طلب حالات مش من ضمن صلاحياته: 403 صريح
@@ -469,7 +486,8 @@ public static class CaseEndpoints
         [".pdf"] = "application/pdf"
     };
 
-    // تحويل القضية للشكل العام: الحقول المسموح بها للزائر بس
+    // تحويل القضية للشكل العام: الحقول المسموح بها للزائر بس.
+    // صاحب الحالة (createdBy) مابيتحطش هنا عن قصد: الرد ده للزائر، فبيرجع null.
     private static CasePublicDto ToPublic(CaseResponseDto c) => new(
         c.Id,
         c.Title,
@@ -488,5 +506,7 @@ public static class CaseEndpoints
         c.HideName,
         c.HideContact,
         c.FulfilledAt,
-        DefaultImageUrl: c.DefaultImageUrl);
+        DefaultImageUrl: c.DefaultImageUrl,
+        Governorate: c.Governorate,
+        Village: c.Village);
 }

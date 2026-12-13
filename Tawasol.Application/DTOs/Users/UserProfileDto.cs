@@ -21,6 +21,9 @@ namespace Tawasol.Application.DTOs.Users
         // وقت آخر قرار على صورة البطاقة (قبول أو رفض). null = لسه ماتراجعتش.
         DateTime? IdentityReviewedAt,
         // نفس الاسم اللي التطبيق بيقراه: canViewLogs
-        bool CanViewLogs
+        bool CanViewLogs,
+        // مكان المستخدم (اختياري): محافظة وقرية/مركز، لفلتر «قريب منك» في الموبايل
+        string? Governorate = null,
+        string? Village = null
     );
 }

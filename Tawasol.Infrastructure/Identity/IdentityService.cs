@@ -26,10 +26,15 @@ public class IdentityService(
 {
     private static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(30);
 
-    public async Task<Result<AuthResponseDto>> RegisterAsync(string fullName, string phoneNumber, string password)
+    public async Task<Result<AuthResponseDto>> RegisterAsync(
+        string fullName, string phoneNumber, string password,
+        string? governorate = null, string? village = null)
     {
         // مستخدم واحد: بيانات الدخول والأدوار من Identity، وبيانات المشروع في نفس الصف
         var user = new User(fullName, phoneNumber);
+
+        // مكان المستخدم اختياري: بيتحفظ بس لو اتبعت، والتسجيل القديم زي ما هو
+        user.SetPlace(governorate, village);
 
         var result = await userManager.CreateAsync(user, password);
 

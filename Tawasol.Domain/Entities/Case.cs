@@ -71,6 +71,19 @@ public class Case
     // ملاحظة الإقفال اللي الحكيم بيكتبها وهو بيقفل الحالة (شاشة إقفال الحالة)
     public string? CompletionNote { get; private set; }
 
+    // مكان الحالة: المحافظة والقرية/المركز. اختيارية: الحالات القديمة قيمتها
+    // فاضية وبتفضل شغالة زي ما هي، ومفيش أي إنشاء حالة قديم بيتأثر.
+    // الفلترة عليها في قايمة الحالات (فلتر «قريب منك» في الموبايل).
+    public string? Governorate { get; private set; }
+    public string? Village { get; private set; }
+
+    // تعيين مكان الحالة. المسافات بتتشال، والنص الفاضي بيبقى null،
+    // وأي قيمة أطول من حد العمود بتترفض (PlaceName).
+    public void SetPlace(string? governorate, string? village)
+    {
+        Governorate = PlaceName.Normalize(governorate, "المحافظة");
+        Village = PlaceName.Normalize(village, "القرية");
+    }
 
     private readonly List<CaseAttachment> _attachments = [];
     public IReadOnlyCollection<CaseAttachment> Attachments => _attachments.AsReadOnly();

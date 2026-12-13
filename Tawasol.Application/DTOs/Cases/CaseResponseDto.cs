@@ -27,6 +27,12 @@ public class CaseResponseDto
 
     public string Status { get; set; } = string.Empty;
     public string CaseType { get; set; } = string.Empty;
+
+    /// <summary>مكان الحالة: المحافظة (اختياري). null = الحالة من غير مكان.</summary>
+    public string? Governorate { get; set; }
+
+    /// <summary>مكان الحالة: القرية/المركز (اختياري). null = الحالة من غير مكان.</summary>
+    public string? Village { get; set; }
     public string? RejectionReason { get; set; }
     public Dictionary<string, string> ExtraDetails { get; set; } = new();
     public Guid CreatedBy { get; set; }

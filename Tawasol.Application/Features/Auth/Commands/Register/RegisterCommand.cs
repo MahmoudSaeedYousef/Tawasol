@@ -8,4 +8,7 @@ public record RegisterCommand(
     string FullName,
     string PhoneNumber,
     string Password,
-    string? FirebaseIdToken = null) : IRequest<Result<AuthResponseDto>>;
+    string? FirebaseIdToken = null,
+    // مكان المستخدم (اختياري تماماً): التسجيل القديم من غير الحقلين شغال زي ما هو
+    string? Governorate = null,
+    string? Village = null) : IRequest<Result<AuthResponseDto>>;

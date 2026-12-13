@@ -213,6 +213,8 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         Guid? viewerId = null,
         string? viewerRole = null,
         string? sortBy = null,
+        string? governorate = null,
+        string? village = null,
         CancellationToken ct = default)
     {
         // ⚡ ترتيب نظيف وحقن كل الـ Includes دفعة واحدة مع الـ AsNoTracking في الآخر
@@ -267,6 +269,25 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         if (!string.IsNullOrWhiteSpace(categoryFilter) && categoryFilter != "0")
         {
             query = query.Where(c => (int)c.CaseType == int.Parse(categoryFilter));
+        }
+
+        // فلتر المكان (اختياري): محافظة و/أو قرية. القيمة الفاضية بتتجاهل،
+        // وكذلك قيمة لسه مفيش ولا حالة فيها (زي أول ما نضيف الحقل والبيانات
+        // كلها فاضية): الفلتر بيتشال والقايمة بترجع زي دلوقتي بالظبط.
+        var governorateValue = governorate?.Trim();
+        if (!string.IsNullOrEmpty(governorateValue)
+            && await Context.Cases.AsNoTracking()
+                .AnyAsync(c => c.Governorate == governorateValue, ct))
+        {
+            query = query.Where(c => c.Governorate == governorateValue);
+        }
+
+        var villageValue = village?.Trim();
+        if (!string.IsNullOrEmpty(villageValue)
+            && await Context.Cases.AsNoTracking()
+                .AnyAsync(c => c.Village == villageValue, ct))
+        {
+            query = query.Where(c => c.Village == villageValue);
         }
 
         var totalCount = await query.CountAsync(ct);

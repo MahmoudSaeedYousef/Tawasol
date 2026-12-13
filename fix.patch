@@ -1,22 +1,152 @@
-diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
-index 2b7767b..26fd4b3 100644
---- a/Tawasol.API/Endpoints/CaseEndpoints.cs
-+++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
-@@ -313,17 +313,6 @@ public static class CaseEndpoints
-                 })
-             .WithName("RejectCase");
+diff --git a/Tawasol.Domain/Entities/Case.cs b/Tawasol.Domain/Entities/Case.cs
+index acff92a..4c43abf 100644
+--- a/Tawasol.Domain/Entities/Case.cs
++++ b/Tawasol.Domain/Entities/Case.cs
+@@ -359,10 +359,12 @@ public class Case
+                 break;
  
--        // الإقفال اليدوي اتشال: الحالة بتتكمل لوحدها لما التحصيل المؤكد يوصل
--        // الهدف أو لما كل بنودها تتسلم. المسار فاضل مؤقتاً لنسخة واحدة بس،
--        // عشان النسخ القديمة من الموبايل اللي لسه فيها شاشة الإقفال ترجّع
--        // رسالة واضحة بدل 404، وبيتشال بعد ما النسخة الجديدة تنتشر.
--        group.MapPatch("/{id:guid}/close", [Authorize(Roles = "Hakim")]
--                () => Results.Json(new
--                {
--                    Message = "الإقفال اليدوي اتشال. الحالة بتتكمل تلقائي لما التحصيل المؤكد يوصل الهدف أو كل بنودها تتسلم."
--                }, statusCode: StatusCodes.Status410Gone))
--            .WithName("CloseCase");
--        
-         group.MapPatch("/{id:guid}/status", [Authorize(Roles = "Hakim,Researcher")]
-                 async (Guid id,[FromQuery]string status,[FromQuery]string researcherReport, ClaimsPrincipal user, ISender mediator) =>
-                 {
+             case CaseStatus.Published:
+-                // النشر بعد مرحلة البحث بس: الحالة اللي لسه Pending ماينفعش تتنشر
+-                // قبل ما الباحث يقدم تقريره الميداني.
+-                if (Status != CaseStatus.Researched)
+-                    throw new DomainException("الحالة لازم تعدي مرحلة البحث الميداني الأول قبل النشر.");
++                // البحث الميداني اختياري: الحكيم بينشر الحالة من Pending على طول
++                // لو مش محتاجة بحث، أو من NeedsResearch/Researched/UnableToResearch
++                // بعد ما يطلب بحث. المحسومة بس (مرفوضة أو مكتملة) والمنشورة
++                // بالفعل هي اللي مابتنشرش تاني.
++                if (Status is CaseStatus.Rejected or CaseStatus.Fulfilled or CaseStatus.Published)
++                    throw new DomainException("الحالة دي مابتنشرش تاني (مرفوضة أو مكتملة أو منشورة بالفعل).");
+                 Status = CaseStatus.Published;
+                 RejectionReason = null;
+                 ApprovedBy = actorId; // Set ApprovedBy
+diff --git a/Tawasol.Tests/Application/ApprovePendingCaseTests.cs b/Tawasol.Tests/Application/ApprovePendingCaseTests.cs
+new file mode 100644
+index 0000000..f200463
+--- /dev/null
++++ b/Tawasol.Tests/Application/ApprovePendingCaseTests.cs
+@@ -0,0 +1,47 @@
++using Moq;
++using Tawasol.Application.Features.Cases.Commands.ApproveCase;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Tawasol.Domain.Enums;
++using Tawasol.Domain.Interfaces;
++using Tawasol.Domain.Interfaces.Repositories;
++using Xunit;
++
++namespace Tawasol.Tests.Application;
++
++// الحكيم يقبل الحالة الجديدة على طول، من غير ما البحث الميداني يبقى خطوة إجبارية
++public class ApprovePendingCaseTests
++{
++    private static Case PendingCase() =>
++        new("حالة جديدة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
++
++    [Fact]
++    public async Task The_hakim_approves_a_pending_case_that_was_never_researched()
++    {
++        var @case = PendingCase();
++
++        var cases = new Mock<ICaseRepository>();
++        cases.Setup(r => r.GetByIdAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
++
++        var users = new Mock<IUserRepository>();
++        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
++            .ReturnsAsync((User?)null);
++
++        var notifications = new Mock<INotificationRepository>();
++
++        var handler = new ApproveCaseCommandHandler(
++            cases.Object, users.Object, notifications.Object,
++            Mock.Of<IFcmService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>());
++
++        var result = await handler.Handle(
++            new ApproveCaseCommand(@case.Id, Guid.NewGuid()), CancellationToken.None);
++
++        Assert.True(result.IsSuccess);
++        Assert.Equal(CaseStatus.Published, @case.Status);
++        Assert.NotNull(@case.ApprovedAt);
++
++        // مفيش تقرير بحث، فمفيش إشعار لباحث: الاعتماد مابيعتمدش على وجود بحث
++        notifications.Verify(
++            r => r.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()), Times.Never);
++    }
++}
+diff --git a/Tawasol.Tests/Domain/CasePublishRulesTests.cs b/Tawasol.Tests/Domain/CasePublishRulesTests.cs
+index 0c3807c..d2179bd 100644
+--- a/Tawasol.Tests/Domain/CasePublishRulesTests.cs
++++ b/Tawasol.Tests/Domain/CasePublishRulesTests.cs
+@@ -39,12 +39,71 @@ public class CasePublishRulesTests
+     }
+ 
+     [Fact]
+-    public void Publishing_a_case_that_was_never_researched_is_refused()
++    public void Publishing_a_pending_case_without_any_research_is_allowed()
+     {
++        // البحث الميداني اختياري: الحكيم ينشر على طول لو الحالة مش محتاجة بحث
+         var @case = new Case("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
+ 
++        @case.TransitionTo(CaseStatus.Published);
++
++        Assert.Equal(CaseStatus.Published, @case.Status);
++        Assert.NotNull(@case.ApprovedAt);
++    }
++
++    [Fact]
++    public void Publishing_after_a_research_request_but_before_it_is_done_is_allowed()
++    {
++        var @case = new Case("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
++        @case.TransitionTo(CaseStatus.NeedsResearch);
++
++        @case.TransitionTo(CaseStatus.Published);
++
++        Assert.Equal(CaseStatus.Published, @case.Status);
++    }
++
++    [Fact]
++    public void Publishing_a_case_whose_research_was_impossible_is_allowed()
++    {
++        var @case = new Case("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
++        @case.TransitionTo(CaseStatus.NeedsResearch);
++        @case.TransitionTo(CaseStatus.UnableToResearch);
++
++        @case.TransitionTo(CaseStatus.Published);
++
++        Assert.Equal(CaseStatus.Published, @case.Status);
++    }
++
++    [Fact]
++    public void A_rejected_case_is_not_published()
++    {
++        var @case = new Case("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
++        @case.TransitionTo(CaseStatus.Rejected, rejectionReason: "مش من سكان القرية");
++
+         Assert.Throws<DomainException>(() => @case.TransitionTo(CaseStatus.Published));
+-        Assert.Equal(CaseStatus.Pending, @case.Status);
++        Assert.Equal(CaseStatus.Rejected, @case.Status);
++    }
++
++    [Fact]
++    public void A_fulfilled_case_is_not_published_again()
++    {
++        var @case = NewPublishedCase();
++        @case.AddContribution(100m);
++        Assert.Equal(CaseStatus.Fulfilled, @case.Status);
++
++        Assert.Throws<DomainException>(() => @case.TransitionTo(CaseStatus.Published));
++        Assert.Equal(CaseStatus.Fulfilled, @case.Status);
++    }
++
++    [Fact]
++    public void An_already_published_case_is_not_published_again()
++    {
++        // مفيش نشر مكرر: مفيش ApprovedAt جديد ولا حدث نشر تاني
++        var @case = NewPublishedCase();
++        var approvedAt = @case.ApprovedAt;
++
++        Assert.Throws<DomainException>(() => @case.TransitionTo(CaseStatus.Published));
++        Assert.Equal(CaseStatus.Published, @case.Status);
++        Assert.Equal(approvedAt, @case.ApprovedAt);
+     }
+ 
+     [Fact]

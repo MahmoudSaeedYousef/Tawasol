@@ -359,10 +359,12 @@ public class Case
                 break;
 
             case CaseStatus.Published:
-                // النشر بعد مرحلة البحث بس: الحالة اللي لسه Pending ماينفعش تتنشر
-                // قبل ما الباحث يقدم تقريره الميداني.
-                if (Status != CaseStatus.Researched)
-                    throw new DomainException("الحالة لازم تعدي مرحلة البحث الميداني الأول قبل النشر.");
+                // البحث الميداني اختياري: الحكيم بينشر الحالة من Pending على طول
+                // لو مش محتاجة بحث، أو من NeedsResearch/Researched/UnableToResearch
+                // بعد ما يطلب بحث. المحسومة بس (مرفوضة أو مكتملة) والمنشورة
+                // بالفعل هي اللي مابتنشرش تاني.
+                if (Status is CaseStatus.Rejected or CaseStatus.Fulfilled or CaseStatus.Published)
+                    throw new DomainException("الحالة دي مابتنشرش تاني (مرفوضة أو مكتملة أو منشورة بالفعل).");
                 Status = CaseStatus.Published;
                 RejectionReason = null;
                 ApprovedBy = actorId; // Set ApprovedBy

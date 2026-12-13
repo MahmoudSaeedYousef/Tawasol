@@ -397,8 +397,6 @@ public sealed class CaseEventInterceptor(
                 string.IsNullOrWhiteSpace(reason)
                     ? $"تم رفض الحالة (كانت {StatusLabel(from)})."
                     : $"تم رفض الحالة (كانت {StatusLabel(from)}). السبب: {reason}"),
-            "Closed" => (CaseEventTypes.CaseClosed,
-                $"تم إغلاق الحالة (كانت {StatusLabel(from)})."),
             "Fulfilled" => (CaseEventTypes.CaseFulfilled,
                 allItemsDelivered
                     ? $"اكتملت الحالة بتسليم كل بنودها (كانت {StatusLabel(from)})."
@@ -417,7 +415,6 @@ public sealed class CaseEventInterceptor(
         "UnableToResearch" => "تعذّر البحث",
         "Published" => "منشورة",
         "Fulfilled" => "مكتملة",
-        "Closed" => "مقفولة",
         "Rejected" => "مرفوضة",
         "Verified" => "مؤكد",
         "Delivered" => "تم التسليم",

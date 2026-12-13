@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Options;
 using Moq;
 using Tawasol.Application.Common.Settings;
-using Tawasol.Application.Features.Cases.Commands.CloseCase;
 using Tawasol.Application.Features.Donations.Commands.ExtendDonationDeadline;
 using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
@@ -134,27 +133,6 @@ public class HakimPledgePathsTests
         Assert.True(first.IsSuccess);
         Assert.Equal(before.AddHours(72), first.Data);
         Assert.False(second.IsSuccess);
-    }
-
-    [Fact]
-    public async Task Closing_a_case_with_pending_pledges_is_refused_with_the_count()
-    {
-        var @case = PublishedCase();
-        var donations = new Mock<IDonationRepository>();
-        donations.Setup(r => r.CountPendingByCaseAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(2);
-
-        var cases = new Mock<ICaseRepository>();
-        cases.Setup(r => r.GetByIdAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
-
-        var handler = new CloseCaseCommandHandler(
-            cases.Object, donations.Object, Mock.Of<IUnitOfWork>(),
-            Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(), Options.Create(new UploadsOptions()));
-
-        var result = await handler.Handle(new CloseCaseCommand(@case.Id, Guid.NewGuid(), null, null), CancellationToken.None);
-
-        Assert.False(result.IsSuccess);
-        Assert.Contains("فيه 2 تعهد", result.Errors!.Single());
-        Assert.Equal(CaseStatus.Published, @case.Status);
     }
 
     [Fact]

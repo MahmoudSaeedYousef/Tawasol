@@ -52,10 +52,10 @@ namespace Tawasol.Infrastructure.Hubs
         private IEnumerable<string> Roles() =>
             Context.User?.FindAll(ClaimTypes.Role).Select(c => c.Value) ?? Enumerable.Empty<string>();
 
-        // المنشورة/المكتملة/المغلقة يشوفها أي مستخدم مسجّل؛ وغير كده الحكيم/الباحث أو صاحب الحالة
+        // المنشورة/المكتملة يشوفها أي مستخدم مسجّل؛ وغير كده الحكيم/الباحث أو صاحب الحالة
         private bool CanView(Case @case)
         {
-            if (@case.Status is CaseStatus.Published or CaseStatus.Fulfilled or CaseStatus.Closed)
+            if (@case.Status is CaseStatus.Published or CaseStatus.Fulfilled)
                 return true;
 
             if (Context.User?.IsInRole("Hakim") == true || Context.User?.IsInRole("Researcher") == true)

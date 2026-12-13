@@ -8,6 +8,5 @@ public enum CaseStatus
     UnableToResearch,
     Published,
     Fulfilled,
-    Closed,
     Rejected
 }

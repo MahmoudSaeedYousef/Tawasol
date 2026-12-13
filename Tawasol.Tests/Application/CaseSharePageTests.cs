@@ -91,10 +91,9 @@ public class CaseSharePageTests
     }
 
     [Fact]
-    public void A_closed_or_fulfilled_case_still_shows_a_label()
+    public void A_fulfilled_case_still_shows_a_label()
     {
         Assert.Contains("اكتملت", CaseSharePage.Render(Info(status: CaseStatus.Fulfilled), "https://x/c/1"));
-        Assert.Contains("مقفولة", CaseSharePage.Render(Info(status: CaseStatus.Closed), "https://x/c/1"));
     }
 
     [Fact]

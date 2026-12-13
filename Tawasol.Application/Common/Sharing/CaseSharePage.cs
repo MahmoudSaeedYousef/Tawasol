@@ -181,8 +181,6 @@ p { font-size: 14px; line-height: 1.8; color: #94a3b8; margin: 0; }
         {
             CaseStatus.Fulfilled =>
                 $"الحالة اكتملت والحمد لله: اتجمع {collected} من {target} ج.م. شكراً لكل اللي ساهم.",
-            CaseStatus.Closed =>
-                $"الحالة اتقفلت: اتجمع {collected} من {target} ج.م ({percent}%).",
             _ when remaining <= 0 =>
                 $"الحالة وصلت هدفها: اتجمع {collected} من {target} ج.م ({percent}%).",
             _ => $"كل جنيه بيفرق: اتجمع {collected} من {target} ج.م ({percent}%)، فاضل {remainingText} ج.م."
@@ -204,7 +202,6 @@ p { font-size: 14px; line-height: 1.8; color: #94a3b8; margin: 0; }
     {
         CaseStatus.Published => "منشورة وبتستقبل تبرعات",
         CaseStatus.Fulfilled => "اكتملت",
-        CaseStatus.Closed => "مقفولة",
         _ => "حالة"
     };
 

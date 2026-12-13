@@ -10,7 +10,6 @@ using Tawasol.Application.DTOs.Cases;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Features.Cases.Commands.ApproveCase;
 using Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
-using Tawasol.Application.Features.Cases.Commands.CloseCase;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Features.Cases.Commands.DeleteCase;
 using Tawasol.Application.Features.Cases.Commands.RejectCase;
@@ -314,33 +313,6 @@ public static class CaseEndpoints
                 })
             .WithName("RejectCase");
 
-        // إقفال الحالة: بيقرا كمان ملاحظة الإقفال (completionNote) والصور (photos)
-        // اللي الموبايل بيبعتها كـ multipart. الطلب القديم من غير body بيفضل شغال.
-        group.MapPatch("/{id:guid}/close", [Authorize(Roles = "Hakim")]
-                async (Guid id, HttpRequest request, ClaimsPrincipal user, ISender mediator) =>
-                {
-                    var closedBy = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-
-                    string? completionNote = null;
-                    var photos = new List<FileModel>();
-
-                    if (request.HasFormContentType)
-                    {
-                        var form = await request.ReadFormAsync();
-                        completionNote = form["completionNote"].FirstOrDefault()
-                                         ?? form["CompletionNote"].FirstOrDefault();
-
-                        foreach (var file in form.Files)
-                            photos.Add(new FileModel(file.OpenReadStream(), file.FileName, file.ContentType));
-                    }
-
-                    var result = await mediator.Send(
-                        new CloseCaseCommand(id, closedBy, completionNote, photos));
-                    return Results.Ok(result);
-                })
-            .DisableAntiforgery()
-            .WithName("CloseCase");
-        
         group.MapPatch("/{id:guid}/status", [Authorize(Roles = "Hakim,Researcher")]
                 async (Guid id,[FromQuery]string status,[FromQuery]string researcherReport, ClaimsPrincipal user, ISender mediator) =>
                 {

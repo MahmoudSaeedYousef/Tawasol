@@ -62,13 +62,16 @@ public class Case
     public DateTime? ApprovedAt { get; private set; }
     public Guid? RejectedBy { get; private set; }
     public DateTime? RejectedAt { get; private set; }
+    // إقفال يدوي كان موجود قبل كده واتشال: الحالة بقت بتتكمل تلقائي (Fulfilled).
+    // العمودين دول تاريخيين بس، بيتقروا للصفوف القديمة ومفيش أي كود بيكتبهم تاني.
     public Guid? ClosedBy { get; private set; }
     public DateTime? ClosedAt { get; private set; }
 
     // وقت ما الحالة وصلت Fulfilled. بيتصفّر لو الحالة خرجت من Fulfilled.
     public DateTime? FulfilledAt { get; private set; }
 
-    // ملاحظة الإقفال اللي الحكيم بيكتبها وهو بيقفل الحالة (شاشة إقفال الحالة)
+    // ملاحظة الإقفال اللي الحكيم كان بيكتبها في شاشة الإقفال اليدوي.
+    // تاريخية بس: شاشة الإقفال اتشالت، ومفيش كود بيكتب الحقل ده تاني.
     public string? CompletionNote { get; private set; }
 
     // مكان الحالة: المحافظة والقرية/المركز. اختيارية: الحالات القديمة قيمتها
@@ -275,19 +278,21 @@ public class Case
         AddContribution(amount);
     }
 
+    // تأكيد مبلغ مستلم. الحالة المنشورة بتقبل، واللي اتكملت كمان بتقبل:
+    // فلوس وصلت بعد ما الهدف اتغطى بتتسجل في المستلم والحالة تفضل Fulfilled،
+    // بدل ما التأكيد يفشل والترانزاكشن كله يرجع وتضيع فلوس متأكدة.
     public void AddContribution(decimal amount)
     {
         if (amount <= 0) throw new DomainException("Contribution amount must be positive.");
-        if (Status != CaseStatus.Published)
-            throw new DomainException("Only published cases can receive contributions.");
-        if (Status == CaseStatus.Fulfilled || Status == CaseStatus.Closed)
-            throw new DomainException("Case is already fulfilled or closed.");
+        if (Status != CaseStatus.Published && Status != CaseStatus.Fulfilled)
+            throw new DomainException("Only published or fulfilled cases can receive contributions.");
 
         CollectedAmount += amount;
 
-        if (CollectedAmount >= TargetAmount)
+        // الإكمال بيحصل مرة واحدة، ومن المنشورة بس
+        if (Status == CaseStatus.Published && CollectedAmount >= TargetAmount)
         {
-            TransitionTo(CaseStatus.Fulfilled); // Transition to Fulfilled
+            TransitionTo(CaseStatus.Fulfilled);
         }
     }
 
@@ -375,8 +380,6 @@ public class Case
                 break;
 
             case CaseStatus.Fulfilled:
-                if (Status == CaseStatus.Closed)
-                    throw new DomainException("Case is already closed.");
                 // الحالة بتتكمل لما التحصيل يوصل الهدف، أو لما كل بنودها تتسلّم (الحالات العينية)
                 if (CollectedAmount < TargetAmount && !AllItemsDelivered)
                     throw new DomainException("Case cannot be fulfilled if collected amount is less than target and not all items are delivered.");
@@ -388,32 +391,10 @@ public class Case
                     Status = CaseStatus.UnableToResearch;
                 break;
 
-            case CaseStatus.Closed:
-                CloseCase(actorId);
-                break;
-
             case CaseStatus.Pending:
             default:
                 throw new DomainException($"Invalid status transition to {nextStatus}");
         }
-    }
-
-    public void CloseCase(Guid? actorId = null, string? completionNote = null)
-    {
-        if (Status == CaseStatus.Closed) throw new DomainException("Case is already closed.");
-
-        // ملاحظة الإقفال بتتحقق قبل أي تعديل، عشان الحالة ما تتقفلش بملاحظة مرفوضة
-        var note = completionNote?.Trim();
-        if (!string.IsNullOrEmpty(note) && note.Length > 2000)
-            throw new DomainException("ملاحظة الإقفال طويلة جدًا (٢٠٠٠ حرف كحد أقصى).");
-
-        if (Status == CaseStatus.Fulfilled) FulfilledAt = null;
-        Status = CaseStatus.Closed;
-        ClosedBy = actorId;
-        ClosedAt = DateTime.UtcNow;
-
-        if (!string.IsNullOrEmpty(note))
-            CompletionNote = note;
     }
 
     // ضبط آخر ميعاد للحالة (من شاشة تعديل الحالة عند الحكيم).

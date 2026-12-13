@@ -1,41 +1,22 @@
 diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
-index b985daf..27db709 100644
+index 2b7767b..26fd4b3 100644
 --- a/Tawasol.API/Endpoints/CaseEndpoints.cs
 +++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
-@@ -51,8 +51,10 @@ public static class CaseEndpoints
-                 // فلتر المكان (اختياري): محافظة و/أو قرية، بيشتغل مع باقي الفلاتر
-                 [FromQuery] string? governorate,
-                 [FromQuery] string? village,
--                // حالاتي: الحالات اللي صاحبها المستخدم الحالي بس (افتراضي: مش مفعّل)
--                [FromQuery] bool onlyMine,
-+                // حالاتي: الحالات اللي صاحبها المستخدم الحالي بس (افتراضي: مش مفعّل).
-+                // string? عن قصد: bool بيرفض القيمة الفاضية والغياب بـ400 في
-+                // الـbinding، وهنا الفاضي والمش معروف بيتقروا false عادي.
-+                [FromQuery] string? onlyMine,
-                 ISender mediator,
-                 ClaimsPrincipal user,
-                 [FromQuery] int pageNumber = 1,
-@@ -76,10 +78,13 @@ public static class CaseEndpoints
-                     : user.IsInRole(CaseAccess.ResearcherRole) ? CaseAccess.ResearcherRole
-                     : null;
+@@ -313,17 +313,6 @@ public static class CaseEndpoints
+                 })
+             .WithName("RejectCase");
  
-+                // الفاضي أو المش معروف = مش مفعّل، بدل ما الطلب يترفض
-+                var onlyMineFlag = bool.TryParse(onlyMine, out var onlyMineValue) && onlyMineValue;
-+
-                 // onlyMine من غير تسجيل دخول: مفيش «حالاتي» أصلاً، فبترجع صفحة
-                 // فاضية بدل 401، عشان وضع الزائر في الموبايل مايتعاملش معاها
-                 // كجلسة منتهية. والفلتر مابيغيّرش أي حاجة لما يبقى false.
--                if (onlyMine && viewerId is null)
-+                if (onlyMineFlag && viewerId is null)
+-        // الإقفال اليدوي اتشال: الحالة بتتكمل لوحدها لما التحصيل المؤكد يوصل
+-        // الهدف أو لما كل بنودها تتسلم. المسار فاضل مؤقتاً لنسخة واحدة بس،
+-        // عشان النسخ القديمة من الموبايل اللي لسه فيها شاشة الإقفال ترجّع
+-        // رسالة واضحة بدل 404، وبيتشال بعد ما النسخة الجديدة تنتشر.
+-        group.MapPatch("/{id:guid}/close", [Authorize(Roles = "Hakim")]
+-                () => Results.Json(new
+-                {
+-                    Message = "الإقفال اليدوي اتشال. الحالة بتتكمل تلقائي لما التحصيل المؤكد يوصل الهدف أو كل بنودها تتسلم."
+-                }, statusCode: StatusCodes.Status410Gone))
+-            .WithName("CloseCase");
+-        
+         group.MapPatch("/{id:guid}/status", [Authorize(Roles = "Hakim,Researcher")]
+                 async (Guid id,[FromQuery]string status,[FromQuery]string researcherReport, ClaimsPrincipal user, ISender mediator) =>
                  {
-                     return Results.Ok(PagedResult<CasePublicDto>.Success(
-                         Enumerable.Empty<CasePublicDto>(), 0, pageNumber, pageSize));
-@@ -87,7 +92,7 @@ public static class CaseEndpoints
- 
-                 var query = new GetCasesQuery(caseStatuses, searchTerm, categoryFilter, isUrgent,
-                     new PaginationParams(pageNumber, pageSize), viewerId, viewerRole,
--                    onlyMine ? viewerId : null, sortBy,
-+                    onlyMineFlag ? viewerId : null, sortBy,
-                     governorate, village);
-                 var result = await mediator.Send(query);
- 

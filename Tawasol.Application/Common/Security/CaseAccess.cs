@@ -17,8 +17,7 @@ public static class CaseAccess
     public static readonly CaseStatus[] PublicStatuses =
     {
         CaseStatus.Published,
-        CaseStatus.Fulfilled,
-        CaseStatus.Closed
+        CaseStatus.Fulfilled
     };
 
     // نطاق عمل الباحث: مراحل البحث
@@ -60,7 +59,9 @@ public static class CaseAccess
     }
 
     // الحكيم: كل الانتقالات. الباحث: NeedsResearch → UnableToResearch وبس.
+    // Fulfilled مستثنى عن قصد: الحالة بتتكمل على السيرفر وقت تأكيد التبرع أو
+    // تأكيد الاستلام، مش بطلب من التطبيق، فمفيش أي مسار بيكمّل حالة من برّه.
     public static bool CanChangeStatus(string? role, CaseStatus current, CaseStatus next) =>
-        IsHakim(role)
+        (IsHakim(role) && next != CaseStatus.Fulfilled)
         || (IsResearcher(role) && current == CaseStatus.NeedsResearch && next == CaseStatus.UnableToResearch);
 }

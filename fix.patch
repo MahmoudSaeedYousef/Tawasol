@@ -1,112 +1,293 @@
-Patch: B-04-donation-code-endpoint
+Patch: B-07v2-inkind-track-and-code-generation
 Type: backend
 Base: e108d9e2ba1f33b8d179a3246734879290a33cc6
-Apply after: B-03 (كود لكل تبرع)
+Apply after: B-06v2 (وبعد B-05 — الهاندلر ده B-05 عدّلته). بديل B-07: نفس المحتوى، والهانكات اللي قريبة من آخر الملفات اتبنت على النسخة اللي آخرة الملف فيها سطر واحد جديد بس
 
-diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
-index b4c1df2..f1afba6 100644
---- a/Tawasol.API/Endpoints/DonationEndpoints.cs
-+++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
-@@ -22,6 +22,7 @@ using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
- using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
- using Tawasol.Application.Features.Donations.Queries.GetGuestDonations;
- using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
-+using Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
- using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
- using Tawasol.Application.Features.Donations.Queries.TrackDonationByCode;
- using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
-@@ -135,6 +136,30 @@ public static class DonationEndpoints
-             .RequireRateLimiting("guest-history")
-             .WithName("GetGuestDonations");
+diff --git a/Tawasol.Application/Common/Donations/DonationReferenceCodeFactory.cs b/Tawasol.Application/Common/Donations/DonationReferenceCodeFactory.cs
+index 6b5862f..22a7d2b 100644
+--- a/Tawasol.Application/Common/Donations/DonationReferenceCodeFactory.cs
++++ b/Tawasol.Application/Common/Donations/DonationReferenceCodeFactory.cs
+@@ -26,4 +26,28 @@ public static class DonationReferenceCodeFactory
  
-+        // كود التبرع لصاحبه: التطبيق بيناديه بعد التبرع المسجل عشان يعرض
-+        // الكود زي ما بيعمل مع تبرع الضيف. صاحب التبرع بس (من التوكن).
-+        group.MapGet("/{id:guid}/code", [Authorize] async (Guid id, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
-+            {
-+                var userIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
-+                if (string.IsNullOrEmpty(userIdClaim)) return Results.Unauthorized();
+         throw new DomainException("مقدرناش نولّد كود مرجعي فريد للتبرع. جرب تاني.");
+     }
 +
-+                var result = await mediator.Send(
-+                    new GetDonationReferenceCodeQuery(id, Guid.Parse(userIdClaim)), ct);
-+
-+                if (result.IsSuccess)
-+                    return Results.Ok(result);
-+
-+                return result.Errors?.FirstOrDefault() switch
-+                {
-+                    GetDonationReferenceCodeQueryHandler.NotFound =>
-+                        Results.Json(result, statusCode: StatusCodes.Status404NotFound),
-+                    GetDonationReferenceCodeQueryHandler.NotReady =>
-+                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
-+                    _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
-+                };
-+            })
-+            .WithName("GetDonationReferenceCode");
-+
-         // «تابع تبرعك»: المستخدم بيكتب الكود المرجعي اللي خده بعد التبرع،
-         // وبيرجعله حاله تبرعه ووصل لفين. بدون توكن — الكود نفسه هو المفتاح —
-         // والرد مفيهوش أي بيانات شخصية (شوف DonationTrackingDto).
-diff --git a/Tawasol.Application/DTOs/Donations/DonationCodeDto.cs b/Tawasol.Application/DTOs/Donations/DonationCodeDto.cs
-new file mode 100644
-index 0000000..2317bc6
---- /dev/null
-+++ b/Tawasol.Application/DTOs/Donations/DonationCodeDto.cs
-@@ -0,0 +1,5 @@
-+namespace Tawasol.Application.DTOs.Donations;
-+
-+// الكود المرجعي لتبرع المتبرع المسجل: بيتعرض له بعد التبرع عشان يرجع بيه
-+// للمنصة يتابع تبرعه (نفس كود تبرع الضيف). مفيش أي بيانات تانية هنا.
-+public record DonationCodeDto(string ReferenceCode);
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQuery.cs b/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQuery.cs
-new file mode 100644
-index 0000000..894927d
---- /dev/null
-+++ b/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQuery.cs
-@@ -0,0 +1,10 @@
-+using MediatR;
-+using Tawasol.Application.Common.Models;
-+using Tawasol.Application.DTOs.Donations;
-+
-+namespace Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
-+
-+// كود تبرع واحد لصاحبه: بيتنادى بعد التبرع المسجل مباشرة عشان التطبيق يعرض
-+// الكود زي ما بيعمل مع تبرع الضيف.
-+public record GetDonationReferenceCodeQuery(Guid DonationId, Guid UserId)
-+    : IRequest<Result<DonationCodeDto>>;
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQueryHandler.cs
-new file mode 100644
-index 0000000..79e2913
---- /dev/null
-+++ b/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQueryHandler.cs
-@@ -0,0 +1,31 @@
-+using MediatR;
-+using Tawasol.Application.Common.Models;
-+using Tawasol.Application.DTOs.Donations;
-+using Tawasol.Domain.Interfaces.Repositories;
-+
-+namespace Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
-+
-+public class GetDonationReferenceCodeQueryHandler(IDonationRepository donationRepository)
-+    : IRequestHandler<GetDonationReferenceCodeQuery, Result<DonationCodeDto>>
-+{
-+    // كود خطأ واحد للاتنين: التبرع مش موجود، والتبرع مش بتاعك. الفرق بينهم
-+    // بيسرّب معلومة عن وجود تبرعات ناس تانية، فالرد واحد.
-+    public const string NotFound = "DONATION_NOT_FOUND";
-+    public const string NotReady = "REFERENCE_CODE_NOT_READY";
-+
-+    public async Task<Result<DonationCodeDto>> Handle(
-+        GetDonationReferenceCodeQuery request, CancellationToken ct)
++    // نفس التوليد للتعهد العيني، بس الفرادة بتتفحص في الجدولين: الكود واحد
++    // للنوعين، فلو اتكرر بين تبرع مالي وتعهد عيني، «تابع تبرعك» هيلاقي واحد
++    // بس منهم ويسيب التاني.
++    public static async Task<string> NextInKindAsync(
++        IDonationRepository donationRepository,
++        IInKindDonationRepository inKindDonationRepository,
++        CancellationToken ct = default)
 +    {
-+        var donation = await donationRepository.GetByIdAsync(request.DonationId, ct);
++        for (var i = 0; i < Attempts; i++)
++        {
++            var code = GuestReferenceCode.Generate();
 +
-+        // تبرع الضيف مالوش DonorId، فمش بيوصل من هنا (الضيف بيشوف كوده وقت التبرع)
-+        if (donation is null || donation.DonorId != request.UserId)
-+            return Result<DonationCodeDto>.Failure(NotFound, "التبرع مش موجود.");
++            if (await donationRepository.ReferenceCodeExistsAsync(code, ct))
++                continue;
 +
-+        if (string.IsNullOrWhiteSpace(donation.ReferenceCode))
-+            return Result<DonationCodeDto>.Failure(NotReady,
-+                "الكود لسه مش متولّد للتبرع ده. جرب تاني أو كلّم اللجنة.");
++            if (await inKindDonationRepository.ReferenceCodeExistsAsync(code, ct))
++                continue;
 +
-+        return Result<DonationCodeDto>.Success(new DonationCodeDto(donation.ReferenceCode));
++            return code;
++        }
++
++        throw new DomainException("مقدرناش نولّد كود مرجعي فريد للتعهد. جرب تاني.");
 +    }
-+}
+ }
+diff --git a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
+index 0763af6..15703c0 100644
+--- a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
++++ b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
+@@ -1,4 +1,5 @@
+ using MediatR;
++using Tawasol.Application.Common.Donations;
+ using Tawasol.Application.Common.Models;
+ using Tawasol.Application.Interfaces.Services;
+ using Tawasol.Domain.Entities;
+@@ -11,6 +12,8 @@ namespace Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
+ public class PledgeInKindDonationCommandHandler(
+     ICaseRepository caseRepository,
+     IInKindDonationRepository inKindDonationRepository,
++    // فحص فرادة الكود المرجعي محتاج الجدولين، فبناخد ريبو التبرعات كمان
++    IDonationRepository donationRepository,
+     IUserRepository userRepository,
+     IUnitOfWork unitOfWork,
+     ICaseUpdateService caseUpdateService)
+@@ -48,13 +51,19 @@ public class PledgeInKindDonationCommandHandler(
+             return Result<Guid>.Failure(
+                 $"الكمية المطلوبة ({request.Quantity}) أكبر من الكمية المتاحة للتعهد ({availableToPledge}).");
+ 
++        // كود مرجعي للتعهد: المتعهد بيرجع بيه للمنصة يتابع تعهده في «تابع تبرعك»،
++        // زي كود التبرع المالي بالظبط.
++        var referenceCode = await DonationReferenceCodeFactory.NextInKindAsync(
++            donationRepository, inKindDonationRepository, ct);
++
+         var donation = new InKindDonation(
+             request.DonorId,
+             request.CaseItemId,
+             request.Condition,
+             request.Quantity,
+             request.EvidencePhotoUrl,
+-            request.IsAnonymous
++            request.IsAnonymous,
++            referenceCode
+         );
+ 
+         await inKindDonationRepository.AddAsync(donation, ct);
+diff --git a/Tawasol.Application/Features/Donations/Queries/TrackDonationByCode/TrackDonationByCodeQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/TrackDonationByCode/TrackDonationByCodeQueryHandler.cs
+index c47c94f..8b3eb16 100644
+--- a/Tawasol.Application/Features/Donations/Queries/TrackDonationByCode/TrackDonationByCodeQueryHandler.cs
++++ b/Tawasol.Application/Features/Donations/Queries/TrackDonationByCode/TrackDonationByCodeQueryHandler.cs
+@@ -1,12 +1,15 @@
+ using MediatR;
+ using Tawasol.Application.Common.Models;
+ using Tawasol.Application.DTOs.Donations;
++using Tawasol.Domain.Enums;
+ using Tawasol.Domain.Interfaces.Repositories;
+ using Tawasol.Domain.ValueObjects;
+ 
+ namespace Tawasol.Application.Features.Donations.Queries.TrackDonationByCode;
+ 
+-public class TrackDonationByCodeQueryHandler(IDonationRepository donationRepository)
++public class TrackDonationByCodeQueryHandler(
++    IDonationRepository donationRepository,
++    IInKindDonationRepository inKindDonationRepository)
+     : IRequestHandler<TrackDonationByCodeQuery, Result<DonationTrackingDto>>
+ {
+     // أكواد ثابتة، عشان الـendpoint يرد 400 و404 برسايل واضحة
+@@ -25,12 +28,27 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
+ 
+         var code = GuestReferenceCode.Normalize(request.Code!);
+ 
++        // التبرعات المالية (وكمان تبرعات الضيف) في جدول Donations
+         var row = await donationRepository.GetByReferenceCodeAsync(code, ct);
+ 
+-        if (row is null)
++        if (row is not null)
++            return Result<DonationTrackingDto>.Success(BuildFinancial(row, code));
++
++        // التعهدات العينية في جدول تاني، فبندور فيها بعد ما المالي يخيب.
++        // نفس الكود مش بيتكرر بين الجدولين (التوليد بيفحص الاتنين، والـbackfill
++        // كمان)، فالترتيب هنا مش بيخفي حاجة.
++        var inKindRow = await inKindDonationRepository.GetByReferenceCodeAsync(code, ct);
++
++        if (inKindRow is null)
+             return Result<DonationTrackingDto>.Failure(
+                 CodeNotFound, "مفيش تبرع بالكود ده. راجع الكود وجرب تاني.");
+ 
++        return Result<DonationTrackingDto>.Success(BuildInKind(inKindRow, code));
++    }
++
++    // التبرع المالي: مبلغ وغرض وإيصال ومهلة تأكيد تحويل.
++    private static DonationTrackingDto BuildFinancial(GuestDonationRow row, string code)
++    {
+         var donation = row.Donation;
+         var nowUtc = DateTime.UtcNow;
+ 
+@@ -39,14 +57,13 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
+             ? donation.HoursLeftToConfirm(nowUtc)
+             : (int?)null;
+ 
+-        var dto = new DonationTrackingDto(
++        return new DonationTrackingDto(
+             donation.ReferenceCode ?? code,
+             donation.Id,
+             donation.Status.ToString(),
+             donation.Type.ToString(),
+             donation.Amount ?? 0,
+-            // التعهد العيني ليه جدول وكود لوحده (B-06)، فالحقلين دول بيتأكدوا
+-            // لما المسار العيني يتضاف؛ التبرع المالي مالوش كمية ولا بند.
++            // التبرع المالي مالوش كمية ولا بند
+             null,
+             null,
+             donation.DonationPurpose.ToString(),
+@@ -61,7 +78,34 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
+             // زر «ارفع الإيصال» بيظهر بنفس شرط السيرفر بالظبط: مالي، لسه
+             // مستني المراجعة، ومفيش إيصال مرفوع
+             donation.CanAttachReceiptByCode);
++    }
+ 
+-        return Result<DonationTrackingDto>.Success(dto);
++    // التعهد العيني: كمية واسم بند، ومفيش مبلغ ولا غرض ولا إيصال تحويل.
++    // مهلته مهلة قبول الحكيم (٤٨ ساعة)، وبتتعرض وهو مستني قرار بس.
++    private static DonationTrackingDto BuildInKind(InKindDonationRow row, string code)
++    {
++        var pledge = row.Donation;
++        var nowUtc = DateTime.UtcNow;
++
++        return new DonationTrackingDto(
++            pledge.ReferenceCode ?? code,
++            pledge.Id,
++            pledge.Status.ToString(),
++            nameof(DonationType.InKind),
++            0,
++            pledge.Quantity,
++            row.ItemName,
++            // الغرض للتبرع المالي بس، والكمية واسم البند هما اللي بيتعرضوا هنا
++            string.Empty,
++            row.CaseId,
++            row.CaseTitle,
++            pledge.CaseItemId,
++            pledge.CreatedAt,
++            // التعهد العيني مالوش إيصال تحويل، إثباته صورة بترفع بعد القبول
++            false,
++            pledge.RejectionReasonForDonor,
++            pledge.PendingConfirmationDeadline,
++            pledge.PendingHoursLeftToConfirm(nowUtc),
++            false);
+     }
+ }
+diff --git a/Tawasol.Domain/Entities/InKindDonation.cs b/Tawasol.Domain/Entities/InKindDonation.cs
+index 929de16..26f3022 100644
+--- a/Tawasol.Domain/Entities/InKindDonation.cs
++++ b/Tawasol.Domain/Entities/InKindDonation.cs
+@@ -1,5 +1,6 @@
+ using Tawasol.Domain.Enums;
+ using Tawasol.Domain.Exceptions;
++using Tawasol.Domain.ValueObjects;
+ 
+ namespace Tawasol.Domain.Entities;
+ 
+@@ -80,9 +81,13 @@ public class InKindDonation
+ 
+     private InKindDonation() { }
+ 
+-    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null, bool isAnonymous = false)
++    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null, bool isAnonymous = false,
++        string? referenceCode = null)
+     {
+         Id = Guid.NewGuid();
++        // كل تعهد عيني بياخد كود مرجعي زي التبرع المالي. اللي بيولّده بيتأكد
++        // من فرادته الأول (في الجدولين)، ولو مفيش بنولّد هنا كخط أخير.
++        ReferenceCode = GuestReferenceCode.Normalize(referenceCode ?? GuestReferenceCode.Generate());
+         DonorId = donorId;
+         CaseItemId = caseItemId;
+         ItemCondition = itemCondition;
+diff --git a/Tawasol.Domain/Interfaces/Repositories/IInKindDonationRepository.cs b/Tawasol.Domain/Interfaces/Repositories/IInKindDonationRepository.cs
+index 44a3a3b..65c7c95 100644
+--- a/Tawasol.Domain/Interfaces/Repositories/IInKindDonationRepository.cs
++++ b/Tawasol.Domain/Interfaces/Repositories/IInKindDonationRepository.cs
+@@ -12,6 +12,13 @@ public interface IInKindDonationRepository
+     Task Update(InKindDonation donation, CancellationToken ct = default);
+     Task<IEnumerable<InKindDonation>> GetByDonorIdWithCasesAsync(Guid donorId, CancellationToken ct);
+ 
++    // الكود المرجعي للتعهد العيني: فحص فرادة استباقي قبل الحفظ (الفهرس الفريد
++    // في الداتابيز هو الحكم النهائي)، والبحث بالكود لشاشة «تابع تبرعك».
++    Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default);
++
++    Task<Tawasol.Domain.ValueObjects.InKindDonationRow?> GetByReferenceCodeAsync(
++        string referenceCode, CancellationToken ct = default);
++
+     // حذف نهائي لمجموعة تعهدات عينية (بيتستخدم عند حذف الحالة مع بنودها)
+     void DeleteRange(IEnumerable<InKindDonation> donations);
+ 
+diff --git a/Tawasol.Domain/ValueObjects/InKindDonationRow.cs b/Tawasol.Domain/ValueObjects/InKindDonationRow.cs
+new file mode 100644
+index 0000000..057f99a
+--- /dev/null
++++ b/Tawasol.Domain/ValueObjects/InKindDonationRow.cs
+@@ -0,0 +1,11 @@
++using Tawasol.Domain.Entities;
++
++namespace Tawasol.Domain.ValueObjects;
++
++// سطر «تابع تبرعك» للتعهد العيني: التعهد نفسه، ومعاه اسم البند والحالة اللي
++// البند تابع لها — عشان الرد يتبني من قراءة واحدة.
++public record InKindDonationRow(
++    InKindDonation Donation,
++    string? ItemName,
++    Guid? CaseId,
++    string? CaseTitle);
+diff --git a/Tawasol.Infrastructure/Persistence/Repositories/InKindDonationRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/InKindDonationRepository.cs
+index d5ce22f..4145f75 100644
+--- a/Tawasol.Infrastructure/Persistence/Repositories/InKindDonationRepository.cs
++++ b/Tawasol.Infrastructure/Persistence/Repositories/InKindDonationRepository.cs
+@@ -75,6 +75,46 @@ public class InKindDonationRepository : IInKindDonationRepository
+     }
+ 
+ 
++    public Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default)
++    {
++        return _context.InKindDonations.AnyAsync(x => x.ReferenceCode == referenceCode, ct);
++    }
++
++    public async Task<Tawasol.Domain.ValueObjects.InKindDonationRow?> GetByReferenceCodeAsync(
++        string referenceCode, CancellationToken ct = default)
++    {
++        if (string.IsNullOrWhiteSpace(referenceCode))
++            return null;
++
++        // اسم البند والحالة بيتقروا مع التعهد في نفس الاستعلام، عشان شاشة
++        // «تابع تبرعك» ترد بقراءة واحدة من غير Include.
++        var row = await _context.InKindDonations
++            .AsNoTracking()
++            .Where(x => x.ReferenceCode == referenceCode)
++            .Select(x => new
++            {
++                Donation = x,
++                ItemName = _context.CaseItems
++                    .Where(i => i.Id == x.CaseItemId)
++                    .Select(i => i.Name)
++                    .FirstOrDefault(),
++                CaseId = _context.CaseItems
++                    .Where(i => i.Id == x.CaseItemId)
++                    .Select(i => (Guid?)i.CaseId)
++                    .FirstOrDefault(),
++                CaseTitle = (from i in _context.CaseItems
++                             join c in _context.Cases on i.CaseId equals c.Id
++                             where i.Id == x.CaseItemId
++                             select c.Title).FirstOrDefault()
++            })
++            .FirstOrDefaultAsync(ct);
++
++        return row is null
++            ? null
++            : new Tawasol.Domain.ValueObjects.InKindDonationRow(
++                row.Donation, row.ItemName, row.CaseId, row.CaseTitle);
++    }
++
+     public void DeleteRange(IEnumerable<InKindDonation> donations)
+     {
+         if (donations == null) throw new ArgumentNullException(nameof(donations));

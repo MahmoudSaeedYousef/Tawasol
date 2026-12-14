@@ -572,6 +572,10 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
 
+                    b.Property<string>("ReferenceCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
                     b.Property<string>("RejectionReason")
                         .HasColumnType("nvarchar(max)");
 
@@ -584,6 +588,10 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CaseItemId", "Status");
+
+                    b.HasIndex("ReferenceCode")
+                        .IsUnique()
+                        .HasFilter("[ReferenceCode] IS NOT NULL");
 
                     b.ToTable("InKindDonations");
                 });

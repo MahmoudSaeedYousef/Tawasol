@@ -179,6 +179,10 @@ var guestDonationWindowSeconds = builder.Configuration.GetValue<int?>("RateLimit
 var guestHistoryLimit = builder.Configuration.GetValue<int?>("RateLimiting:GuestHistory:PermitLimit") ?? 60;
 // «تابع تبرعك»: الكود قصير، فالحد هنا هو اللي بيمنع التخمين
 var donationTrackLimit = builder.Configuration.GetValue<int?>("RateLimiting:DonationTrack:PermitLimit") ?? 20;
+// رفع الإيصال بكود: نفس الحماية، وبنافذة ساعة لأن الملف ثقيل ومحدش بيرفع
+// إيصالات كتير في الدقيقة
+var donationReceiptLimit = builder.Configuration.GetValue<int?>("RateLimiting:DonationReceipt:PermitLimit") ?? 20;
+var donationReceiptWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:DonationReceipt:WindowSeconds") ?? 3600;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -240,6 +244,19 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = donationTrackLimit,
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
+    // رفع الإيصال بكود التبرع: الكود قصير زي «تابع تبرعك»، فالحماية هي قلة
+    // المحاولات. النافذة ساعة والحد ٢٠ لكل عنوان، عشان كود غلط يتكرر كتير
+    // مايبقاش قادر يجرّب، والملف ثقيل فمحدش بيرفع عشرين إيصال في ساعة بحاله.
+    options.AddPolicy("donation-receipt-upload", context => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = donationReceiptLimit,
+            Window = TimeSpan.FromSeconds(donationReceiptWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
         }));

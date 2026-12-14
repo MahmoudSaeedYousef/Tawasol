@@ -75,6 +75,46 @@ public class InKindDonationRepository : IInKindDonationRepository
     }
 
 
+    public Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default)
+    {
+        return _context.InKindDonations.AnyAsync(x => x.ReferenceCode == referenceCode, ct);
+    }
+
+    public async Task<Tawasol.Domain.ValueObjects.InKindDonationRow?> GetByReferenceCodeAsync(
+        string referenceCode, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(referenceCode))
+            return null;
+
+        // اسم البند والحالة بيتقروا مع التعهد في نفس الاستعلام، عشان شاشة
+        // «تابع تبرعك» ترد بقراءة واحدة من غير Include.
+        var row = await _context.InKindDonations
+            .AsNoTracking()
+            .Where(x => x.ReferenceCode == referenceCode)
+            .Select(x => new
+            {
+                Donation = x,
+                ItemName = _context.CaseItems
+                    .Where(i => i.Id == x.CaseItemId)
+                    .Select(i => i.Name)
+                    .FirstOrDefault(),
+                CaseId = _context.CaseItems
+                    .Where(i => i.Id == x.CaseItemId)
+                    .Select(i => (Guid?)i.CaseId)
+                    .FirstOrDefault(),
+                CaseTitle = (from i in _context.CaseItems
+                             join c in _context.Cases on i.CaseId equals c.Id
+                             where i.Id == x.CaseItemId
+                             select c.Title).FirstOrDefault()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return row is null
+            ? null
+            : new Tawasol.Domain.ValueObjects.InKindDonationRow(
+                row.Donation, row.ItemName, row.CaseId, row.CaseTitle);
+    }
+
     public void DeleteRange(IEnumerable<InKindDonation> donations)
     {
         if (donations == null) throw new ArgumentNullException(nameof(donations));

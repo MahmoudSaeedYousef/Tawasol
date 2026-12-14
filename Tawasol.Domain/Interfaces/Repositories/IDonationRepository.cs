@@ -29,6 +29,10 @@ public interface IDonationRepository
     Task<Tawasol.Domain.ValueObjects.GuestDonationRow?> GetByReferenceCodeAsync(
         string referenceCode, CancellationToken ct = default);
 
+    // نفس البحث بالكود، بس بنسخة متتبعة: مسار رفع الإيصال بالكود بيعدّل
+    // التبرع ويحفظ، فمحتاج النسخة اللي الـDbContext بيتابعها.
+    Task<Donation?> GetTrackedByReferenceCodeAsync(string referenceCode, CancellationToken ct = default);
+
     // تبرعات الضيف على الجهاز ده (شاشة «أثري»): بصمة الجهاز، أو بصمة العنوان+الجهاز
     // للتبرعات القديمة. مرتبة الأحدث الأول وبحد أقصى.
     Task<List<Tawasol.Domain.ValueObjects.GuestDonationRow>> GetGuestHistoryAsync(

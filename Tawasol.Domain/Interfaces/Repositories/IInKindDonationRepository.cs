@@ -12,6 +12,13 @@ public interface IInKindDonationRepository
     Task Update(InKindDonation donation, CancellationToken ct = default);
     Task<IEnumerable<InKindDonation>> GetByDonorIdWithCasesAsync(Guid donorId, CancellationToken ct);
 
+    // الكود المرجعي للتعهد العيني: فحص فرادة استباقي قبل الحفظ (الفهرس الفريد
+    // في الداتابيز هو الحكم النهائي)، والبحث بالكود لشاشة «تابع تبرعك».
+    Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default);
+
+    Task<Tawasol.Domain.ValueObjects.InKindDonationRow?> GetByReferenceCodeAsync(
+        string referenceCode, CancellationToken ct = default);
+
     // حذف نهائي لمجموعة تعهدات عينية (بيتستخدم عند حذف الحالة مع بنودها)
     void DeleteRange(IEnumerable<InKindDonation> donations);
 

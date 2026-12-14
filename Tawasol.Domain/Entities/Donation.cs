@@ -247,6 +247,33 @@ public class Donation
         if (Status != DonationStatus.Pending) throw new DomainException("الإيصال مبيتغيرش بعد ما التبرع يتراجع.");
     }
 
+    // المتبرع يقدر يرفع إيصال بالكود المرجعي: نفس شرط المسجل (مالي ولسه مستني
+    // المراجعة)، وكمان مايكونش فيه إيصال مرفوع قبل كده. الرفع بالكود
+    // مابيستبدلش، فإيصال واحد بس لكل تبرع من المسار ده.
+    public bool CanAttachReceiptByCode =>
+        CanChangeReceipt && string.IsNullOrWhiteSpace(ReceiptUrl);
+
+    // الرفع بالكود: مفيش صاحب حساب نتأكد منه، فالكود هو المفتاح. نفس شروط
+    // نافذة الإيصال، وبيرفض لو فيه إيصال موجود بدل ما يستبدله.
+    public void EnsureCanSetReceiptByCode()
+    {
+        EnsureReceiptWindow();
+
+        if (!string.IsNullOrWhiteSpace(ReceiptUrl))
+            throw new DomainException("الإيصال مرفوع بالفعل للتبرع ده.");
+    }
+
+    public void SetReceiptByCode(string receiptUrl, string? receiptContentType, DateTime uploadedAtUtc)
+    {
+        EnsureCanSetReceiptByCode();
+
+        if (string.IsNullOrWhiteSpace(receiptUrl)) throw new DomainException("ملف الإيصال مطلوب.");
+
+        ReceiptUrl = receiptUrl;
+        ReceiptContentType = receiptContentType;
+        ReceiptUploadedAt = uploadedAtUtc;
+    }
+
     // رفع الإيصال أو استبداله قبل المراجعة
     public void SetReceipt(Guid donorId, string receiptUrl, string? receiptContentType, DateTime uploadedAtUtc)
     {

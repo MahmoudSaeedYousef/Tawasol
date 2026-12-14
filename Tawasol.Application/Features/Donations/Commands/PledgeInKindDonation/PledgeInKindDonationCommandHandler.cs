@@ -1,4 +1,5 @@
 using MediatR;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -11,6 +12,8 @@ namespace Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 public class PledgeInKindDonationCommandHandler(
     ICaseRepository caseRepository,
     IInKindDonationRepository inKindDonationRepository,
+    // فحص فرادة الكود المرجعي محتاج الجدولين، فبناخد ريبو التبرعات كمان
+    IDonationRepository donationRepository,
     IUserRepository userRepository,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService)
@@ -48,13 +51,19 @@ public class PledgeInKindDonationCommandHandler(
             return Result<Guid>.Failure(
                 $"الكمية المطلوبة ({request.Quantity}) أكبر من الكمية المتاحة للتعهد ({availableToPledge}).");
 
+        // كود مرجعي للتعهد: المتعهد بيرجع بيه للمنصة يتابع تعهده في «تابع تبرعك»،
+        // زي كود التبرع المالي بالظبط.
+        var referenceCode = await DonationReferenceCodeFactory.NextInKindAsync(
+            donationRepository, inKindDonationRepository, ct);
+
         var donation = new InKindDonation(
             request.DonorId,
             request.CaseItemId,
             request.Condition,
             request.Quantity,
             request.EvidencePhotoUrl,
-            request.IsAnonymous
+            request.IsAnonymous,
+            referenceCode
         );
 
         await inKindDonationRepository.AddAsync(donation, ct);

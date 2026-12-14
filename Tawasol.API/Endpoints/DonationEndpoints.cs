@@ -18,6 +18,7 @@ using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectPledge;
 using Tawasol.Application.Features.Donations.Commands.SubmitPledgeProof;
 using Tawasol.Application.Features.Donations.Commands.UploadDonationReceipt;
+using Tawasol.Application.Features.Donations.Commands.UploadDonationReceiptByCode;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetGuestDonations;
@@ -181,6 +182,55 @@ public static class DonationEndpoints
             .AllowAnonymous()
             .RequireRateLimiting("donation-track")
             .WithName("TrackDonationByCode");
+
+        // رفع إيصال التحويل بكود التبرع بدل التوكن: الضيف معندوش حساب، والكود
+        // هو المفتاح الوحيد اللي معاه. نفس شكل رد الإيصال بالتوكن بالظبط
+        // (Result<string> والملف هو data)، عشان كود الموبايل يفضل مسار واحد.
+        // الحماية: صور بس بفحص بصمة، سقف ١.٢ ميجا، إيصال واحد لكل تبرع،
+        // والتبرع لازم يكون مالي ولسه مستني المراجعة، ومحدود المعدل بالـIP.
+        group.MapPost("/track/{code}/receipt", async (string code, IFormFileCollection files, ISender mediator, CancellationToken ct) =>
+            {
+                // اسم الحقل مش مهم: بناخد أول ملف في الطلب، زي رفع الإيصال
+                // بالتوكن بالظبط، فالموبايل بيبعت نفس الحقل (receipt).
+                var file = files.FirstOrDefault();
+                if (file == null || file.Length == 0)
+                    return Results.Json(
+                        Result<string>.Failure(
+                            UploadDonationReceiptByCodeCommandHandler.ReceiptMissing,
+                            "ملف الإيصال مطلوب."),
+                        statusCode: StatusCodes.Status400BadRequest);
+
+                var command = new UploadDonationReceiptByCodeCommand(
+                    code,
+                    new FileModel(file.OpenReadStream(), file.FileName, file.ContentType));
+
+                var result = await mediator.Send(command, ct);
+
+                if (result.IsSuccess) return Results.Ok(result);
+
+                return result.Errors?.FirstOrDefault() switch
+                {
+                    UploadDonationReceiptByCodeCommandHandler.CodeInvalid =>
+                        Results.Json(result, statusCode: StatusCodes.Status400BadRequest),
+                    UploadDonationReceiptByCodeCommandHandler.CodeNotFound =>
+                        Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+                    UploadDonationReceiptByCodeCommandHandler.ReceiptAlreadyUploaded =>
+                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+                    UploadDonationReceiptByCodeCommandHandler.ReceiptNotAllowed =>
+                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+                    UploadDonationReceiptByCodeCommandHandler.ReceiptMissing =>
+                        Results.Json(result, statusCode: StatusCodes.Status400BadRequest),
+                    UploadDonationReceiptByCodeCommandHandler.ReceiptUnsupported =>
+                        Results.Json(result, statusCode: StatusCodes.Status415UnsupportedMediaType),
+                    UploadDonationReceiptByCodeCommandHandler.ReceiptTooLarge =>
+                        Results.Json(result, statusCode: StatusCodes.Status413PayloadTooLarge),
+                    _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
+                };
+            })
+            .AllowAnonymous()
+            .DisableAntiforgery()
+            .RequireRateLimiting("donation-receipt-upload")
+            .WithName("UploadDonationReceiptByCode");
 
         // Existing Financial Donation
         group.MapPost("/", [Authorize] async (IFormCollection form, ClaimsPrincipal user, ISender mediator) =>

@@ -64,6 +64,17 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
             : new Tawasol.Domain.ValueObjects.GuestDonationRow(row.Donation, row.CaseTitle);
     }
 
+    public async Task<Donation?> GetTrackedByReferenceCodeAsync(
+        string referenceCode, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(referenceCode))
+            return null;
+
+        // من غير AsNoTracking: المسار ده بيعدّل الإيصال ويحفظ
+        return await context.Donations
+            .FirstOrDefaultAsync(d => d.ReferenceCode == referenceCode, ct);
+    }
+
     public async Task<List<Tawasol.Domain.ValueObjects.GuestDonationRow>> GetGuestHistoryAsync(
         string? deviceHash, string? fingerprint, int take, CancellationToken ct = default)
     {

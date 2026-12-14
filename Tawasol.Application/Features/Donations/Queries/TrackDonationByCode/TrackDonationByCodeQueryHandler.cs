@@ -1,12 +1,15 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Donations;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
 using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Application.Features.Donations.Queries.TrackDonationByCode;
 
-public class TrackDonationByCodeQueryHandler(IDonationRepository donationRepository)
+public class TrackDonationByCodeQueryHandler(
+    IDonationRepository donationRepository,
+    IInKindDonationRepository inKindDonationRepository)
     : IRequestHandler<TrackDonationByCodeQuery, Result<DonationTrackingDto>>
 {
     // أكواد ثابتة، عشان الـendpoint يرد 400 و404 برسايل واضحة
@@ -25,12 +28,27 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
 
         var code = GuestReferenceCode.Normalize(request.Code!);
 
+        // التبرعات المالية (وكمان تبرعات الضيف) في جدول Donations
         var row = await donationRepository.GetByReferenceCodeAsync(code, ct);
 
-        if (row is null)
+        if (row is not null)
+            return Result<DonationTrackingDto>.Success(BuildFinancial(row, code));
+
+        // التعهدات العينية في جدول تاني، فبندور فيها بعد ما المالي يخيب.
+        // نفس الكود مش بيتكرر بين الجدولين (التوليد بيفحص الاتنين، والـbackfill
+        // كمان)، فالترتيب هنا مش بيخفي حاجة.
+        var inKindRow = await inKindDonationRepository.GetByReferenceCodeAsync(code, ct);
+
+        if (inKindRow is null)
             return Result<DonationTrackingDto>.Failure(
                 CodeNotFound, "مفيش تبرع بالكود ده. راجع الكود وجرب تاني.");
 
+        return Result<DonationTrackingDto>.Success(BuildInKind(inKindRow, code));
+    }
+
+    // التبرع المالي: مبلغ وغرض وإيصال ومهلة تأكيد تحويل.
+    private static DonationTrackingDto BuildFinancial(GuestDonationRow row, string code)
+    {
         var donation = row.Donation;
         var nowUtc = DateTime.UtcNow;
 
@@ -39,11 +57,15 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
             ? donation.HoursLeftToConfirm(nowUtc)
             : (int?)null;
 
-        var dto = new DonationTrackingDto(
+        return new DonationTrackingDto(
             donation.ReferenceCode ?? code,
+            donation.Id,
             donation.Status.ToString(),
             donation.Type.ToString(),
             donation.Amount ?? 0,
+            // التبرع المالي مالوش كمية ولا بند
+            null,
+            null,
             donation.DonationPurpose.ToString(),
             donation.CaseId,
             row.CaseTitle,
@@ -53,8 +75,37 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
             donation.RejectionReason,
             donation.ConfirmDeadline,
             hoursLeft,
-            donation.CanChangeReceipt);
+            // زر «ارفع الإيصال» بيظهر بنفس شرط السيرفر بالظبط: مالي، لسه
+            // مستني المراجعة، ومفيش إيصال مرفوع
+            donation.CanAttachReceiptByCode);
+    }
 
-        return Result<DonationTrackingDto>.Success(dto);
+    // التعهد العيني: كمية واسم بند، ومفيش مبلغ ولا غرض ولا إيصال تحويل.
+    // مهلته مهلة قبول الحكيم (٤٨ ساعة)، وبتتعرض وهو مستني قرار بس.
+    private static DonationTrackingDto BuildInKind(InKindDonationRow row, string code)
+    {
+        var pledge = row.Donation;
+        var nowUtc = DateTime.UtcNow;
+
+        return new DonationTrackingDto(
+            pledge.ReferenceCode ?? code,
+            pledge.Id,
+            pledge.Status.ToString(),
+            nameof(DonationType.InKind),
+            0,
+            pledge.Quantity,
+            row.ItemName,
+            // الغرض للتبرع المالي بس، والكمية واسم البند هما اللي بيتعرضوا هنا
+            string.Empty,
+            row.CaseId,
+            row.CaseTitle,
+            pledge.CaseItemId,
+            pledge.CreatedAt,
+            // التعهد العيني مالوش إيصال تحويل، إثباته صورة بترفع بعد القبول
+            false,
+            pledge.RejectionReasonForDonor,
+            pledge.PendingConfirmationDeadline,
+            pledge.PendingHoursLeftToConfirm(nowUtc),
+            false);
     }
 }

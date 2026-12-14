@@ -26,4 +26,28 @@ public static class DonationReferenceCodeFactory
 
         throw new DomainException("مقدرناش نولّد كود مرجعي فريد للتبرع. جرب تاني.");
     }
+
+    // نفس التوليد للتعهد العيني، بس الفرادة بتتفحص في الجدولين: الكود واحد
+    // للنوعين، فلو اتكرر بين تبرع مالي وتعهد عيني، «تابع تبرعك» هيلاقي واحد
+    // بس منهم ويسيب التاني.
+    public static async Task<string> NextInKindAsync(
+        IDonationRepository donationRepository,
+        IInKindDonationRepository inKindDonationRepository,
+        CancellationToken ct = default)
+    {
+        for (var i = 0; i < Attempts; i++)
+        {
+            var code = GuestReferenceCode.Generate();
+
+            if (await donationRepository.ReferenceCodeExistsAsync(code, ct))
+                continue;
+
+            if (await inKindDonationRepository.ReferenceCodeExistsAsync(code, ct))
+                continue;
+
+            return code;
+        }
+
+        throw new DomainException("مقدرناش نولّد كود مرجعي فريد للتعهد. جرب تاني.");
+    }
 }

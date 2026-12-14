@@ -1,11 +1,17 @@
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Domain.Entities;
 
 public class InKindDonation
 {
     public Guid Id { get; private set; }
+
+    // الكود المرجعي القصير للتعهد العيني: المتعهد بياخده بعد التعهد وبيرجع بيه
+    // للمنصة يتابع تعهده وصل لفين — نفس كود التبرع المالي بالظبط، ونفس الأبجدية.
+    // الصفوف القديمة اتولدت لها أكواد في الـmigration.
+    public string? ReferenceCode { get; private set; }
     public Guid DonorId { get; private set; }
     public Guid CaseItemId { get; private set; }
     public ItemCondition ItemCondition { get; private set; }
@@ -75,9 +81,13 @@ public class InKindDonation
 
     private InKindDonation() { }
 
-    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null, bool isAnonymous = false)
+    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null, bool isAnonymous = false,
+        string? referenceCode = null)
     {
         Id = Guid.NewGuid();
+        // كل تعهد عيني بياخد كود مرجعي زي التبرع المالي. اللي بيولّده بيتأكد
+        // من فرادته الأول (في الجدولين)، ولو مفيش بنولّد هنا كخط أخير.
+        ReferenceCode = GuestReferenceCode.Normalize(referenceCode ?? GuestReferenceCode.Generate());
         DonorId = donorId;
         CaseItemId = caseItemId;
         ItemCondition = itemCondition;

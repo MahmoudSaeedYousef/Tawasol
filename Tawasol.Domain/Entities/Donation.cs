@@ -16,8 +16,9 @@ public class Donation
     // بتستثنيه من الحسابات العامة (المتعهد بيه وعدد المتبرعين) لحد ما الحكيم يأكده.
     public bool IsGuestDonation { get; private set; }
 
-    // الكود المرجعي القصير لتبرع الضيف: بيتقال للضيف بعد التبرع،
-    // والحكيم بيطابق بيه التحويل في طابور المراجعة.
+    // الكود المرجعي القصير لكل تبرع (ضيف أو مسجل): بيتقال للمتبرع بعد التبرع،
+    // والحكيم بيطابق بيه التحويل في طابور المراجعة، والمتبرع بيرجع بيه للمنصة
+    // يتابع تبرعه وصل لفين. التبرعات القديمة اتولدت لها أكواد في migration.
     public string? ReferenceCode { get; private set; }
 
     // بصمة تقنية للجهاز/العنوان (هاش مش بيانات شخصية، ومبتظهرش في أي رد):
@@ -76,9 +77,12 @@ public class Donation
     private Donation() { }
     // التبرع المالي: نفس تعيينات CreateFinancial بالظبط، من غير فحوصات (الفحص مسؤولية الـ factory)
     public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false,
-        DonationPurpose purpose = DonationPurpose.Sadaqa)
+        DonationPurpose purpose = DonationPurpose.Sadaqa, string? referenceCode = null)
     {
         Id = Guid.NewGuid();
+        // كل تبرع بياخد كود مرجعي، حتى المسجل. اللي بيولّده بيتأكد من فرادته
+        // الأول (DonationReferenceCodeFactory)، ولو مفيش بنولّد هنا كخط أخير.
+        ReferenceCode = GuestReferenceCode.Normalize(referenceCode ?? GuestReferenceCode.Generate());
         DonorId = donorId;
         Type = DonationType.Financial;
         Status = DonationStatus.Pending;
@@ -94,7 +98,7 @@ public class Donation
 
     // Financial Donation Factory
     public static Donation CreateFinancial(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false,
-        DonationPurpose purpose = DonationPurpose.Sadaqa)
+        DonationPurpose purpose = DonationPurpose.Sadaqa, string? referenceCode = null)
     {
         if (amount <= 0) throw new DomainException("Donation amount must be positive.");
         if (caseId == null && walletId == null) throw new DomainException("Financial donation must target a case or a wallet.");
@@ -103,6 +107,7 @@ public class Donation
         {
             Id = Guid.NewGuid(),
             DonorId = donorId,
+            ReferenceCode = GuestReferenceCode.Normalize(referenceCode ?? GuestReferenceCode.Generate()),
             Type = DonationType.Financial,
             Status = DonationStatus.Pending,
             Amount = amount,
@@ -187,12 +192,13 @@ public class Donation
         WalletRouting.For(DonationPurpose, CaseId.HasValue);
 
     // In-Kind Donation Factory
-    public static Donation CreateInKind(Guid donorId, Guid caseItemId)
+    public static Donation CreateInKind(Guid donorId, Guid caseItemId, string? referenceCode = null)
     {
         var donation = new Donation
         {
             Id = Guid.NewGuid(),
             DonorId = donorId,
+            ReferenceCode = GuestReferenceCode.Normalize(referenceCode ?? GuestReferenceCode.Generate()),
             Type = DonationType.InKind,
             Status = DonationStatus.Pending,
             CaseItemId = caseItemId,

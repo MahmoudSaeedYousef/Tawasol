@@ -41,6 +41,29 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
         return context.Donations.AnyAsync(d => d.ReferenceCode == referenceCode, ct);
     }
 
+    public async Task<Tawasol.Domain.ValueObjects.GuestDonationRow?> GetByReferenceCodeAsync(
+        string referenceCode, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(referenceCode))
+            return null;
+
+        var row = await context.Donations
+            .AsNoTracking()
+            .Where(d => d.ReferenceCode == referenceCode)
+            .Select(d => new
+            {
+                Donation = d,
+                CaseTitle = d.CaseId == null
+                    ? null
+                    : context.Cases.Where(c => c.Id == d.CaseId).Select(c => c.Title).FirstOrDefault()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return row is null
+            ? null
+            : new Tawasol.Domain.ValueObjects.GuestDonationRow(row.Donation, row.CaseTitle);
+    }
+
     public async Task<List<Tawasol.Domain.ValueObjects.GuestDonationRow>> GetGuestHistoryAsync(
         string? deviceHash, string? fingerprint, int take, CancellationToken ct = default)
     {

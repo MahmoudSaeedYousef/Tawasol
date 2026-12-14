@@ -177,6 +177,8 @@ var publicMediaLimit = builder.Configuration.GetValue<int?>("RateLimiting:Public
 var guestDonationLimit = builder.Configuration.GetValue<int?>("RateLimiting:GuestDonation:PermitLimit") ?? 5;
 var guestDonationWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:GuestDonation:WindowSeconds") ?? 3600;
 var guestHistoryLimit = builder.Configuration.GetValue<int?>("RateLimiting:GuestHistory:PermitLimit") ?? 60;
+// «تابع تبرعك»: الكود قصير، فالحد هنا هو اللي بيمنع التخمين
+var donationTrackLimit = builder.Configuration.GetValue<int?>("RateLimiting:DonationTrack:PermitLimit") ?? 20;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -225,6 +227,18 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = guestHistoryLimit,
+            Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
+    // «تابع تبرعك»: بحث بكود قصير، فالحماية هي قلة المحاولات. المسجل ليه
+    // مفتاحه لوحده، والزائر بعنوانه (نفس PublicClientKey).
+    options.AddPolicy("donation-track", context => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = donationTrackLimit,
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0

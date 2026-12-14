@@ -290,7 +290,10 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             query = query.Where(c => c.Village == villageValue);
         }
 
-        var totalCount = await query.CountAsync(ct);
+        // العد على أعمدة الحالة بس: الـIncludes بتوع الـCollections بتضاعف
+        // صفوف الحالة الواحدة في الاستعلام، فالعد عليها بيرجّع رقم أكبر من
+        // الحقيقة. البروجيكشن بيسقط الـIncludes فبيرجّع عدد الحالات الحقيقي.
+        var totalCount = await query.Select(c => c.Id).Distinct().CountAsync(ct);
     
         // الترتيب: الاستعجال أولاً، وبعده deadline لو اتطلب (الأقرب الأول،
         // واللي من غير ميعاد في الآخر)، وإلا الأحدث إنشاءً زي الأول.
@@ -303,7 +306,12 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
                     ? query.OrderBy(c => c.FulfilledAt == null).ThenByDescending(c => c.FulfilledAt)
                     : query.OrderByDescending(c => c.CreatedAt);
 
+        // AsSplitQuery: الاستعلام الواحد المضموم بيرجّع الحالة مرة لكل تركيبة
+        // من (Donations × Attachments × Items × VerificationReports) مع
+        // AsNoTracking، فتظهر مكررة في القوايم. الاستعلامات المنفصلة بترجّع
+        // كل حالة مرة واحدة، والـSkip/Take بيتطبّقوا على الحالات نفسها.
         var cases = await ordered
+            .AsSplitQuery()
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);

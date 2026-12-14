@@ -22,7 +22,9 @@ using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetGuestDonations;
 using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
+using Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
 using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
+using Tawasol.Application.Features.Donations.Queries.TrackDonationByCode;
 using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
 using Tawasol.Application.Features.Donations.Queries.GetPendingDonations;
 using Tawasol.Application.Features.Donations.Queries.GetPendingPledges;
@@ -133,6 +135,52 @@ public static class DonationEndpoints
             .AllowAnonymous()
             .RequireRateLimiting("guest-history")
             .WithName("GetGuestDonations");
+
+        // كود التبرع لصاحبه: التطبيق بيناديه بعد التبرع المسجل عشان يعرض
+        // الكود زي ما بيعمل مع تبرع الضيف. صاحب التبرع بس (من التوكن).
+        group.MapGet("/{id:guid}/code", [Authorize] async (Guid id, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+            {
+                var userIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (string.IsNullOrEmpty(userIdClaim)) return Results.Unauthorized();
+
+                var result = await mediator.Send(
+                    new GetDonationReferenceCodeQuery(id, Guid.Parse(userIdClaim)), ct);
+
+                if (result.IsSuccess)
+                    return Results.Ok(result);
+
+                return result.Errors?.FirstOrDefault() switch
+                {
+                    GetDonationReferenceCodeQueryHandler.NotFound =>
+                        Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+                    GetDonationReferenceCodeQueryHandler.NotReady =>
+                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+                    _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
+                };
+            })
+            .WithName("GetDonationReferenceCode");
+
+        // «تابع تبرعك»: المستخدم بيكتب الكود المرجعي اللي خده بعد التبرع،
+        // وبيرجعله حاله تبرعه ووصل لفين. بدون توكن — الكود نفسه هو المفتاح —
+        // والرد مفيهوش أي بيانات شخصية (شوف DonationTrackingDto).
+        // الكود قصير، فالحد على المحاولات هو الحماية من التخمين.
+        group.MapGet("/track", async ([FromQuery] string? code, ISender mediator, CancellationToken ct) =>
+            {
+                var result = await mediator.Send(new TrackDonationByCodeQuery(code), ct);
+
+                if (result.IsSuccess)
+                    return Results.Ok(result);
+
+                return result.Errors?.FirstOrDefault() switch
+                {
+                    TrackDonationByCodeQueryHandler.CodeNotFound =>
+                        Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+                    _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
+                };
+            })
+            .AllowAnonymous()
+            .RequireRateLimiting("donation-track")
+            .WithName("TrackDonationByCode");
 
         // Existing Financial Donation
         group.MapPost("/", [Authorize] async (IFormCollection form, ClaimsPrincipal user, ISender mediator) =>

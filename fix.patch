@@ -1,317 +1,112 @@
-diff --git a/Tawasol.Application/DTOs/Donations/DonationPurposeSummaryDto.cs b/Tawasol.Application/DTOs/Donations/DonationPurposeSummaryDto.cs
-index f01a993..3260bc7 100644
---- a/Tawasol.Application/DTOs/Donations/DonationPurposeSummaryDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/DonationPurposeSummaryDto.cs
-@@ -2,7 +2,8 @@ namespace Tawasol.Application.DTOs.Donations;
+Patch: B-04-donation-code-endpoint
+Type: backend
+Base: e108d9e2ba1f33b8d179a3246734879290a33cc6
+Apply after: B-03 (كود لكل تبرع)
+
+diff --git a/Tawasol.API/Endpoints/DonationEndpoints.cs b/Tawasol.API/Endpoints/DonationEndpoints.cs
+index b4c1df2..f1afba6 100644
+--- a/Tawasol.API/Endpoints/DonationEndpoints.cs
++++ b/Tawasol.API/Endpoints/DonationEndpoints.cs
+@@ -22,6 +22,7 @@ using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
+ using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
+ using Tawasol.Application.Features.Donations.Queries.GetGuestDonations;
+ using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
++using Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
+ using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
+ using Tawasol.Application.Features.Donations.Queries.TrackDonationByCode;
+ using Tawasol.Application.Features.Donations.Queries.GetMyPledges;
+@@ -135,6 +136,30 @@ public static class DonationEndpoints
+             .RequireRateLimiting("guest-history")
+             .WithName("GetGuestDonations");
  
- /// <summary>
- /// ملخص التبرعات لغرض واحد: المبلغ والعدد للمؤكد، والمعلق لوحده.
--/// Purpose بييجي بالاسم زي ما هو في الـ enum: ZakatMal / ZakatFitr / Sadaqa / PlatformOperations
-+/// Purpose بييجي بالاسم زي ما هو في الـ enum:
-+/// ZakatMal / ZakatFitr / Sadaqa / PlatformOperations / Feeding / KaffaratYameen
- /// </summary>
- public class DonationPurposeSummaryDto
- {
-diff --git a/Tawasol.Application/DTOs/Donations/FundsReportDto.cs b/Tawasol.Application/DTOs/Donations/FundsReportDto.cs
-index 49b3e6a..491af53 100644
---- a/Tawasol.Application/DTOs/Donations/FundsReportDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/FundsReportDto.cs
-@@ -26,6 +26,6 @@ public class FundsReportDto
-     public decimal CasesBalance { get; set; }
-     public decimal TotalBalance { get; set; }
- 
--    /// <summary>التبرعات المؤكدة بالغرض (٤ عناصر بالترتيب زي ملخص المستخدم).</summary>
-+    /// <summary>التبرعات المؤكدة بالغرض (٦ عناصر بالترتيب زي ملخص المستخدم).</summary>
-     public List<DonationPurposeSummaryDto> DonationsByPurpose { get; set; } = [];
- }
-diff --git a/Tawasol.Application/DTOs/Donations/MyDonationSummaryDto.cs b/Tawasol.Application/DTOs/Donations/MyDonationSummaryDto.cs
-index cc0051d..20ccd6b 100644
---- a/Tawasol.Application/DTOs/Donations/MyDonationSummaryDto.cs
-+++ b/Tawasol.Application/DTOs/Donations/MyDonationSummaryDto.cs
-@@ -2,7 +2,8 @@ namespace Tawasol.Application.DTOs.Donations;
- 
- /// <summary>
- /// ملخص تبرعات المستخدم بالغرض لشاشة «أثري».
--/// Purposes دايماً فيها ٤ عناصر بالترتيب: زكاة مال، زكاة فطر، صدقة، تشغيل المنصة.
-+/// Purposes دايماً فيها ٦ عناصر بالترتيب: زكاة مال، زكاة فطر، صدقة، تشغيل المنصة،
-+/// إطعام، كفارة يمين.
- /// كل الإجماليات تحت للتبرعات المؤكدة بس (المعلقة في حقولها لوحدها).
- /// </summary>
- public class MyDonationSummaryDto
-@@ -12,6 +13,7 @@ public class MyDonationSummaryDto
-     /// <summary>إجمالي الزكاة = زكاة مال + زكاة فطر.</summary>
-     public decimal ZakatTotal { get; set; }
- 
-+    /// <summary>إجمالي الصدقة بكل أغراضها = صدقة + إطعام + كفارة يمين.</summary>
-     public decimal SadaqaTotal { get; set; }
- 
-     public decimal PlatformOperationsTotal { get; set; }
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetFundsReport/GetFundsReportQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetFundsReport/GetFundsReportQueryHandler.cs
-index c50e40d..1ca37cf 100644
---- a/Tawasol.Application/Features/Donations/Queries/GetFundsReport/GetFundsReportQueryHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Queries/GetFundsReport/GetFundsReportQueryHandler.cs
-@@ -12,12 +12,15 @@ public class GetFundsReportQueryHandler(
-     IDonationRepository donationRepository)
-     : IRequestHandler<GetFundsReportQuery, Result<FundsReportDto>>
- {
-+    // نفس ترتيب ملخص المستخدم: الأربعة الأولى زي ما هي، والجديد بعدهم
-     private static readonly DonationPurpose[] Purposes =
-     [
-         DonationPurpose.ZakatMal,
-         DonationPurpose.ZakatFitr,
-         DonationPurpose.Sadaqa,
--        DonationPurpose.PlatformOperations
-+        DonationPurpose.PlatformOperations,
-+        DonationPurpose.Feeding,
-+        DonationPurpose.KaffaratYameen
-     ];
- 
-     public async Task<Result<FundsReportDto>> Handle(GetFundsReportQuery request, CancellationToken ct)
-diff --git a/Tawasol.Application/Features/Donations/Queries/GetMyDonationSummary/GetMyDonationSummaryQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetMyDonationSummary/GetMyDonationSummaryQueryHandler.cs
-index d9cf80d..f3b6d22 100644
---- a/Tawasol.Application/Features/Donations/Queries/GetMyDonationSummary/GetMyDonationSummaryQueryHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Queries/GetMyDonationSummary/GetMyDonationSummaryQueryHandler.cs
-@@ -9,13 +9,16 @@ namespace Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
- public class GetMyDonationSummaryQueryHandler(IDonationRepository donationRepository)
-     : IRequestHandler<GetMyDonationSummaryQuery, Result<MyDonationSummaryDto>>
- {
--    // ترتيب الأغراض ثابت في الرد عشان الموبايل يرسم الأربعة على طول
-+    // ترتيب الأغراض ثابت في الرد، والأربعة الأولى بمكانهم زي الأول عشان
-+    // الموبايل مايتأثرش، والأغراض الجديدة بتتضاف بعدهم
-     private static readonly DonationPurpose[] Purposes =
-     [
-         DonationPurpose.ZakatMal,
-         DonationPurpose.ZakatFitr,
-         DonationPurpose.Sadaqa,
--        DonationPurpose.PlatformOperations
-+        DonationPurpose.PlatformOperations,
-+        DonationPurpose.Feeding,
-+        DonationPurpose.KaffaratYameen
-     ];
- 
-     public async Task<Result<MyDonationSummaryDto>> Handle(GetMyDonationSummaryQuery request, CancellationToken ct)
-@@ -47,7 +50,13 @@ public class GetMyDonationSummaryQueryHandler(IDonationRepository donationReposi
-             summary.Purposes.Single(p => p.Purpose == purpose.ToString()).Total;
- 
-         summary.ZakatTotal = TotalOf(DonationPurpose.ZakatMal) + TotalOf(DonationPurpose.ZakatFitr);
--        summary.SadaqaTotal = TotalOf(DonationPurpose.Sadaqa);
++        // كود التبرع لصاحبه: التطبيق بيناديه بعد التبرع المسجل عشان يعرض
++        // الكود زي ما بيعمل مع تبرع الضيف. صاحب التبرع بس (من التوكن).
++        group.MapGet("/{id:guid}/code", [Authorize] async (Guid id, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
++            {
++                var userIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
++                if (string.IsNullOrEmpty(userIdClaim)) return Results.Unauthorized();
 +
-+        // الصدقة بأغراضها: الصدقة العادية + إطعام + كفارة يمين، عشان الإجمالي
-+        // يفضل مساوي مجموع السطور اللي الموبايل بيعرضها
-+        summary.SadaqaTotal =
-+            TotalOf(DonationPurpose.Sadaqa)
-+            + TotalOf(DonationPurpose.Feeding)
-+            + TotalOf(DonationPurpose.KaffaratYameen);
-         summary.PlatformOperationsTotal = TotalOf(DonationPurpose.PlatformOperations);
-         summary.GrandTotal = summary.ZakatTotal + summary.SadaqaTotal + summary.PlatformOperationsTotal;
-         summary.DonationsCount = summary.Purposes.Sum(p => p.Count);
-diff --git a/Tawasol.Domain/Enums/DonationPurpose.cs b/Tawasol.Domain/Enums/DonationPurpose.cs
-index 3c7080b..534935c 100644
---- a/Tawasol.Domain/Enums/DonationPurpose.cs
-+++ b/Tawasol.Domain/Enums/DonationPurpose.cs
-@@ -13,5 +13,11 @@ public enum DonationPurpose
-     Sadaqa = 3,
- 
-     // تشغيل المنصة
--    PlatformOperations = 4
-+    PlatformOperations = 4,
++                var result = await mediator.Send(
++                    new GetDonationReferenceCodeQuery(id, Guid.Parse(userIdClaim)), ct);
 +
-+    // إطعام
-+    Feeding = 5,
++                if (result.IsSuccess)
++                    return Results.Ok(result);
 +
-+    // كفارة يمين
-+    KaffaratYameen = 6
- }
-diff --git a/Tawasol.Domain/ValueObjects/WalletRouting.cs b/Tawasol.Domain/ValueObjects/WalletRouting.cs
-index 6e09818..c37b7cb 100644
---- a/Tawasol.Domain/ValueObjects/WalletRouting.cs
-+++ b/Tawasol.Domain/ValueObjects/WalletRouting.cs
-@@ -6,6 +6,7 @@ namespace Tawasol.Domain.ValueObjects;
- // مش في الواجهة بس:
- // - الزكاة (مال أو فطر) في خزنة الزكاة دايماً، حتى لو التبرع مربوط بحالة.
- // - الصدقة المربوطة بحالة في خزنة الحالات، والصدقة من غير حالة في خزنة الصدقة.
-+// - إطعام وكفارة يمين: صدقة برضه، فنفس قاعدة الصدقة بالظبط.
- // - تشغيل المنصة في خزنة التشغيل.
- public static class WalletRouting
- {
-@@ -14,6 +15,8 @@ public static class WalletRouting
-         {
-             DonationPurpose.ZakatMal or DonationPurpose.ZakatFitr => WalletCategory.ZakatFund,
-             DonationPurpose.PlatformOperations => WalletCategory.OperationsFund,
-+            DonationPurpose.Feeding
-+                or DonationPurpose.KaffaratYameen => hasCase ? WalletCategory.CasesFund : WalletCategory.SadaqaFund,
-             _ => hasCase ? WalletCategory.CasesFund : WalletCategory.SadaqaFund
-         };
- }
-diff --git a/Tawasol.Tests/Application/DonationPurposesTests.cs b/Tawasol.Tests/Application/DonationPurposesTests.cs
++                return result.Errors?.FirstOrDefault() switch
++                {
++                    GetDonationReferenceCodeQueryHandler.NotFound =>
++                        Results.Json(result, statusCode: StatusCodes.Status404NotFound),
++                    GetDonationReferenceCodeQueryHandler.NotReady =>
++                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
++                    _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
++                };
++            })
++            .WithName("GetDonationReferenceCode");
++
+         // «تابع تبرعك»: المستخدم بيكتب الكود المرجعي اللي خده بعد التبرع،
+         // وبيرجعله حاله تبرعه ووصل لفين. بدون توكن — الكود نفسه هو المفتاح —
+         // والرد مفيهوش أي بيانات شخصية (شوف DonationTrackingDto).
+diff --git a/Tawasol.Application/DTOs/Donations/DonationCodeDto.cs b/Tawasol.Application/DTOs/Donations/DonationCodeDto.cs
 new file mode 100644
-index 0000000..ba7fb48
+index 0000000..2317bc6
 --- /dev/null
-+++ b/Tawasol.Tests/Application/DonationPurposesTests.cs
-@@ -0,0 +1,132 @@
-+using Moq;
-+using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
-+using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
-+using Tawasol.Domain.Entities;
-+using Tawasol.Domain.Enums;
++++ b/Tawasol.Application/DTOs/Donations/DonationCodeDto.cs
+@@ -0,0 +1,5 @@
++namespace Tawasol.Application.DTOs.Donations;
++
++// الكود المرجعي لتبرع المتبرع المسجل: بيتعرض له بعد التبرع عشان يرجع بيه
++// للمنصة يتابع تبرعه (نفس كود تبرع الضيف). مفيش أي بيانات تانية هنا.
++public record DonationCodeDto(string ReferenceCode);
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQuery.cs b/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQuery.cs
+new file mode 100644
+index 0000000..894927d
+--- /dev/null
++++ b/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQuery.cs
+@@ -0,0 +1,10 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Donations;
++
++namespace Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
++
++// كود تبرع واحد لصاحبه: بيتنادى بعد التبرع المسجل مباشرة عشان التطبيق يعرض
++// الكود زي ما بيعمل مع تبرع الضيف.
++public record GetDonationReferenceCodeQuery(Guid DonationId, Guid UserId)
++    : IRequest<Result<DonationCodeDto>>;
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQueryHandler.cs
+new file mode 100644
+index 0000000..79e2913
+--- /dev/null
++++ b/Tawasol.Application/Features/Donations/Queries/GetDonationReferenceCode/GetDonationReferenceCodeQueryHandler.cs
+@@ -0,0 +1,31 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Donations;
 +using Tawasol.Domain.Interfaces.Repositories;
-+using Tawasol.Domain.ValueObjects;
-+using Xunit;
 +
-+namespace Tawasol.Tests.Application;
++namespace Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
 +
-+// الغرضين الجداد: إطعام وكفارة يمين. صدقة في الخزنة، وبيظهروا في التفصيل
-+// ويدخلوا في إجمالي الصدقة.
-+public class DonationPurposesTests
++public class GetDonationReferenceCodeQueryHandler(IDonationRepository donationRepository)
++    : IRequestHandler<GetDonationReferenceCodeQuery, Result<DonationCodeDto>>
 +{
-+    public static TheoryData<DonationPurpose> NewPurposes => new()
++    // كود خطأ واحد للاتنين: التبرع مش موجود، والتبرع مش بتاعك. الفرق بينهم
++    // بيسرّب معلومة عن وجود تبرعات ناس تانية، فالرد واحد.
++    public const string NotFound = "DONATION_NOT_FOUND";
++    public const string NotReady = "REFERENCE_CODE_NOT_READY";
++
++    public async Task<Result<DonationCodeDto>> Handle(
++        GetDonationReferenceCodeQuery request, CancellationToken ct)
 +    {
-+        DonationPurpose.Feeding,
-+        DonationPurpose.KaffaratYameen
-+    };
++        var donation = await donationRepository.GetByIdAsync(request.DonationId, ct);
 +
-+    [Theory]
-+    [MemberData(nameof(NewPurposes))]
-+    public void The_new_purposes_go_to_the_cases_wallet_when_the_donation_is_on_a_case(DonationPurpose purpose)
-+    {
-+        Assert.Equal(WalletCategory.CasesFund, WalletRouting.For(purpose, hasCase: true));
-+    }
++        // تبرع الضيف مالوش DonorId، فمش بيوصل من هنا (الضيف بيشوف كوده وقت التبرع)
++        if (donation is null || donation.DonorId != request.UserId)
++            return Result<DonationCodeDto>.Failure(NotFound, "التبرع مش موجود.");
 +
-+    [Theory]
-+    [MemberData(nameof(NewPurposes))]
-+    public void The_new_purposes_go_to_the_sadaqa_wallet_when_there_is_no_case(DonationPurpose purpose)
-+    {
-+        Assert.Equal(WalletCategory.SadaqaFund, WalletRouting.For(purpose, hasCase: false));
-+    }
++        if (string.IsNullOrWhiteSpace(donation.ReferenceCode))
++            return Result<DonationCodeDto>.Failure(NotReady,
++                "الكود لسه مش متولّد للتبرع ده. جرب تاني أو كلّم اللجنة.");
 +
-+    [Fact]
-+    public void The_existing_purposes_route_the_same_as_before()
-+    {
-+        Assert.Equal(WalletCategory.ZakatFund, WalletRouting.For(DonationPurpose.ZakatMal, hasCase: true));
-+        Assert.Equal(WalletCategory.ZakatFund, WalletRouting.For(DonationPurpose.ZakatFitr, hasCase: false));
-+        Assert.Equal(WalletCategory.OperationsFund, WalletRouting.For(DonationPurpose.PlatformOperations, hasCase: false));
-+        Assert.Equal(WalletCategory.SadaqaFund, WalletRouting.For(DonationPurpose.Sadaqa, hasCase: false));
-+        Assert.Equal(WalletCategory.CasesFund, WalletRouting.For(DonationPurpose.Sadaqa, hasCase: true));
-+    }
-+
-+    private static Donation Verified(Guid donorId, decimal amount, DonationPurpose purpose)
-+    {
-+        var donation = Donation.CreateFinancial(
-+            donorId, amount, proofPictureUrl: null, walletId: Guid.NewGuid(), purpose: purpose);
-+        donation.Verify();
-+        return donation;
-+    }
-+
-+    [Fact]
-+    public async Task The_donor_summary_shows_the_new_purposes_and_counts_them_in_the_sadaqa_total()
-+    {
-+        var donorId = Guid.NewGuid();
-+
-+        var donations = new List<Donation>
-+        {
-+            Verified(donorId, 150m, DonationPurpose.Feeding),
-+            Verified(donorId, 25m, DonationPurpose.KaffaratYameen),
-+            Verified(donorId, 100m, DonationPurpose.Sadaqa),
-+            Verified(donorId, 500m, DonationPurpose.ZakatMal)
-+        };
-+
-+        var repository = new Mock<IDonationRepository>();
-+        repository.Setup(r => r.GetByDonorIdAsync(donorId, It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(donations);
-+
-+        var result = await new GetMyDonationSummaryQueryHandler(repository.Object)
-+            .Handle(new GetMyDonationSummaryQuery(donorId), CancellationToken.None);
-+
-+        var summary = result.Data!;
-+
-+        Assert.Equal(6, summary.Purposes.Count);
-+        Assert.Equal(150m, summary.Purposes.Single(p => p.Purpose == nameof(DonationPurpose.Feeding)).Total);
-+        Assert.Equal(25m, summary.Purposes.Single(p => p.Purpose == nameof(DonationPurpose.KaffaratYameen)).Total);
-+
-+        // إجمالي الصدقة بكل أغراضها، والإجمالي الكلي مساوي لمجموع السطور
-+        Assert.Equal(275m, summary.SadaqaTotal);
-+        Assert.Equal(500m, summary.ZakatTotal);
-+        Assert.Equal(775m, summary.GrandTotal);
-+        Assert.Equal(summary.Purposes.Sum(p => p.Total), summary.GrandTotal);
-+    }
-+
-+    [Fact]
-+    public async Task The_funds_report_lists_the_new_purposes()
-+    {
-+        var donations = new List<Donation>
-+        {
-+            Verified(Guid.NewGuid(), 150m, DonationPurpose.Feeding),
-+            Verified(Guid.NewGuid(), 25m, DonationPurpose.KaffaratYameen)
-+        };
-+
-+        var wallets = new Mock<IWalletRepository>();
-+        wallets.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(Array.Empty<Wallet>());
-+
-+        var transactions = new Mock<ITransactionRepository>();
-+        transactions.Setup(r => r.GetAllAsync(
-+                It.IsAny<System.Linq.Expressions.Expression<Func<Transaction, bool>>?>(),
-+                It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(Array.Empty<Transaction>());
-+
-+        var donationRepository = new Mock<IDonationRepository>();
-+        donationRepository.Setup(r => r.GetByStatusAsync(DonationStatus.Verified, It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(donations);
-+
-+        var result = await new GetFundsReportQueryHandler(
-+                wallets.Object, transactions.Object, donationRepository.Object)
-+            .Handle(new GetFundsReportQuery(), CancellationToken.None);
-+
-+        var report = result.Data!;
-+
-+        Assert.Equal(6, report.DonationsByPurpose.Count);
-+        Assert.Equal(150m, report.DonationsByPurpose.Single(p => p.Purpose == nameof(DonationPurpose.Feeding)).Total);
-+        Assert.Equal(25m, report.DonationsByPurpose.Single(p => p.Purpose == nameof(DonationPurpose.KaffaratYameen)).Total);
-+    }
-+
-+    [Fact]
-+    public void The_new_purposes_keep_their_explicit_numbers()
-+    {
-+        // الأرقام محفوظة في الداتابيز، فالقيم القديمة ممنوع تتغير
-+        Assert.Equal(1, (int)DonationPurpose.ZakatMal);
-+        Assert.Equal(2, (int)DonationPurpose.ZakatFitr);
-+        Assert.Equal(3, (int)DonationPurpose.Sadaqa);
-+        Assert.Equal(4, (int)DonationPurpose.PlatformOperations);
-+        Assert.Equal(5, (int)DonationPurpose.Feeding);
-+        Assert.Equal(6, (int)DonationPurpose.KaffaratYameen);
++        return Result<DonationCodeDto>.Success(new DonationCodeDto(donation.ReferenceCode));
 +    }
 +}
-diff --git a/Tawasol.Tests/Application/FundsReportTests.cs b/Tawasol.Tests/Application/FundsReportTests.cs
-index ad96d71..afbc492 100644
---- a/Tawasol.Tests/Application/FundsReportTests.cs
-+++ b/Tawasol.Tests/Application/FundsReportTests.cs
-@@ -96,6 +96,6 @@ public class FundsReportTests
-         Assert.Equal(0m, report.ZakatBalance);
-         Assert.Equal(0m, report.OperationsBalance);
-         Assert.Equal(0m, report.TotalBalance);
--        Assert.Equal(4, report.DonationsByPurpose.Count);
-+        Assert.Equal(6, report.DonationsByPurpose.Count);
-     }
- }
-diff --git a/Tawasol.Tests/Application/MyDonationSummaryTests.cs b/Tawasol.Tests/Application/MyDonationSummaryTests.cs
-index bdb5a15..4d2f673 100644
---- a/Tawasol.Tests/Application/MyDonationSummaryTests.cs
-+++ b/Tawasol.Tests/Application/MyDonationSummaryTests.cs
-@@ -44,7 +44,7 @@ public class MyDonationSummaryTests
-         Assert.True(result.IsSuccess);
-         var summary = result.Data!;
- 
--        Assert.Equal(4, summary.Purposes.Count);
-+        Assert.Equal(6, summary.Purposes.Count);
-         Assert.Equal(500m, summary.ZakatTotal);
-         Assert.Equal(300m, summary.SadaqaTotal);
-         Assert.Equal(200m, summary.PlatformOperationsTotal);
-@@ -73,7 +73,7 @@ public class MyDonationSummaryTests
-             .Handle(new GetMyDonationSummaryQuery(donorId), CancellationToken.None);
- 
-         var summary = result.Data!;
--        Assert.Equal(4, summary.Purposes.Count);
-+        Assert.Equal(6, summary.Purposes.Count);
-         Assert.Equal(0m, summary.GrandTotal);
-         Assert.Equal(0, summary.DonationsCount);
-         Assert.Equal(0, summary.PendingCount);

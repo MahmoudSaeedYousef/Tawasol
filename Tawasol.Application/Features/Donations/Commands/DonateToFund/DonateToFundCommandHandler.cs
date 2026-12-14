@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.Extensions.Options;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Uploads;
@@ -75,9 +76,13 @@ public class DonateToFundCommandHandler(
                 ? null
                 : await fileService.SaveFileAsync(request.Receipt.Stream, request.Receipt.FileName, "receipts", ct);
 
+            // كود مرجعي لكل تبرع: المتبرع بيرجع بيه للمنصة يتابع تبرعه.
+            var referenceCode = await DonationReferenceCodeFactory.NextAsync(donationRepository, ct);
+
             var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,
                 caseId: request.CaseId, walletId: wallet.Id,
-                isAnonymous: request.IsAnonymous, purpose: request.Purpose);
+                isAnonymous: request.IsAnonymous, purpose: request.Purpose,
+                referenceCode: referenceCode);
 
             // مهلة تأكيد التحويل بتبدأ من لحظة التعهد
             donation.StartConfirmationWindow();

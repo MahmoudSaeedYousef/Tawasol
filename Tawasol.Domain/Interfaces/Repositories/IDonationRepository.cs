@@ -24,6 +24,11 @@ public interface IDonationRepository
     // هل الكود المرجعي مستخدم في تبرع ضيف قبل كده؟ (العمود فريد، ودي فحص مبكر)
     Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default);
 
+    // البحث بالكود المرجعي (شاشة «تابع تبرعك»): بيرجّع التبرع ومعاه عنوان الحالة
+    // لو التبرع على حالة. null = مفيش تبرع بالكود ده.
+    Task<Tawasol.Domain.ValueObjects.GuestDonationRow?> GetByReferenceCodeAsync(
+        string referenceCode, CancellationToken ct = default);
+
     // تبرعات الضيف على الجهاز ده (شاشة «أثري»): بصمة الجهاز، أو بصمة العنوان+الجهاز
     // للتبرعات القديمة. مرتبة الأحدث الأول وبحد أقصى.
     Task<List<Tawasol.Domain.ValueObjects.GuestDonationRow>> GetGuestHistoryAsync(

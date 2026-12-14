@@ -2,7 +2,8 @@ namespace Tawasol.Application.DTOs.Donations;
 
 /// <summary>
 /// ملخص التبرعات لغرض واحد: المبلغ والعدد للمؤكد، والمعلق لوحده.
-/// Purpose بييجي بالاسم زي ما هو في الـ enum: ZakatMal / ZakatFitr / Sadaqa / PlatformOperations
+/// Purpose بييجي بالاسم زي ما هو في الـ enum:
+/// ZakatMal / ZakatFitr / Sadaqa / PlatformOperations / Feeding / KaffaratYameen
 /// </summary>
 public class DonationPurposeSummaryDto
 {

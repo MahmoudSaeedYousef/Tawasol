@@ -44,7 +44,7 @@ public class MyDonationSummaryTests
         Assert.True(result.IsSuccess);
         var summary = result.Data!;
 
-        Assert.Equal(4, summary.Purposes.Count);
+        Assert.Equal(6, summary.Purposes.Count);
         Assert.Equal(500m, summary.ZakatTotal);
         Assert.Equal(300m, summary.SadaqaTotal);
         Assert.Equal(200m, summary.PlatformOperationsTotal);
@@ -73,7 +73,7 @@ public class MyDonationSummaryTests
             .Handle(new GetMyDonationSummaryQuery(donorId), CancellationToken.None);
 
         var summary = result.Data!;
-        Assert.Equal(4, summary.Purposes.Count);
+        Assert.Equal(6, summary.Purposes.Count);
         Assert.Equal(0m, summary.GrandTotal);
         Assert.Equal(0, summary.DonationsCount);
         Assert.Equal(0, summary.PendingCount);

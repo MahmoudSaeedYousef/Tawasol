@@ -9,13 +9,16 @@ namespace Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
 public class GetMyDonationSummaryQueryHandler(IDonationRepository donationRepository)
     : IRequestHandler<GetMyDonationSummaryQuery, Result<MyDonationSummaryDto>>
 {
-    // ترتيب الأغراض ثابت في الرد عشان الموبايل يرسم الأربعة على طول
+    // ترتيب الأغراض ثابت في الرد، والأربعة الأولى بمكانهم زي الأول عشان
+    // الموبايل مايتأثرش، والأغراض الجديدة بتتضاف بعدهم
     private static readonly DonationPurpose[] Purposes =
     [
         DonationPurpose.ZakatMal,
         DonationPurpose.ZakatFitr,
         DonationPurpose.Sadaqa,
-        DonationPurpose.PlatformOperations
+        DonationPurpose.PlatformOperations,
+        DonationPurpose.Feeding,
+        DonationPurpose.KaffaratYameen
     ];
 
     public async Task<Result<MyDonationSummaryDto>> Handle(GetMyDonationSummaryQuery request, CancellationToken ct)
@@ -47,7 +50,13 @@ public class GetMyDonationSummaryQueryHandler(IDonationRepository donationReposi
             summary.Purposes.Single(p => p.Purpose == purpose.ToString()).Total;
 
         summary.ZakatTotal = TotalOf(DonationPurpose.ZakatMal) + TotalOf(DonationPurpose.ZakatFitr);
-        summary.SadaqaTotal = TotalOf(DonationPurpose.Sadaqa);
+
+        // الصدقة بأغراضها: الصدقة العادية + إطعام + كفارة يمين، عشان الإجمالي
+        // يفضل مساوي مجموع السطور اللي الموبايل بيعرضها
+        summary.SadaqaTotal =
+            TotalOf(DonationPurpose.Sadaqa)
+            + TotalOf(DonationPurpose.Feeding)
+            + TotalOf(DonationPurpose.KaffaratYameen);
         summary.PlatformOperationsTotal = TotalOf(DonationPurpose.PlatformOperations);
         summary.GrandTotal = summary.ZakatTotal + summary.SadaqaTotal + summary.PlatformOperationsTotal;
         summary.DonationsCount = summary.Purposes.Sum(p => p.Count);

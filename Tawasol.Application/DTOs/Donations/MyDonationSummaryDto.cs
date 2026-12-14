@@ -2,7 +2,8 @@ namespace Tawasol.Application.DTOs.Donations;
 
 /// <summary>
 /// ملخص تبرعات المستخدم بالغرض لشاشة «أثري».
-/// Purposes دايماً فيها ٤ عناصر بالترتيب: زكاة مال، زكاة فطر، صدقة، تشغيل المنصة.
+/// Purposes دايماً فيها ٦ عناصر بالترتيب: زكاة مال، زكاة فطر، صدقة، تشغيل المنصة،
+/// إطعام، كفارة يمين.
 /// كل الإجماليات تحت للتبرعات المؤكدة بس (المعلقة في حقولها لوحدها).
 /// </summary>
 public class MyDonationSummaryDto
@@ -12,6 +13,7 @@ public class MyDonationSummaryDto
     /// <summary>إجمالي الزكاة = زكاة مال + زكاة فطر.</summary>
     public decimal ZakatTotal { get; set; }
 
+    /// <summary>إجمالي الصدقة بكل أغراضها = صدقة + إطعام + كفارة يمين.</summary>
     public decimal SadaqaTotal { get; set; }
 
     public decimal PlatformOperationsTotal { get; set; }

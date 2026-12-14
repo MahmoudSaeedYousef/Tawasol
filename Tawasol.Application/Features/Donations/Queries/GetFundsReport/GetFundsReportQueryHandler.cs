@@ -12,12 +12,15 @@ public class GetFundsReportQueryHandler(
     IDonationRepository donationRepository)
     : IRequestHandler<GetFundsReportQuery, Result<FundsReportDto>>
 {
+    // نفس ترتيب ملخص المستخدم: الأربعة الأولى زي ما هي، والجديد بعدهم
     private static readonly DonationPurpose[] Purposes =
     [
         DonationPurpose.ZakatMal,
         DonationPurpose.ZakatFitr,
         DonationPurpose.Sadaqa,
-        DonationPurpose.PlatformOperations
+        DonationPurpose.PlatformOperations,
+        DonationPurpose.Feeding,
+        DonationPurpose.KaffaratYameen
     ];
 
     public async Task<Result<FundsReportDto>> Handle(GetFundsReportQuery request, CancellationToken ct)

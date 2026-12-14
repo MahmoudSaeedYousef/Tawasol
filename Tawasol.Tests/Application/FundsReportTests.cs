@@ -96,6 +96,6 @@ public class FundsReportTests
         Assert.Equal(0m, report.ZakatBalance);
         Assert.Equal(0m, report.OperationsBalance);
         Assert.Equal(0m, report.TotalBalance);
-        Assert.Equal(4, report.DonationsByPurpose.Count);
+        Assert.Equal(6, report.DonationsByPurpose.Count);
     }
 }

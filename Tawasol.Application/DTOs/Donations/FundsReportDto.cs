@@ -26,6 +26,6 @@ public class FundsReportDto
     public decimal CasesBalance { get; set; }
     public decimal TotalBalance { get; set; }
 
-    /// <summary>التبرعات المؤكدة بالغرض (٤ عناصر بالترتيب زي ملخص المستخدم).</summary>
+    /// <summary>التبرعات المؤكدة بالغرض (٦ عناصر بالترتيب زي ملخص المستخدم).</summary>
     public List<DonationPurposeSummaryDto> DonationsByPurpose { get; set; } = [];
 }

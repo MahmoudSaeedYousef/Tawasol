@@ -1,298 +1,317 @@
-diff --git a/Tawasol.API/Endpoints/CaseEndpoints.cs b/Tawasol.API/Endpoints/CaseEndpoints.cs
-index 26fd4b3..6b62157 100644
---- a/Tawasol.API/Endpoints/CaseEndpoints.cs
-+++ b/Tawasol.API/Endpoints/CaseEndpoints.cs
-@@ -8,6 +8,7 @@ using Tawasol.Application.Common.Models;
- using Tawasol.Application.Common.Security;
- using Tawasol.Application.DTOs.Cases;
- using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
-+using Tawasol.Application.Features.Cases.Commands.AddCaseNote;
- using Tawasol.Application.Features.Cases.Commands.ApproveCase;
- using Tawasol.Application.Features.Cases.Commands.ChangeCaseStatus;
- using Tawasol.Application.Features.Cases.Commands.CreateCase;
-@@ -253,6 +254,24 @@ public static class CaseEndpoints
-                 })
-             .WithName("GetCaseTimeline");
+diff --git a/Tawasol.Application/DTOs/Donations/DonationPurposeSummaryDto.cs b/Tawasol.Application/DTOs/Donations/DonationPurposeSummaryDto.cs
+index f01a993..3260bc7 100644
+--- a/Tawasol.Application/DTOs/Donations/DonationPurposeSummaryDto.cs
++++ b/Tawasol.Application/DTOs/Donations/DonationPurposeSummaryDto.cs
+@@ -2,7 +2,8 @@ namespace Tawasol.Application.DTOs.Donations;
  
-+        // ملاحظة على الحالة: بتتسجل في سجل الأحداث بنصها وصاحبها ووقتها — الحكيم بس.
-+        // سبب أي إجراء عمله (صورة اتضافت، نشر اتوقف، إلخ).
-+        group.MapPost("/{id:guid}/notes", [Authorize(Roles = "Hakim")]
-+                async (Guid id, [FromBody] AddCaseNoteRequestDto body, ISender mediator, CancellationToken ct) =>
-+                {
-+                    var result = await mediator.Send(new AddCaseNoteCommand(id, body.Note), ct);
-+
-+                    if (result.IsSuccess) return Results.Ok(result);
-+
-+                    return result.Errors?.FirstOrDefault() switch
-+                    {
-+                        AddCaseNoteCommandHandler.CaseNotFound
-+                            => Results.Json(result, statusCode: StatusCodes.Status404NotFound),
-+                        _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
-+                    };
-+                })
-+            .WithName("AddCaseNote");
-+
-         // Researcher Endpoints
-         group.MapGet("/tasks", [Authorize(Roles = "Researcher")] async (ISender mediator) =>
-             {
-diff --git a/Tawasol.Application/DTOs/Cases/AddCaseNoteRequestDto.cs b/Tawasol.Application/DTOs/Cases/AddCaseNoteRequestDto.cs
-new file mode 100644
-index 0000000..d6d534d
---- /dev/null
-+++ b/Tawasol.Application/DTOs/Cases/AddCaseNoteRequestDto.cs
-@@ -0,0 +1,5 @@
-+namespace Tawasol.Application.DTOs.Cases;
-+
-+// جسم طلب إضافة ملاحظة على الحالة. Note nullable عشان لو الحقل مش مبعوت
-+// ترجع رسالة واضحة بدل ما الـbinding يرفض الطلب.
-+public record AddCaseNoteRequestDto(string? Note = null);
-diff --git a/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommand.cs b/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommand.cs
-new file mode 100644
-index 0000000..def50df
---- /dev/null
-+++ b/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommand.cs
-@@ -0,0 +1,10 @@
-+using MediatR;
-+using Tawasol.Application.Common.Models;
-+using Tawasol.Application.DTOs.Cases;
-+
-+namespace Tawasol.Application.Features.Cases.Commands.AddCaseNote;
-+
-+// ملاحظة يكتبها الحكيم على الحالة، وبتتسجل في سجل الأحداث بنصها وصاحبها ووقتها.
-+public record AddCaseNoteCommand(
-+    Guid CaseId,
-+    string? Note) : IRequest<Result<CaseTimelineEventDto>>;
-diff --git a/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommandHandler.cs b/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommandHandler.cs
-new file mode 100644
-index 0000000..665201b
---- /dev/null
-+++ b/Tawasol.Application/Features/Cases/Commands/AddCaseNote/AddCaseNoteCommandHandler.cs
-@@ -0,0 +1,76 @@
-+using MediatR;
-+using Tawasol.Application.Common.Models;
-+using Tawasol.Application.DTOs.Cases;
-+using Tawasol.Application.Interfaces.Services;
-+using Tawasol.Domain.Entities;
-+using Tawasol.Domain.Interfaces;
-+using Tawasol.Domain.Interfaces.Repositories;
-+
-+namespace Tawasol.Application.Features.Cases.Commands.AddCaseNote;
-+
-+public class AddCaseNoteCommandHandler(
-+    ICaseRepository caseRepository,
-+    ICaseEventCollector caseEventCollector,
-+    IUserRepository userRepository,
-+    IUnitOfWork unitOfWork)
-+    : IRequestHandler<AddCaseNoteCommand, Result<CaseTimelineEventDto>>
-+{
-+    // أكواد أخطاء ثابتة، عشان الـendpoint يحوّلها لرموز HTTP واضحة
-+    public const string CaseNotFound = "CASE_NOT_FOUND";
-+    public const string EmptyNote = "EMPTY_NOTE";
-+    public const string NoteTooLong = "NOTE_TOO_LONG";
-+
-+    // عمود Summary في CaseEvents بيشيل 512 حرف، فبنحدد سقف أقل بهامش
-+    public const int MaxNoteLength = 500;
-+
-+    public async Task<Result<CaseTimelineEventDto>> Handle(AddCaseNoteCommand request, CancellationToken ct)
-+    {
-+        var note = request.Note?.Trim();
-+
-+        if (string.IsNullOrEmpty(note))
-+            return Result<CaseTimelineEventDto>.Failure(EmptyNote, "نص الملاحظة مطلوب.");
-+
-+        if (note.Length > MaxNoteLength)
-+            return Result<CaseTimelineEventDto>.Failure(
-+                NoteTooLong, $"الملاحظة أطول من {MaxNoteLength} حرف.");
-+
-+        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
-+        if (@case == null)
-+            return Result<CaseTimelineEventDto>.Failure(CaseNotFound, "الحالة غير موجودة.");
-+
-+        // الحدث بيتجمع في الكوليكتور وبيتحفظ في نفس الـSaveChanges، والفاعل
-+        // بيتحط من التوكن وقت الحفظ زي باقي أحداث الحالة.
-+        var noteEvent = new CaseEvent(
-+            @case.Id,
-+            CaseEventTypes.NoteAdded,
-+            note,
-+            entityType: CaseEventEntities.Case,
-+            entityId: @case.Id);
-+
-+        caseEventCollector.Add(noteEvent);
-+
-+        await unitOfWork.SaveChangesAsync(ct);
-+
-+        // الاسم وقت القراءة: بيتجاب من المستخدمين، فمش متخزن على الحدث
-+        string? actorName = null;
-+        if (noteEvent.ActorId.HasValue)
-+        {
-+            var actor = await userRepository.GetByIdAsync(noteEvent.ActorId.Value, ct);
-+            actorName = actor?.FullName;
-+        }
-+
-+        return Result<CaseTimelineEventDto>.Success(new CaseTimelineEventDto(
-+            noteEvent.Id,
-+            noteEvent.OccurredAt,
-+            noteEvent.EventType,
-+            noteEvent.ActorId,
-+            actorName,
-+            noteEvent.ActorRole,
-+            noteEvent.FromStatus,
-+            noteEvent.ToStatus,
-+            noteEvent.EntityType,
-+            noteEvent.EntityId,
-+            noteEvent.Summary,
-+            noteEvent.Data));
-+    }
-+}
-diff --git a/Tawasol.Domain/Entities/CaseEvent.cs b/Tawasol.Domain/Entities/CaseEvent.cs
-index de959c4..3f936eb 100644
---- a/Tawasol.Domain/Entities/CaseEvent.cs
-+++ b/Tawasol.Domain/Entities/CaseEvent.cs
-@@ -87,6 +87,9 @@ public static class CaseEventTypes
-     public const string PledgeStatusChanged = "PledgeStatusChanged";
-     public const string PledgeDeleted = "PledgeDeleted";
-     public const string DeliveryConfirmed = "DeliveryConfirmed";
-+
-+    // ملاحظة كتبها الحكيم بنفسه على الحالة (سبب أي إجراء عمله)
-+    public const string NoteAdded = "NoteAdded";
+ /// <summary>
+ /// ملخص التبرعات لغرض واحد: المبلغ والعدد للمؤكد، والمعلق لوحده.
+-/// Purpose بييجي بالاسم زي ما هو في الـ enum: ZakatMal / ZakatFitr / Sadaqa / PlatformOperations
++/// Purpose بييجي بالاسم زي ما هو في الـ enum:
++/// ZakatMal / ZakatFitr / Sadaqa / PlatformOperations / Feeding / KaffaratYameen
+ /// </summary>
+ public class DonationPurposeSummaryDto
+ {
+diff --git a/Tawasol.Application/DTOs/Donations/FundsReportDto.cs b/Tawasol.Application/DTOs/Donations/FundsReportDto.cs
+index 49b3e6a..491af53 100644
+--- a/Tawasol.Application/DTOs/Donations/FundsReportDto.cs
++++ b/Tawasol.Application/DTOs/Donations/FundsReportDto.cs
+@@ -26,6 +26,6 @@ public class FundsReportDto
+     public decimal CasesBalance { get; set; }
+     public decimal TotalBalance { get; set; }
+ 
+-    /// <summary>التبرعات المؤكدة بالغرض (٤ عناصر بالترتيب زي ملخص المستخدم).</summary>
++    /// <summary>التبرعات المؤكدة بالغرض (٦ عناصر بالترتيب زي ملخص المستخدم).</summary>
+     public List<DonationPurposeSummaryDto> DonationsByPurpose { get; set; } = [];
  }
+diff --git a/Tawasol.Application/DTOs/Donations/MyDonationSummaryDto.cs b/Tawasol.Application/DTOs/Donations/MyDonationSummaryDto.cs
+index cc0051d..20ccd6b 100644
+--- a/Tawasol.Application/DTOs/Donations/MyDonationSummaryDto.cs
++++ b/Tawasol.Application/DTOs/Donations/MyDonationSummaryDto.cs
+@@ -2,7 +2,8 @@ namespace Tawasol.Application.DTOs.Donations;
  
- // أسماء الكيانات اللي الحدث ممكن يكون مربوط بيها.
-diff --git a/Tawasol.Tests/Application/AddCaseNoteTests.cs b/Tawasol.Tests/Application/AddCaseNoteTests.cs
+ /// <summary>
+ /// ملخص تبرعات المستخدم بالغرض لشاشة «أثري».
+-/// Purposes دايماً فيها ٤ عناصر بالترتيب: زكاة مال، زكاة فطر، صدقة، تشغيل المنصة.
++/// Purposes دايماً فيها ٦ عناصر بالترتيب: زكاة مال، زكاة فطر، صدقة، تشغيل المنصة،
++/// إطعام، كفارة يمين.
+ /// كل الإجماليات تحت للتبرعات المؤكدة بس (المعلقة في حقولها لوحدها).
+ /// </summary>
+ public class MyDonationSummaryDto
+@@ -12,6 +13,7 @@ public class MyDonationSummaryDto
+     /// <summary>إجمالي الزكاة = زكاة مال + زكاة فطر.</summary>
+     public decimal ZakatTotal { get; set; }
+ 
++    /// <summary>إجمالي الصدقة بكل أغراضها = صدقة + إطعام + كفارة يمين.</summary>
+     public decimal SadaqaTotal { get; set; }
+ 
+     public decimal PlatformOperationsTotal { get; set; }
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetFundsReport/GetFundsReportQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetFundsReport/GetFundsReportQueryHandler.cs
+index c50e40d..1ca37cf 100644
+--- a/Tawasol.Application/Features/Donations/Queries/GetFundsReport/GetFundsReportQueryHandler.cs
++++ b/Tawasol.Application/Features/Donations/Queries/GetFundsReport/GetFundsReportQueryHandler.cs
+@@ -12,12 +12,15 @@ public class GetFundsReportQueryHandler(
+     IDonationRepository donationRepository)
+     : IRequestHandler<GetFundsReportQuery, Result<FundsReportDto>>
+ {
++    // نفس ترتيب ملخص المستخدم: الأربعة الأولى زي ما هي، والجديد بعدهم
+     private static readonly DonationPurpose[] Purposes =
+     [
+         DonationPurpose.ZakatMal,
+         DonationPurpose.ZakatFitr,
+         DonationPurpose.Sadaqa,
+-        DonationPurpose.PlatformOperations
++        DonationPurpose.PlatformOperations,
++        DonationPurpose.Feeding,
++        DonationPurpose.KaffaratYameen
+     ];
+ 
+     public async Task<Result<FundsReportDto>> Handle(GetFundsReportQuery request, CancellationToken ct)
+diff --git a/Tawasol.Application/Features/Donations/Queries/GetMyDonationSummary/GetMyDonationSummaryQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/GetMyDonationSummary/GetMyDonationSummaryQueryHandler.cs
+index d9cf80d..f3b6d22 100644
+--- a/Tawasol.Application/Features/Donations/Queries/GetMyDonationSummary/GetMyDonationSummaryQueryHandler.cs
++++ b/Tawasol.Application/Features/Donations/Queries/GetMyDonationSummary/GetMyDonationSummaryQueryHandler.cs
+@@ -9,13 +9,16 @@ namespace Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
+ public class GetMyDonationSummaryQueryHandler(IDonationRepository donationRepository)
+     : IRequestHandler<GetMyDonationSummaryQuery, Result<MyDonationSummaryDto>>
+ {
+-    // ترتيب الأغراض ثابت في الرد عشان الموبايل يرسم الأربعة على طول
++    // ترتيب الأغراض ثابت في الرد، والأربعة الأولى بمكانهم زي الأول عشان
++    // الموبايل مايتأثرش، والأغراض الجديدة بتتضاف بعدهم
+     private static readonly DonationPurpose[] Purposes =
+     [
+         DonationPurpose.ZakatMal,
+         DonationPurpose.ZakatFitr,
+         DonationPurpose.Sadaqa,
+-        DonationPurpose.PlatformOperations
++        DonationPurpose.PlatformOperations,
++        DonationPurpose.Feeding,
++        DonationPurpose.KaffaratYameen
+     ];
+ 
+     public async Task<Result<MyDonationSummaryDto>> Handle(GetMyDonationSummaryQuery request, CancellationToken ct)
+@@ -47,7 +50,13 @@ public class GetMyDonationSummaryQueryHandler(IDonationRepository donationReposi
+             summary.Purposes.Single(p => p.Purpose == purpose.ToString()).Total;
+ 
+         summary.ZakatTotal = TotalOf(DonationPurpose.ZakatMal) + TotalOf(DonationPurpose.ZakatFitr);
+-        summary.SadaqaTotal = TotalOf(DonationPurpose.Sadaqa);
++
++        // الصدقة بأغراضها: الصدقة العادية + إطعام + كفارة يمين، عشان الإجمالي
++        // يفضل مساوي مجموع السطور اللي الموبايل بيعرضها
++        summary.SadaqaTotal =
++            TotalOf(DonationPurpose.Sadaqa)
++            + TotalOf(DonationPurpose.Feeding)
++            + TotalOf(DonationPurpose.KaffaratYameen);
+         summary.PlatformOperationsTotal = TotalOf(DonationPurpose.PlatformOperations);
+         summary.GrandTotal = summary.ZakatTotal + summary.SadaqaTotal + summary.PlatformOperationsTotal;
+         summary.DonationsCount = summary.Purposes.Sum(p => p.Count);
+diff --git a/Tawasol.Domain/Enums/DonationPurpose.cs b/Tawasol.Domain/Enums/DonationPurpose.cs
+index 3c7080b..534935c 100644
+--- a/Tawasol.Domain/Enums/DonationPurpose.cs
++++ b/Tawasol.Domain/Enums/DonationPurpose.cs
+@@ -13,5 +13,11 @@ public enum DonationPurpose
+     Sadaqa = 3,
+ 
+     // تشغيل المنصة
+-    PlatformOperations = 4
++    PlatformOperations = 4,
++
++    // إطعام
++    Feeding = 5,
++
++    // كفارة يمين
++    KaffaratYameen = 6
+ }
+diff --git a/Tawasol.Domain/ValueObjects/WalletRouting.cs b/Tawasol.Domain/ValueObjects/WalletRouting.cs
+index 6e09818..c37b7cb 100644
+--- a/Tawasol.Domain/ValueObjects/WalletRouting.cs
++++ b/Tawasol.Domain/ValueObjects/WalletRouting.cs
+@@ -6,6 +6,7 @@ namespace Tawasol.Domain.ValueObjects;
+ // مش في الواجهة بس:
+ // - الزكاة (مال أو فطر) في خزنة الزكاة دايماً، حتى لو التبرع مربوط بحالة.
+ // - الصدقة المربوطة بحالة في خزنة الحالات، والصدقة من غير حالة في خزنة الصدقة.
++// - إطعام وكفارة يمين: صدقة برضه، فنفس قاعدة الصدقة بالظبط.
+ // - تشغيل المنصة في خزنة التشغيل.
+ public static class WalletRouting
+ {
+@@ -14,6 +15,8 @@ public static class WalletRouting
+         {
+             DonationPurpose.ZakatMal or DonationPurpose.ZakatFitr => WalletCategory.ZakatFund,
+             DonationPurpose.PlatformOperations => WalletCategory.OperationsFund,
++            DonationPurpose.Feeding
++                or DonationPurpose.KaffaratYameen => hasCase ? WalletCategory.CasesFund : WalletCategory.SadaqaFund,
+             _ => hasCase ? WalletCategory.CasesFund : WalletCategory.SadaqaFund
+         };
+ }
+diff --git a/Tawasol.Tests/Application/DonationPurposesTests.cs b/Tawasol.Tests/Application/DonationPurposesTests.cs
 new file mode 100644
-index 0000000..507a970
+index 0000000..ba7fb48
 --- /dev/null
-+++ b/Tawasol.Tests/Application/AddCaseNoteTests.cs
++++ b/Tawasol.Tests/Application/DonationPurposesTests.cs
 @@ -0,0 +1,132 @@
 +using Moq;
-+using Tawasol.Application.Features.Cases.Commands.AddCaseNote;
-+using Tawasol.Application.Interfaces.Services;
++using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
++using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
 +using Tawasol.Domain.Entities;
 +using Tawasol.Domain.Enums;
-+using Tawasol.Domain.Interfaces;
 +using Tawasol.Domain.Interfaces.Repositories;
++using Tawasol.Domain.ValueObjects;
 +using Xunit;
 +
 +namespace Tawasol.Tests.Application;
 +
-+// الملاحظة على الحالة: بتتسجل في سجل الأحداث بنصها ونوعها وصاحبها
-+public class AddCaseNoteTests
++// الغرضين الجداد: إطعام وكفارة يمين. صدقة في الخزنة، وبيظهروا في التفصيل
++// ويدخلوا في إجمالي الصدقة.
++public class DonationPurposesTests
 +{
-+    private static Case PublishedCase() =>
-+        new("حالة", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
-+
-+    private static AddCaseNoteCommandHandler BuildHandler(
-+        Case? @case, Mock<ICaseEventCollector> collector, User? actor = null)
++    public static TheoryData<DonationPurpose> NewPurposes => new()
 +    {
-+        var cases = new Mock<ICaseRepository>();
-+        if (@case is not null)
-+            cases.Setup(r => r.GetByIdAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
++        DonationPurpose.Feeding,
++        DonationPurpose.KaffaratYameen
++    };
 +
-+        var users = new Mock<IUserRepository>();
-+        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-+            .ReturnsAsync(actor);
++    [Theory]
++    [MemberData(nameof(NewPurposes))]
++    public void The_new_purposes_go_to_the_cases_wallet_when_the_donation_is_on_a_case(DonationPurpose purpose)
++    {
++        Assert.Equal(WalletCategory.CasesFund, WalletRouting.For(purpose, hasCase: true));
++    }
 +
-+        return new AddCaseNoteCommandHandler(
-+            cases.Object, collector.Object, users.Object, Mock.Of<IUnitOfWork>());
++    [Theory]
++    [MemberData(nameof(NewPurposes))]
++    public void The_new_purposes_go_to_the_sadaqa_wallet_when_there_is_no_case(DonationPurpose purpose)
++    {
++        Assert.Equal(WalletCategory.SadaqaFund, WalletRouting.For(purpose, hasCase: false));
 +    }
 +
 +    [Fact]
-+    public async Task A_note_is_recorded_as_a_case_event_with_its_text()
++    public void The_existing_purposes_route_the_same_as_before()
 +    {
-+        var @case = PublishedCase();
-+        var collector = new Mock<ICaseEventCollector>();
-+        CaseEvent? captured = null;
-+        collector.Setup(c => c.Add(It.IsAny<CaseEvent>()))
-+            .Callback<CaseEvent>(e => captured = e);
++        Assert.Equal(WalletCategory.ZakatFund, WalletRouting.For(DonationPurpose.ZakatMal, hasCase: true));
++        Assert.Equal(WalletCategory.ZakatFund, WalletRouting.For(DonationPurpose.ZakatFitr, hasCase: false));
++        Assert.Equal(WalletCategory.OperationsFund, WalletRouting.For(DonationPurpose.PlatformOperations, hasCase: false));
++        Assert.Equal(WalletCategory.SadaqaFund, WalletRouting.For(DonationPurpose.Sadaqa, hasCase: false));
++        Assert.Equal(WalletCategory.CasesFund, WalletRouting.For(DonationPurpose.Sadaqa, hasCase: true));
++    }
 +
-+        var result = await BuildHandler(@case, collector).Handle(
-+            new AddCaseNoteCommand(@case.Id, "  ضفت صورة للحالة  "), CancellationToken.None);
-+
-+        Assert.True(result.IsSuccess);
-+        Assert.NotNull(captured);
-+        Assert.Equal(CaseEventTypes.NoteAdded, captured!.EventType);
-+        Assert.Equal("ضفت صورة للحالة", captured.Summary);
-+        Assert.Equal(@case.Id, captured.CaseId);
-+        Assert.Equal(CaseEventEntities.Case, captured.EntityType);
-+        Assert.Equal(@case.Id, captured.EntityId);
-+
-+        // الرد بيرجّع نفس شكل حدث السجل، عشان الموبايل يضيفه من غير ريفريش
-+        Assert.Equal(CaseEventTypes.NoteAdded, result.Data!.EventType);
-+        Assert.Equal("ضفت صورة للحالة", result.Data.Summary);
-+        Assert.Equal(captured.Id, result.Data.Id);
++    private static Donation Verified(Guid donorId, decimal amount, DonationPurpose purpose)
++    {
++        var donation = Donation.CreateFinancial(
++            donorId, amount, proofPictureUrl: null, walletId: Guid.NewGuid(), purpose: purpose);
++        donation.Verify();
++        return donation;
 +    }
 +
 +    [Fact]
-+    public async Task The_actor_name_comes_from_the_user_table()
++    public async Task The_donor_summary_shows_the_new_purposes_and_counts_them_in_the_sadaqa_total()
 +    {
-+        var @case = PublishedCase();
-+        var actor = new User("محمود", "01000000000");
-+        var collector = new Mock<ICaseEventCollector>();
-+        CaseEvent? captured = null;
-+        collector.Setup(c => c.Add(It.IsAny<CaseEvent>()))
-+            .Callback<CaseEvent>(e => captured = e);
++        var donorId = Guid.NewGuid();
 +
-+        await BuildHandler(@case, collector, actor).Handle(
-+            new AddCaseNoteCommand(@case.Id, "ملاحظة"), CancellationToken.None);
++        var donations = new List<Donation>
++        {
++            Verified(donorId, 150m, DonationPurpose.Feeding),
++            Verified(donorId, 25m, DonationPurpose.KaffaratYameen),
++            Verified(donorId, 100m, DonationPurpose.Sadaqa),
++            Verified(donorId, 500m, DonationPurpose.ZakatMal)
++        };
 +
-+        // الحدث بياخد الفاعل من التوكن وقت الحفظ، وده مش مغطي هنا (الانترسبتور)،
-+        // فبنتأكد إن الحقل موجود في الرد ومش بيكسر لو الفاعل لسه مش متحدد
-+        Assert.Null(captured!.ActorId);
-+        Assert.Null(captured.ActorRole);
++        var repository = new Mock<IDonationRepository>();
++        repository.Setup(r => r.GetByDonorIdAsync(donorId, It.IsAny<CancellationToken>()))
++            .ReturnsAsync(donations);
++
++        var result = await new GetMyDonationSummaryQueryHandler(repository.Object)
++            .Handle(new GetMyDonationSummaryQuery(donorId), CancellationToken.None);
++
++        var summary = result.Data!;
++
++        Assert.Equal(6, summary.Purposes.Count);
++        Assert.Equal(150m, summary.Purposes.Single(p => p.Purpose == nameof(DonationPurpose.Feeding)).Total);
++        Assert.Equal(25m, summary.Purposes.Single(p => p.Purpose == nameof(DonationPurpose.KaffaratYameen)).Total);
++
++        // إجمالي الصدقة بكل أغراضها، والإجمالي الكلي مساوي لمجموع السطور
++        Assert.Equal(275m, summary.SadaqaTotal);
++        Assert.Equal(500m, summary.ZakatTotal);
++        Assert.Equal(775m, summary.GrandTotal);
++        Assert.Equal(summary.Purposes.Sum(p => p.Total), summary.GrandTotal);
 +    }
 +
 +    [Fact]
-+    public async Task An_empty_note_is_refused_and_nothing_is_recorded()
++    public async Task The_funds_report_lists_the_new_purposes()
 +    {
-+        var @case = PublishedCase();
-+        var collector = new Mock<ICaseEventCollector>();
++        var donations = new List<Donation>
++        {
++            Verified(Guid.NewGuid(), 150m, DonationPurpose.Feeding),
++            Verified(Guid.NewGuid(), 25m, DonationPurpose.KaffaratYameen)
++        };
 +
-+        var result = await BuildHandler(@case, collector).Handle(
-+            new AddCaseNoteCommand(@case.Id, "   "), CancellationToken.None);
++        var wallets = new Mock<IWalletRepository>();
++        wallets.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
++            .ReturnsAsync(Array.Empty<Wallet>());
 +
-+        Assert.False(result.IsSuccess);
-+        Assert.Contains(AddCaseNoteCommandHandler.EmptyNote, result.Errors!);
-+        collector.Verify(c => c.Add(It.IsAny<CaseEvent>()), Times.Never);
++        var transactions = new Mock<ITransactionRepository>();
++        transactions.Setup(r => r.GetAllAsync(
++                It.IsAny<System.Linq.Expressions.Expression<Func<Transaction, bool>>?>(),
++                It.IsAny<CancellationToken>()))
++            .ReturnsAsync(Array.Empty<Transaction>());
++
++        var donationRepository = new Mock<IDonationRepository>();
++        donationRepository.Setup(r => r.GetByStatusAsync(DonationStatus.Verified, It.IsAny<CancellationToken>()))
++            .ReturnsAsync(donations);
++
++        var result = await new GetFundsReportQueryHandler(
++                wallets.Object, transactions.Object, donationRepository.Object)
++            .Handle(new GetFundsReportQuery(), CancellationToken.None);
++
++        var report = result.Data!;
++
++        Assert.Equal(6, report.DonationsByPurpose.Count);
++        Assert.Equal(150m, report.DonationsByPurpose.Single(p => p.Purpose == nameof(DonationPurpose.Feeding)).Total);
++        Assert.Equal(25m, report.DonationsByPurpose.Single(p => p.Purpose == nameof(DonationPurpose.KaffaratYameen)).Total);
 +    }
 +
 +    [Fact]
-+    public async Task A_missing_note_is_refused()
++    public void The_new_purposes_keep_their_explicit_numbers()
 +    {
-+        var @case = PublishedCase();
-+        var collector = new Mock<ICaseEventCollector>();
-+
-+        var result = await BuildHandler(@case, collector).Handle(
-+            new AddCaseNoteCommand(@case.Id, null), CancellationToken.None);
-+
-+        Assert.False(result.IsSuccess);
-+        Assert.Contains(AddCaseNoteCommandHandler.EmptyNote, result.Errors!);
-+    }
-+
-+    [Fact]
-+    public async Task A_note_longer_than_the_limit_is_refused()
-+    {
-+        var @case = PublishedCase();
-+        var collector = new Mock<ICaseEventCollector>();
-+
-+        var result = await BuildHandler(@case, collector).Handle(
-+            new AddCaseNoteCommand(@case.Id, new string('ن', AddCaseNoteCommandHandler.MaxNoteLength + 1)),
-+            CancellationToken.None);
-+
-+        Assert.False(result.IsSuccess);
-+        Assert.Contains(AddCaseNoteCommandHandler.NoteTooLong, result.Errors!);
-+        collector.Verify(c => c.Add(It.IsAny<CaseEvent>()), Times.Never);
-+    }
-+
-+    [Fact]
-+    public async Task A_note_on_a_missing_case_is_refused()
-+    {
-+        var collector = new Mock<ICaseEventCollector>();
-+
-+        var result = await BuildHandler(null, collector).Handle(
-+            new AddCaseNoteCommand(Guid.NewGuid(), "ملاحظة"), CancellationToken.None);
-+
-+        Assert.False(result.IsSuccess);
-+        Assert.Contains(AddCaseNoteCommandHandler.CaseNotFound, result.Errors!);
-+        collector.Verify(c => c.Add(It.IsAny<CaseEvent>()), Times.Never);
++        // الأرقام محفوظة في الداتابيز، فالقيم القديمة ممنوع تتغير
++        Assert.Equal(1, (int)DonationPurpose.ZakatMal);
++        Assert.Equal(2, (int)DonationPurpose.ZakatFitr);
++        Assert.Equal(3, (int)DonationPurpose.Sadaqa);
++        Assert.Equal(4, (int)DonationPurpose.PlatformOperations);
++        Assert.Equal(5, (int)DonationPurpose.Feeding);
++        Assert.Equal(6, (int)DonationPurpose.KaffaratYameen);
 +    }
 +}
+diff --git a/Tawasol.Tests/Application/FundsReportTests.cs b/Tawasol.Tests/Application/FundsReportTests.cs
+index ad96d71..afbc492 100644
+--- a/Tawasol.Tests/Application/FundsReportTests.cs
++++ b/Tawasol.Tests/Application/FundsReportTests.cs
+@@ -96,6 +96,6 @@ public class FundsReportTests
+         Assert.Equal(0m, report.ZakatBalance);
+         Assert.Equal(0m, report.OperationsBalance);
+         Assert.Equal(0m, report.TotalBalance);
+-        Assert.Equal(4, report.DonationsByPurpose.Count);
++        Assert.Equal(6, report.DonationsByPurpose.Count);
+     }
+ }
+diff --git a/Tawasol.Tests/Application/MyDonationSummaryTests.cs b/Tawasol.Tests/Application/MyDonationSummaryTests.cs
+index bdb5a15..4d2f673 100644
+--- a/Tawasol.Tests/Application/MyDonationSummaryTests.cs
++++ b/Tawasol.Tests/Application/MyDonationSummaryTests.cs
+@@ -44,7 +44,7 @@ public class MyDonationSummaryTests
+         Assert.True(result.IsSuccess);
+         var summary = result.Data!;
+ 
+-        Assert.Equal(4, summary.Purposes.Count);
++        Assert.Equal(6, summary.Purposes.Count);
+         Assert.Equal(500m, summary.ZakatTotal);
+         Assert.Equal(300m, summary.SadaqaTotal);
+         Assert.Equal(200m, summary.PlatformOperationsTotal);
+@@ -73,7 +73,7 @@ public class MyDonationSummaryTests
+             .Handle(new GetMyDonationSummaryQuery(donorId), CancellationToken.None);
+ 
+         var summary = result.Data!;
+-        Assert.Equal(4, summary.Purposes.Count);
++        Assert.Equal(6, summary.Purposes.Count);
+         Assert.Equal(0m, summary.GrandTotal);
+         Assert.Equal(0, summary.DonationsCount);
+         Assert.Equal(0, summary.PendingCount);

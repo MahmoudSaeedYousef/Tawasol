@@ -13,5 +13,11 @@ public enum DonationPurpose
     Sadaqa = 3,
 
     // تشغيل المنصة
-    PlatformOperations = 4
+    PlatformOperations = 4,
+
+    // إطعام
+    Feeding = 5,
+
+    // كفارة يمين
+    KaffaratYameen = 6
 }

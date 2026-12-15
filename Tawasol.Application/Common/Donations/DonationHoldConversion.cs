@@ -78,10 +78,20 @@ public static class DonationHoldConversion
         string? reason = null;
         if (isSurplus)
         {
-            var suppliedHoldExpired = holdId.HasValue && validHold is null && holds.Any(h =>
-                h.Id == holdId.Value
-                && h.IsOwnedBy(donorId, guestDeviceHash)
-                && h.Status == DonationHoldStatus.Expired);
+            // الحجز المنتهي ممكن يكون اتعلّم Expired قبل التأكيد
+            // (جوب أو عملية تانية)، فمش هيبقى في قائمة النشطين:
+            // بنقراه بمعرّفه عشان سبب الفائض يبقى دقيق.
+            var suppliedHold = holdId.HasValue
+                ? holds.FirstOrDefault(h => h.Id == holdId.Value)
+                  ?? (holdRepository is null
+                      ? null
+                      : await holdRepository.GetByIdAsync(holdId.Value, ct))
+                : null;
+            var suppliedHoldExpired = suppliedHold is not null
+                && validHold is null
+                && suppliedHold.CaseId == @case.Id
+                && suppliedHold.IsOwnedBy(donorId, guestDeviceHash)
+                && suppliedHold.Status == DonationHoldStatus.Expired;
 
             reason = @case.Status == CaseStatus.Fulfilled
                 ? SurplusCaseCompleted

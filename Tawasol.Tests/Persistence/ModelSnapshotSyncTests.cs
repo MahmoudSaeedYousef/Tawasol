@@ -48,6 +48,12 @@ public class ModelSnapshotSyncTests
 
         Assert.True(
             differences.Count == 0,
-            string.Join("\n", differences.Select(d => d.ToString())));
+            string.Join("\n", differences.Select(d =>
+                d.GetType().Name + ": " + string.Join(", ",
+                    d.GetType().GetProperties()
+                        .Where(pr => pr.GetIndexParameters().Length == 0)
+                        .Select(pr => pr.Name + "=" + (pr.GetValue(d) is System.Collections.IEnumerable e && pr.GetValue(d) is not string
+                            ? string.Join("|", e.Cast<object>())
+                            : pr.GetValue(d)))))));
     }
 }

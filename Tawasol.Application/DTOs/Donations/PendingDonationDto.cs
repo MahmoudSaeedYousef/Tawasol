@@ -60,6 +60,10 @@ public class PendingDonationDto
     public DateTime? SurplusResolvedAtUtc { get; set; }
     // لقطة القناة كاملة وقت التبرع: الرقم/اليوزرنيم واسم المستلم وكلمة
     // الملاحظة زي ما المتبرع شافها، حتى لو الطريقة اتغيرت بعدين.
+    // طلب دفع محتاج اختيار المتبرع في طابور مراجعة الحكيم
+    public bool NeedsDonorChoice { get; set; }
+    public string? ReasonCode { get; set; }
+    public string Outcome { get; set; } = string.Empty;
     public string? TransferMethodNumber { get; set; }
     public string? TransferMethodRecipientName { get; set; }
     public string? TransferMethodNoteInstruction { get; set; }

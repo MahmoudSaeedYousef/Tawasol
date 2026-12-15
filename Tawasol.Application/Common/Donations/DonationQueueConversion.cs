@@ -4,17 +4,25 @@ using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Common.Donations;
 
-// قرار تأكيد تبرع على حالة في وجود طابور دفع، تحت قفل صف الحالة:
-// فوق عتبة ٢٥٪ مفتوح للكل، عندها أو تحتها اللي عليه الدور بس
-// يدفع، و«أتممت الدفع بالفعل» بالإيصال فائض بكود دفع من غير خصم
-// من متبقي الحالة ولا ضياع للإيصال، في أي نسبة من الحالة مش
-// نطاق الطابور بس: التأكيد العادي اللي يوصل بعد ما حد دفع قبله
-// والمتبقي ما كفاش بيترفض CASE_COMPLETED/AMOUNT_EXCEEDS_AVAILABLE
-// والموبايل يعرض اختيار التواصل/التحويل، واختيار «أتممت الدفع
-// بالفعل» بالإيصال بيسجله فائض مستني تحويل لحالة تانية بموافقة
-// المتبرع أو استرداد يتابعه الحكيم بالكود. وجود الإيصال لوحده
-// مش فائض: الإيصال إلزامي في التدفق العادي، فالفائض لازم اختيار
-// صريح alreadyPaid، وإلا التبرع اللي ما يلاقيش متبقي بيترفض عادي.
+// قرار تأكيد طلب دفع على حالة في وجود طابور دفع، تحت قفل صف الحالة:
+// فوق عتبة ٢٥٪ مفتوح للكل، وعندها أو تحتها اللي عليه الدور بس يدفع.
+//
+// قرار محمود (تجربة التليفونين): أي طلب دفع وصل الباك واترفض لأن
+// الحالة اكتملت/حد دفع قبله/المبلغ أكبر من المتبقي لازم يرجع بكود
+// مرجعي ثابت يقدر المتبرع يتواصل بيه مع الإدارة والحكيم ويتابع بيه
+// وصل لحد فين، سواء الدفع اتسجل على الحالة أو ما اتسجلش. عشان كده
+// التأكيد العادي نفسه (مش بس اختيار «أتممت الدفع بالفعل») بيتسجل
+// طلباً محتاج اختيار المتبرع (فائض PendingDecision على المنصة،
+// CaseId بـnull) بالإيصال والقناة والمبلغ والحالة المقصودة وسبب
+// الرفض، ويرجع الكود والحالة في رد مهيكل. ده مش فائض صامت: مفيش
+// تحويل لصدقة عامة ولا لحالة تانية من غير اختيار المتبرع الصريح
+// (تحويل لحالة مشابهة أو طلب استرداد)، والحكيم يقدر يلاقيه بالكود.
+//
+// الاستثناء الوحيد: «مش دورك» والمبلغ لسه ينفع على الحالة — ده مش
+// رفض لطلب دفع، ده قفل طابور والمتبرع يستنى دوره، فبيفضل خطأ
+// NOT_YOUR_TURN من غير تسجيل، إلا لو اختار صراحة «أتممت الدفع
+// بالفعل» مع إيصال (حوّل فعلاً بره دوره/بعد انتهاء وقته) فساعتها
+// بيتسجل بنفس الكود والاختيارات.
 public static class DonationQueueConversion
 {
     public const string SurplusCaseCompleted = "CASE_COMPLETED";
@@ -47,7 +55,8 @@ public static class DonationQueueConversion
             : await queueRepository.ListLiveByCaseAsync(@case.Id, ct);
         var normalized = DonationQueueRules.Normalize(@case, pendingPledgedAmount, entries, nowUtc);
         var remaining = DonationQueueRules.Remaining(@case, pendingPledgedAmount);
-        var canSurplus = hasReceipt && alreadyPaid;
+        // ادعاء دفع صريح بره الدور: اختيار «أتممت الدفع بالفعل» مع إيصال
+        var explicitPaidClaim = hasReceipt && alreadyPaid;
         var queueRequired = DonationQueueRules.QueueRequired(@case, pendingPledgedAmount)
             && @case.Status == CaseStatus.Published;
 
@@ -75,7 +84,12 @@ public static class DonationQueueConversion
 
         if (@case.Status != CaseStatus.Published)
         {
-            return canSurplus && @case.IsPublished && !@case.IsAwaitingIdentity
+            // حالة اكتملت/اتقفلت بعد نشرها: طلب الدفع بيتسجل محتاج
+            // اختيار المتبرع بكود، مش بيترفض من غير أثر. حالة لسه
+            // ما اتنشرتش أصلاً (Pending/بحث) أو مستنية هوية بتفضل
+            // مرفوضة، لأن المتبرع ما شافهاش ولا دفع عليها.
+            return @case.IsPublished && !@case.IsAwaitingIdentity
+                    && @case.Status is CaseStatus.Fulfilled or CaseStatus.Rejected
                 ? Make(false, true, @case.Status == CaseStatus.Fulfilled
                     ? SurplusCaseCompleted : SurplusCaseNotOpen)
                 : Make(false, false, null, CaseCompletedCode, "لا يمكن التبرع إلا على حالة منشورة.");
@@ -83,35 +97,30 @@ public static class DonationQueueConversion
 
         if (remaining <= 0)
         {
-            return canSurplus
-                ? Make(false, true,
-                    alreadyPaid && own?.Status is DonationQueueEntryStatus.Expired
-                        or DonationQueueEntryStatus.Left
-                        ? SurplusTurnExpired
-                        : SurplusCaseCompleted)
-                : Make(false, false, null, CaseCompletedCode,
-                    "الحالة اكتملت بالتعهدات ومستنية تأكيد الحكيم. الدفع مؤقت، ولو التعهد اترفض الحالة هتتفتح تاني وممكن يبقى لك فرصة.");
+            // حد دفع قبله والحالة اكتملت: الطلب بيتسجل بكود محتاج
+            // اختيار المتبرع، سواء بعت alreadyPaid أو تأكيد عادي.
+            return Make(false, true,
+                own?.Status is DonationQueueEntryStatus.Expired
+                    or DonationQueueEntryStatus.Left
+                    ? SurplusTurnExpired
+                    : SurplusCaseCompleted);
         }
 
         if (!queueRequired)
         {
             if (amount <= remaining)
                 return Make(true, false, null);
-            return canSurplus
-                ? Make(false, true, SurplusAmountExceedsAvailable)
-                : Make(false, false, null, AmountExceedsAvailableCode, AmountExceedsAvailableMessage);
+            return Make(false, true, SurplusAmountExceedsAvailable);
         }
 
         if (own?.Status == DonationQueueEntryStatus.Active)
         {
             if (amount <= remaining)
                 return Make(true, false, null);
-            return canSurplus
-                ? Make(false, true, SurplusAmountExceedsAvailable)
-                : Make(false, false, null, AmountExceedsAvailableCode, AmountExceedsAvailableMessage);
+            return Make(false, true, SurplusAmountExceedsAvailable);
         }
 
-        if (hasReceipt && alreadyPaid)
+        if (explicitPaidClaim)
         {
             var reason = own?.Status is DonationQueueEntryStatus.Expired or DonationQueueEntryStatus.Left
                 ? SurplusTurnExpired : SurplusNotYourTurn;
@@ -120,10 +129,7 @@ public static class DonationQueueConversion
 
         if (amount > remaining)
         {
-            return canSurplus
-                ? Make(false, true, SurplusAmountExceedsAvailable)
-                : Make(false, false, null, AmountExceedsAvailableCode,
-                    AmountExceedsAvailableMessage);
+            return Make(false, true, SurplusAmountExceedsAvailable);
         }
 
         if (suppliedInvalid && queueEntryId.HasValue)
@@ -155,8 +161,31 @@ public static class DonationQueueConversion
 
     public static string SurplusMessage(string? paymentCode, string? reason) =>
         reason == SurplusTurnExpired
-            ? $"فلوسك ما راحتش، هي اتبعتت فعلاً، لكن ما اتسجلتش على الحالة دي لأن وقتك انتهى وحد تاني دخل وتمم الدفع. دفعتك متسجلة على المنصة بكود الدفع {paymentCode} وتقدر تتأكد بيه إنها وصلت لحساب المنصة. تواصل مع الإدارة للاسترداد، أو وافق على تحويلها لحالة تانية."
-            : $"فلوسك ما راحتش، هي اتبعتت فعلاً واتسجلت على المنصة بكود الدفع {paymentCode}، لكن ما اتسجلتش على الحالة دي لأن المبلغ ما عادش متاح عليها. تقدر تتأكد بالكود إنها وصلت لحساب المنصة، وتتواصل مع الإدارة للاسترداد أو توافق على تحويلها لحالة تانية.";
+            ? $"فلوسك ما راحتش، هي اتبعتت فعلاً، لكن ما اتسجلتش على الحالة دي لأن وقتك انتهى وحد تاني دخل وتمم الدفع. طلب الدفع متسجل على المنصة بكود الدفع {paymentCode} وتقدر تتابع بيه وتتواصل بيه مع الإدارة والحكيم. اختار تحويله لحالة تانية مشابهة أو طلب الاسترداد، وما فيش تحويل هيحصل من غير اختيارك الصريح."
+            : $"فلوسك ما راحتش، طلب الدفع اتسجل على المنصة بكود الدفع {paymentCode}، لكن ما اتسجلش على الحالة دي لأن المبلغ ما عادش متاح عليها. تقدر تتابع بالكود وتتواصل بيه مع الإدارة والحكيم، وتختار تحويله لحالة تانية مشابهة أو طلب الاسترداد. ما فيش تحويل هيحصل من غير اختيارك الصريح.";
+
+    // نتيجة طلب الدفع في الرد المهيكل، عشان الموبايل يفرّق شاشة
+    // النجاح (اتسجل ومستني الحكيم) عن شاشة محتاج اختيار المتبرع
+    // من غير ما يخمّن من نص الرسالة.
+    public const string OutcomePendingHakimConfirmation = "PendingHakimConfirmation";
+    public const string OutcomeAwaitingDonorChoice = "AwaitingDonorChoice";
+
+    // بعد الحسم النهائي (قبول/رفض/استرداد) الـOutcome بيبقى اسم
+    // الحسم نفسه، وStatus بيقول حالة الطلب، فإعادة الإرسال بنفس
+    // مفتاح منع التكرار ما بترجعش «مستني الحكيم» بعد ما اتحسم.
+    public static string OutcomeFor(Donation donation) =>
+        donation.IsSurplusAwaitingDecision
+            ? OutcomeAwaitingDonorChoice
+            : donation.Status != DonationStatus.Pending
+                ? donation.IsSurplus
+                    ? donation.SurplusResolution.ToString()
+                    : donation.Status.ToString()
+                : OutcomePendingHakimConfirmation;
+
+    public static string? TrackingPathFor(string? referenceCode) =>
+        string.IsNullOrWhiteSpace(referenceCode)
+            ? null
+            : $"/api/donations/track?code={referenceCode}";
 
     public static readonly string[] SurplusOptions =
         { "refund_via_administration", "redirect_with_donor_consent" };

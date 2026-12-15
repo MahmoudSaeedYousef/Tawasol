@@ -81,14 +81,8 @@ public class GuestDonateCommandHandler(
         var idempotencyKey = IdempotencyKey.Scope("guest", clientKey);
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
-            return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-                existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString(),
-                existing.IsSurplusAwaitingDecision, PaymentCode: existing.ReferenceCode,
-                SurplusReason: existing.IsSurplusAwaitingDecision ? existing.SurplusReason : null,
-                SurplusOptions: existing.IsSurplusAwaitingDecision ? DonationQueueConversion.SurplusOptions : null,
-                IsTemporaryPendingConfirmation: !existing.IsSurplusAwaitingDecision,
-                SurplusResolution: existing.IsSurplus ? existing.SurplusResolution.ToString() : null,
-                SurplusIntendedCaseId: existing.SurplusIntendedCaseId),
+            return Result<GuestDonationResponseDto>.Success(
+                await BuildResponseAsync(existing, ct),
                 existing.IsSurplusAwaitingDecision
                     ? DonationQueueConversion.SurplusMessage(existing.ReferenceCode, existing.SurplusReason)
                     : DonationQueueConversion.TemporaryPendingMessage);
@@ -254,17 +248,7 @@ public class GuestDonateCommandHandler(
             }
 
             return Result<GuestDonationResponseDto>.Success(
-                new GuestDonationResponseDto(
-                    donation.Id,
-                    donation.ReferenceCode ?? referenceCode,
-                    donation.Status.ToString(),
-                    isSurplus,
-                    PaymentCode: donation.ReferenceCode ?? referenceCode,
-                    SurplusReason: isSurplus ? decision!.SurplusReason : null,
-                    SurplusOptions: isSurplus ? DonationQueueConversion.SurplusOptions : null,
-                    IsTemporaryPendingConfirmation: !isSurplus,
-                    SurplusResolution: isSurplus ? donation.SurplusResolution.ToString() : null,
-                    SurplusIntendedCaseId: donation.SurplusIntendedCaseId),
+                BuildResponse(donation, @case?.Title),
                 isSurplus
                     ? DonationQueueConversion.SurplusMessage(
                         donation.ReferenceCode ?? referenceCode, decision!.SurplusReason)
@@ -277,14 +261,11 @@ public class GuestDonateCommandHandler(
             await unitOfWork.RollbackTransactionAsync(ct);
             var winner = await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
             if (winner != null)
-                return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-                    winner.Id, winner.ReferenceCode ?? string.Empty, winner.Status.ToString(),
-                    winner.IsSurplusAwaitingDecision, PaymentCode: winner.ReferenceCode,
-                    SurplusReason: winner.IsSurplusAwaitingDecision ? winner.SurplusReason : null,
-                    SurplusOptions: winner.IsSurplusAwaitingDecision ? DonationQueueConversion.SurplusOptions : null,
-                    IsTemporaryPendingConfirmation: !winner.IsSurplusAwaitingDecision,
-                    SurplusResolution: winner.IsSurplus ? winner.SurplusResolution.ToString() : null,
-                    SurplusIntendedCaseId: winner.SurplusIntendedCaseId));
+                return Result<GuestDonationResponseDto>.Success(
+                    await BuildResponseAsync(winner, ct),
+                    winner.IsSurplusAwaitingDecision
+                        ? DonationQueueConversion.SurplusMessage(winner.ReferenceCode, winner.SurplusReason)
+                        : DonationQueueConversion.TemporaryPendingMessage);
             throw;
         }
         catch
@@ -292,6 +273,57 @@ public class GuestDonateCommandHandler(
             await unitOfWork.RollbackTransactionAsync(ct);
             throw;
         }
+    }
+
+    // رد مهيكل واحد لشاشة النجاح/محتاج-اختيار: مبلغ/حالة/غرض/
+    // قناة/كود/حالة طلب/متابعة بالكود، سواء اتسجل على الحالة أو
+    // اتسجل على المنصة محتاج اختيار الضيف الصريح.
+    private static GuestDonationResponseDto BuildResponse(
+        Donation donation, string? caseTitle)
+    {
+        var awaiting = donation.IsSurplusAwaitingDecision;
+        return new GuestDonationResponseDto(
+            donation.Id,
+            donation.ReferenceCode ?? string.Empty,
+            donation.Status.ToString(),
+            awaiting,
+            PaymentCode: donation.ReferenceCode,
+            SurplusReason: awaiting ? donation.SurplusReason : null,
+            SurplusOptions: awaiting ? DonationQueueConversion.SurplusOptions : null,
+            IsTemporaryPendingConfirmation: !awaiting,
+            SurplusResolution: donation.IsSurplus
+                ? donation.SurplusResolution.ToString() : null,
+            SurplusIntendedCaseId: donation.SurplusIntendedCaseId,
+            Amount: donation.Amount ?? 0,
+            Outcome: DonationQueueConversion.OutcomeFor(donation),
+            NeedsDonorChoice: awaiting,
+            ReasonCode: awaiting ? donation.SurplusReason : null,
+            Purpose: donation.DonationPurpose.ToString(),
+            CaseId: donation.CaseId,
+            CaseTitle: awaiting ? null : caseTitle,
+            SurplusIntendedCaseTitle: awaiting ? caseTitle : null,
+            TransferMethodId: donation.TransferMethodId,
+            TransferMethodKind: donation.TransferMethodKind,
+            TransferMethodNumber: donation.TransferMethodNumber,
+            TransferMethodRecipientName: donation.TransferMethodRecipientName,
+            HasReceipt: !string.IsNullOrWhiteSpace(donation.ReceiptUrl),
+            CreatedAt: donation.CreatedAt,
+            ConfirmDeadline: donation.ConfirmDeadline,
+            TrackingCode: donation.ReferenceCode,
+            TrackingPath: DonationQueueConversion.TrackingPathFor(
+                donation.ReferenceCode));
+    }
+
+    private async Task<GuestDonationResponseDto> BuildResponseAsync(
+        Donation donation, CancellationToken ct)
+    {
+        var titleCaseId = donation.IsSurplusAwaitingDecision
+            ? donation.SurplusIntendedCaseId
+            : donation.CaseId;
+        var title = titleCaseId.HasValue
+            ? (await caseRepository.GetByIdAsync(titleCaseId.Value, ct))?.Title
+            : null;
+        return BuildResponse(donation, title);
     }
 
     // كود فريد لكل تبرع: بنجرّب كام مرة، والفهرس الفريد على العمود هو الضمان الأخير

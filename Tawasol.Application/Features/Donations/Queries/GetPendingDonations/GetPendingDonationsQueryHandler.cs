@@ -1,4 +1,5 @@
 using MediatR;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Domain.Enums;
@@ -74,6 +75,10 @@ public class GetPendingDonationsQueryHandler(
                 SurplusRedirectedToCaseId = donation.SurplusRedirectedToCaseId,
                 SurplusRefundRequestedAtUtc = donation.SurplusRefundRequestedAtUtc,
                 SurplusResolvedAtUtc = donation.SurplusResolvedAtUtc,
+                NeedsDonorChoice = donation.IsSurplusAwaitingDecision,
+                ReasonCode = donation.IsSurplusAwaitingDecision
+                    ? donation.SurplusReason : null,
+                Outcome = DonationQueueConversion.OutcomeFor(donation),
                 TransferMethodNumber = donation.TransferMethodNumber,
                 TransferMethodRecipientName = donation.TransferMethodRecipientName,
                 TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction

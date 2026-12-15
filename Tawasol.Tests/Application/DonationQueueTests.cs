@@ -461,12 +461,13 @@ public class DonationQueueTests
     }
 
     [Fact]
-    public async Task Two_phones_cannot_both_cover_last_amount_without_already_paid()
+    public async Task Two_phones_cannot_both_cover_last_amount_second_gets_code_awaiting_choice()
     {
         // تجربة محمود: هدف ٢٠٠٠ ومستلم ١٠٠٠، فالمتبقي ٥٠٪ والطابور
-        // مش شغال. تليفونين دفعوا ١٠٠٠ بإيصال في نفس اللحظة: واحد بس
-        // يتعهد على الحالة، والتاني يترفض عادي مش فائض صامت، لأن
-        // الإيصال إلزامي في التدفق العادي ومش معناه «أتممت الدفع».
+        // مش شغال. تليفونين أكدوا ١٠٠٠ بإيصال في نفس اللحظة: واحد
+        // بس يتعهد على الحالة، والتاني طلبه بيتسجل على المنصة بكود
+        // مرجعي ثابت محتاج اختياره الصريح، مش بيترفض من غير كود
+        // ولا بيتحول لصدقة عامة/حالة تانية بصمت.
         var h = Build(target: 2_000m, collected: 1_000m);
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
@@ -479,28 +480,29 @@ public class DonationQueueTests
                 second, 1_000m, h.Case.Id, null, Receipt: Receipt(),
                 TransferMethodId: h.Method.Id), CancellationToken.None));
 
-        Assert.Single(results, r => r.IsSuccess);
-        var rejected = results.Single(r => !r.IsSuccess);
-        Assert.Contains(DonationQueueConversion.CaseCompletedCode, rejected.Errors!);
-        Assert.Single(h.Donations);
-        Assert.False(h.Donations[0].IsSurplus);
+        Assert.All(results, r => Assert.True(r.IsSuccess));
+        var confirmations = results
+            .Select(r => Assert.IsType<
+                Tawasol.Application.Common.Models.DonationConfirmationResult>(r))
+            .ToList();
+        var onCase = confirmations.Single(c => !c.NeedsDonorChoice);
+        Assert.Equal("PendingHakimConfirmation", onCase.Outcome);
+        Assert.Equal(h.Case.Id, onCase.CaseId);
+        var awaiting = confirmations.Single(c => c.NeedsDonorChoice);
+        Assert.Equal("AwaitingDonorChoice", awaiting.Outcome);
+        Assert.Equal(DonationQueueConversion.SurplusCaseCompleted,
+            awaiting.ReasonCode);
+        Assert.Null(awaiting.CaseId);
+        Assert.Equal(h.Case.Id, awaiting.SurplusIntendedCaseId);
+        Assert.False(string.IsNullOrWhiteSpace(awaiting.ReferenceCode));
+        Assert.Equal(2, h.Donations.Count);
         Assert.Equal(1_000m, h.Donations
             .Where(d => d.CaseId == h.Case.Id && d.Status == DonationStatus.Pending)
             .Sum(d => d.Amount ?? 0));
-
-        // لو التاني كان حوّل فعلاً واختار «أتممت الدفع بالفعل» صراحة،
-        // دفعته تتسجل فائض بكود دفع بدل ما تضيع.
-        var loser = results[0].IsSuccess ? second : first;
-        var surplus = await h.Donate.Handle(new DonateCommand(
-            loser, 1_000m, h.Case.Id, null, Receipt: Receipt(),
-            TransferMethodId: h.Method.Id,
-            AlreadyPaid: true), CancellationToken.None);
-
-        Assert.True(surplus.IsSuccess);
         var surplusDonation = h.Donations.Single(d => d.IsSurplus);
-        Assert.Null(surplusDonation.CaseId);
-        Assert.Equal(h.Case.Id, surplusDonation.SurplusIntendedCaseId);
-        Assert.Contains(surplusDonation.ReferenceCode!, surplus.Message);
+        Assert.Equal(awaiting.ReferenceCode, surplusDonation.ReferenceCode);
+        Assert.Equal(SurplusResolutionStatus.PendingDecision,
+            surplusDonation.SurplusResolution);
     }
 
     [Fact]

@@ -84,7 +84,13 @@ public class TrackDonationByCodeQueryHandler(
             donation.IsSurplus ? donation.SurplusResolution.ToString() : null,
             donation.IsSurplusAwaitingDecision
                 ? DonationQueueConversion.SurplusOptions : null,
-            donation.SurplusIntendedCaseId);
+            donation.SurplusIntendedCaseId,
+            NeedsDonorChoice: donation.IsSurplusAwaitingDecision,
+            ReasonCode: donation.IsSurplusAwaitingDecision
+                ? donation.SurplusReason : null,
+            SurplusIntendedCaseTitle: row.SurplusIntendedCaseTitle,
+            TransferMethodKind: donation.TransferMethodKind,
+            Outcome: DonationQueueConversion.OutcomeFor(donation));
     }
 
     // التعهد العيني: كمية واسم بند، ومفيش مبلغ ولا غرض ولا إيصال تحويل.

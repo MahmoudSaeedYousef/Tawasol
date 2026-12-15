@@ -20,10 +20,11 @@ using Xunit;
 
 namespace Tawasol.Tests.Application;
 
-// فائض التأكيد بعد اكتمال الحالة في أي نسبة (مش نطاق طابور آخر
-// ٢٥٪ بس): دفع قبل طلبي والمتبقي ما كفاش = فائض على المنصة بكود
-// دفع وإيصال محفوظ، يتحوّل لحالة تانية مشابهة بموافقة المتبرع
-// مرة واحدة بس، أو يتطلب استرداده ويتابع عند الحكيم بالكود.
+// طلب دفع اترفض بعد اكتمال الحالة في أي نسبة (مش نطاق طابور آخر
+// ٢٥٪ بس): التأكيد العادي نفسه بيتسجل على المنصة بكود مرجعي ثابت
+// محتاج اختيار المتبرع وإيصال محفوظ، يتحوّل لحالة تانية مشابهة
+// باختياره الصريح مرة واحدة بس، أو يتطلب استرداده ويتابع عند
+// الحكيم بالكود. مفيش فائض صامت ولا تحويل من غير اختيار.
 public class SurplusResolutionTests
 {
     private sealed class FakeUnitOfWork : IUnitOfWork
@@ -230,28 +231,33 @@ public class SurplusResolutionTests
         Assert.True(firstResult.IsSuccess);
         Assert.False(Assert.IsType<DonationConfirmationResult>(firstResult).IsSurplus);
 
-        // التأكيد العادي التاني بيترفض لأن الحالة اكتملت قبله،
-        // والموبايل يعرض اختيار «أتممت الدفع بالفعل»/التواصل
-        var normalSecond = await h.Donate.Handle(new DonateCommand(
-            second, 1_000m, h.Case.Id, null, Receipt: Receipt(),
-            TransferMethodId: h.Method.Id), CancellationToken.None);
-        Assert.False(normalSecond.IsSuccess);
-        Assert.Contains(DonationQueueConversion.CaseCompletedCode,
-            normalSecond.Errors!);
-        Assert.Single(h.Donations);
-
+        // التأكيد العادي التاني (من غير alreadyPaid) ما بيترفضش
+        // من غير أثر: بيتسجل طلب دفع محتاج اختيار المتبرع بكود
+        // مرجعي ثابت وبيانات مهيكلة، ومش بيتحول لأي حاجة بصمت.
         var secondResult = await h.Donate.Handle(new DonateCommand(
             second, 1_000m, h.Case.Id, null, Receipt: Receipt(),
-            TransferMethodId: h.Method.Id, AlreadyPaid: true),
-            CancellationToken.None);
+            TransferMethodId: h.Method.Id), CancellationToken.None);
         Assert.True(secondResult.IsSuccess);
         var confirmation = Assert.IsType<DonationConfirmationResult>(secondResult);
         Assert.True(confirmation.IsSurplus);
+        Assert.True(confirmation.NeedsDonorChoice);
+        Assert.Equal("AwaitingDonorChoice", confirmation.Outcome);
         Assert.Equal(DonationQueueConversion.SurplusCaseCompleted,
             confirmation.SurplusReason);
+        Assert.Equal(DonationQueueConversion.SurplusCaseCompleted,
+            confirmation.ReasonCode);
         Assert.Equal("PendingDecision", confirmation.SurplusResolution);
         Assert.Equal(h.Case.Id, confirmation.SurplusIntendedCaseId);
+        Assert.Equal(h.Case.Title, confirmation.SurplusIntendedCaseTitle);
         Assert.Null(confirmation.CaseId);
+        Assert.Equal(1_000m, confirmation.Amount);
+        Assert.Equal("Pending", confirmation.Status);
+        Assert.True(confirmation.HasReceipt);
+        Assert.Equal(h.Method.Id, confirmation.TransferMethodId);
+        Assert.False(string.IsNullOrWhiteSpace(confirmation.ReferenceCode));
+        Assert.Equal(confirmation.ReferenceCode, confirmation.TrackingCode);
+        Assert.Contains(confirmation.ReferenceCode!,
+            confirmation.TrackingPath!);
         Assert.Contains("redirect_with_donor_consent", confirmation.SurplusOptions!);
         Assert.Contains("refund_via_administration", confirmation.SurplusOptions!);
 
@@ -279,40 +285,60 @@ public class SurplusResolutionTests
     }
 
     [Fact]
-    public async Task Surplus_requires_explicit_already_paid_choice_with_receipt()
+    public async Task Amount_exceeding_remaining_is_recorded_awaiting_choice_with_code()
     {
+        // تجاوز المتبقي في التأكيد العادي (إيصال من غير alreadyPaid):
+        // الطلب بيتسجل محتاج اختيار المتبرع بكود، مش خطأ نصي بس،
+        // ومش بيتحول لصدقة عامة ولا حالة تانية بصمت.
         var h = Build();
         var donor = Guid.NewGuid();
-
-        // إيصال لوحده مش فائض: الإيصال إلزامي في التدفق العادي،
-        // وتجاوز المتبقي من غير اختيار صريح خطأ عادي
         var tooMuch = await h.Donate.Handle(new DonateCommand(
             donor, 1_500m, h.Case.Id, null, Receipt: Receipt(),
             TransferMethodId: h.Method.Id), CancellationToken.None);
-        Assert.False(tooMuch.IsSuccess);
-        Assert.Empty(h.Donations);
+        Assert.True(tooMuch.IsSuccess);
+        var confirmation = Assert.IsType<DonationConfirmationResult>(tooMuch);
+        Assert.True(confirmation.NeedsDonorChoice);
+        Assert.Equal("AwaitingDonorChoice", confirmation.Outcome);
+        Assert.Equal(DonationQueueConversion.SurplusAmountExceedsAvailable,
+            confirmation.ReasonCode);
+        Assert.False(string.IsNullOrWhiteSpace(confirmation.ReferenceCode));
+        var recorded = h.Donations.Single();
+        Assert.Null(recorded.CaseId);
+        Assert.Equal(h.Case.Id, recorded.SurplusIntendedCaseId);
+        Assert.Equal(SurplusResolutionStatus.PendingDecision,
+            recorded.SurplusResolution);
+        Assert.False(string.IsNullOrWhiteSpace(recorded.ReceiptUrl));
+        Assert.Equal(0m, h.PendingOn(h.Case.Id));
 
-        // «أتممت الدفع بالفعل» من غير إيصال: برضه مش فائض
-        var noReceipt = await h.Donate.Handle(new DonateCommand(
-            donor, 1_500m, h.Case.Id, null,
-            TransferMethodId: h.Method.Id, AlreadyPaid: true),
-            CancellationToken.None);
-        Assert.False(noReceipt.IsSuccess);
-        Assert.Empty(h.Donations);
+        // من غير إيصال كمان الطلب المرسل بيرجع بكود، ويقدر يرفع
+        // الإيصال بعدين بالكود وهو لسه محتاج اختيار.
+        var h2 = Build();
+        var noReceipt = await h2.Donate.Handle(new DonateCommand(
+            donor, 1_500m, h2.Case.Id, null,
+            TransferMethodId: h2.Method.Id), CancellationToken.None);
+        Assert.True(noReceipt.IsSuccess);
+        var noReceiptConfirmation =
+            Assert.IsType<DonationConfirmationResult>(noReceipt);
+        Assert.True(noReceiptConfirmation.NeedsDonorChoice);
+        Assert.False(noReceiptConfirmation.HasReceipt);
+        Assert.False(string.IsNullOrWhiteSpace(
+            noReceiptConfirmation.ReferenceCode));
+        Assert.True(h2.Donations.Single().CanAttachReceiptByCode);
 
-        // الاختيار الصريح مع الإيصال: فائض بكود وإيصال محفوظ
-        var paid = await h.Donate.Handle(new DonateCommand(
-            donor, 1_500m, h.Case.Id, null, Receipt: Receipt(),
-            TransferMethodId: h.Method.Id, AlreadyPaid: true),
+        // اختيار «أتممت الدفع بالفعل» مع الإيصال لسه شغال زي ما هو
+        var h3 = Build();
+        var paid = await h3.Donate.Handle(new DonateCommand(
+            donor, 1_500m, h3.Case.Id, null, Receipt: Receipt(),
+            TransferMethodId: h3.Method.Id, AlreadyPaid: true),
             CancellationToken.None);
         Assert.True(paid.IsSuccess);
-        var confirmation = Assert.IsType<DonationConfirmationResult>(paid);
-        Assert.True(confirmation.IsSurplus);
+        var paidConfirmation = Assert.IsType<DonationConfirmationResult>(paid);
+        Assert.True(paidConfirmation.IsSurplus);
         Assert.Equal(DonationQueueConversion.SurplusAmountExceedsAvailable,
-            confirmation.SurplusReason);
-        var surplus = h.Donations.Single();
-        Assert.False(string.IsNullOrWhiteSpace(surplus.ReceiptUrl));
-        Assert.Equal(0m, h.PendingOn(h.Case.Id));
+            paidConfirmation.SurplusReason);
+        Assert.False(string.IsNullOrWhiteSpace(
+            h3.Donations.Single().ReceiptUrl));
+        Assert.Equal(0m, h3.PendingOn(h3.Case.Id));
     }
 
     [Fact]

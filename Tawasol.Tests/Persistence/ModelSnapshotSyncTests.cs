@@ -45,7 +45,7 @@ public class ModelSnapshotSyncTests
         var differences = context.GetService<IMigrationsModelDiffer>()
             .GetDifferences(
                 snapshotModel.GetRelationalModel(),
-                context.Model.GetRelationalModel())
+                context.GetService<IDesignTimeModel>().Model.GetRelationalModel())
             .Select(op => op.ToString())
             .ToList();
 

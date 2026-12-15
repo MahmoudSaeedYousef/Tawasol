@@ -104,7 +104,9 @@ public class ApproveCaseCommandHandler(
         foreach (var (_, notification, _, _) in createdNotifications)
         {
             await caseUpdateService.NotifyNotificationCreatedAsync(
-                notification.UserId, notification.Id, notification.Title, notification.Message);
+                notification.UserId, notification.Id, notification.Title, notification.Message,
+                notification.Type, notification.EventKey,
+                notification.SurfaceKey, notification.CaseId);
         }
 
         // الحالة خرجت من طابور الحكيم: العدد المجمّع يتحدّث على طول

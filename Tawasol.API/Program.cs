@@ -504,9 +504,12 @@ app.Services.UseScheduler(scheduler =>
     scheduler.Schedule<DonationConfirmationExpiryJob>()
              .Hourly();
 
-    // كل دقيقة: الإشعارات المؤجلة للهدوء والمجمعة بتتراجع وتتبعت
+    // كل دقيقة: عامل الـoutbox بياخد المستحق (المؤجل للهدوء
+    // والمجمع وإعادة المحاولة) ويراجعه ويبعت ويسجل المحاولة.
+    // منع التداخل عشان دقيقتين ما يبعتوش نفس الصف مرتين.
     scheduler.Schedule<NotificationDispatchJob>()
-             .EveryMinute();
+             .EveryMinute()
+             .PreventOverlapping("notification-dispatch");
 
     // تنضيف جدول سجل الأخطاء مرة كل يوم (المساحة على السيرفر محدودة)
     scheduler.Schedule<LogCleanupJob>()

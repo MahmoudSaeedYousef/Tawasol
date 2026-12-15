@@ -126,7 +126,10 @@ public class PledgeExpirationJob(
         // الشاشة المفتوحة تعرف إن فيه إشعار جديد من غير refresh
         try
         {
-            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message);
+            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message,
+                PushNotificationData.PledgeReminder,
+                $"{PushNotificationData.PledgeReminder}:{pledge.Id}:{(isFinal ? "final" : "first")}",
+                $"confirm:{pledge.Id}", notification.CaseId);
         }
         catch (Exception ex)
         {
@@ -141,6 +144,7 @@ public class PledgeExpirationJob(
                 NotificationRecipientRelation.Pledger,
                 isFinal ? NotificationPriority.Critical : NotificationPriority.Personal,
                 EventKey: $"{PushNotificationData.PledgeReminder}:{pledge.Id}:{(isFinal ? "final" : "first")}",
+                SurfaceKey: $"confirm:{pledge.Id}",
                 ExpiresAtUtc: pledge.CreatedAt.AddHours(CancellationHours),
                 NotificationsEnabled: donor.NotificationsEnabled,
                 Language: donor.PreferredLanguage), ct);

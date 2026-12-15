@@ -152,6 +152,7 @@ public class VerifyDonationCommandHandler(
                         NotificationRecipientRelation.Donor,
                         NotificationPriority.Personal,
                         EventKey: $"{PushNotificationData.DonationVerified}:{donation.Id}",
+                        SurfaceKey: $"result:{donation.Id}",
                         NotificationsEnabled: donor.NotificationsEnabled,
                         Language: donor.PreferredLanguage), ct);
             }
@@ -164,7 +165,9 @@ public class VerifyDonationCommandHandler(
             {
                 await caseUpdateService.NotifyNotificationCreatedAsync(
                     createdNotification.UserId, createdNotification.Id,
-                    createdNotification.Title, createdNotification.Message);
+                    createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
             }
 
             await caseUpdateService.NotifyDonationVerifiedAsync(

@@ -27,4 +27,11 @@ public interface INotificationRepository
     // المستحق عند الموزّع: الأهم الأول.
     Task<List<Notification>> GetDueScheduledAsync(
         DateTime nowUtc, int take, CancellationToken ct = default);
+
+    // سجل التسليم: كل محاولة إرسال من عامل الـoutbox لها صف
+    // بالنتيجة والسبب، للقياس والتشخيص.
+    Task AddDeliveryAttemptAsync(
+        NotificationDeliveryAttempt attempt, CancellationToken ct = default);
+    Task<List<NotificationDeliveryAttempt>> GetDeliveryAttemptsAsync(
+        Guid notificationId, CancellationToken ct = default);
 }

@@ -87,6 +87,7 @@ public class AcceptPledgeCommandHandler(
                         NotificationRecipientRelation.Pledger,
                         NotificationPriority.Personal,
                         EventKey: $"{PushNotificationData.PledgeAccepted}:{pledge.Id}",
+                        SurfaceKey: $"proof:{pledge.Id}",
                         NotificationsEnabled: donor.NotificationsEnabled,
                         Language: donor.PreferredLanguage), ct);
             }
@@ -97,7 +98,9 @@ public class AcceptPledgeCommandHandler(
             {
                 await caseUpdateService.NotifyNotificationCreatedAsync(
                     createdNotification.UserId, createdNotification.Id,
-                    createdNotification.Title, createdNotification.Message);
+                    createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
             }
 
             // اسم المتبرع واسم البند: بيتحطوا في نسخة الحدث اللي بتروح للحكيم

@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
@@ -16,12 +17,9 @@ public class RejectDonationCommandHandler(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
-    // اختياري لاختبارات البناء اليدوي، وDI بيحقنه: الـpush بيعدي
-    // على محرك القرار وتفضيلات المتبرع قبل ما يطلع.
-    ISmartNotificationService? smartNotifications = null,
     IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<RejectDonationCommand, Result<bool>>
 {
@@ -81,64 +79,51 @@ public class RejectDonationCommandHandler(
                     donorNotification = new Notification(
                         donor.Id, text.Title, text.Message, donation.CaseId);
                     await notificationRepository.AddAsync(donorNotification, ct);
+
+                    // قرار المحرك بيتسجل على صف الـoutbox جوه نفس
+                    // الترانزاكشن، ونص الـpush عام من غير سبب ولا
+                    // مبلغ. الإرسال من العامل الخلفي بعد الـcommit
+                    // بس، فمفيش push عن رفض ما اتحفظش.
+                    await smartNotifications.NotifyAsync(
+                        donorNotification, donor.DeviceToken,
+                        new NotificationEventContext(
+                            PushNotificationData.DonationRejected,
+                            NotificationRecipientRelation.Donor,
+                            NotificationPriority.Personal,
+                            EventKey: $"donation_rejected:{donation.Id}",
+                            NotificationsEnabled: donor.NotificationsEnabled,
+                            Language: donor.PreferredLanguage),
+                        ct);
                 }
             }
 
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
 
-            // الـpush والبث بعد الـcommit بس، وفشلهم ما يرجعش رفض اتحفظ:
-            // الإشعار المحفوظ موجود وهيبان أول ما المتبرع يفتح التطبيق.
-            if (donorNotification is not null && donor is not null)
+            // البث بعد الـcommit بس، وفشله ما يرجعش رفض اتحفظ:
+            // الإشعار المحفوظ موجود وهيبان أول ما المتبرع يفتح التطبيق،
+            // والـpush في الـoutbox هيتبعت من العامل الخلفي.
+            try
             {
-                try
-                {
-                    if (smartNotifications is not null)
-                    {
-                        // بقرار المحرك وتفضيلات المتبرع: كتم الشخصي
-                        // أو الهدوء أو الملخص بيحكموه، ونص القفل
-                        // عام من غير سبب ولا مبلغ.
-                        await smartNotifications.NotifyAsync(
-                            donorNotification, donor.DeviceToken,
-                            new NotificationEventContext(
-                                PushNotificationData.DonationRejected,
-                                NotificationRecipientRelation.Donor,
-                                NotificationPriority.Personal,
-                                EventKey: $"{PushNotificationData.DonationRejected}:{donation.Id}",
-                                NotificationsEnabled: donor.NotificationsEnabled,
-                        Language: donor.PreferredLanguage),
-                            ct);
-                    }
-                    else if (!string.IsNullOrEmpty(donor.DeviceToken))
-                    {
-                        var lockScreen = NotificationTemplates.LockScreen(
-                            PushNotificationData.DonationRejected,
-                            donor.PreferredLanguage);
-                        await fcmService.SendNotificationAsync(
-                            donor.DeviceToken,
-                            lockScreen.Title,
-                            lockScreen.Message,
-                            PushNotificationData.For(
-                                donorNotification, PushNotificationData.DonationRejected));
-                    }
-
+                if (donorNotification is not null)
                     await caseUpdateService.NotifyNotificationCreatedAsync(
                         donorNotification.UserId, donorNotification.Id,
-                        donorNotification.Title, donorNotification.Message);
-                }
-                catch
-                {
-                    // الإشعار المحفوظ هو الأصل، والتنبيه طرفي
-                }
+                        donorNotification.Title, donorNotification.Message,
+                        donorNotification.Type, donorNotification.EventKey,
+                        donorNotification.SurfaceKey, donorNotification.CaseId);
+
+                // الطابور نقص واحد: العدد المجمّع عند الحكيم يتحدّث على طول
+                if (reviewQueueNotifier is not null)
+                    await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
+
+                // المبلغ بيتبعت مع الحدث عشان الشريط الطاير يكتب «تعهدك بـ500 اترفض»
+                await caseUpdateService.NotifyDonationRejectedAsync(
+                    donation.CaseId, donation.Id, donation.RejectionReason, donation.DonorId, donation.Amount ?? 0);
             }
-
-            // الطابور نقص واحد: العدد المجمّع عند الحكيم يتحدّث على طول
-            if (reviewQueueNotifier is not null)
-                await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
-
-            // المبلغ بيتبعت مع الحدث عشان الشريط الطاير يكتب «تعهدك بـ500 اترفض»
-            await caseUpdateService.NotifyDonationRejectedAsync(
-                donation.CaseId, donation.Id, donation.RejectionReason, donation.DonorId, donation.Amount ?? 0);
+            catch
+            {
+                // الإشعار المحفوظ هو الأصل، والبث طرفي
+            }
 
             return Result<bool>.Success(true, "تم رفض التعهد، والمبلغ رجع للمتبقي.");
         }

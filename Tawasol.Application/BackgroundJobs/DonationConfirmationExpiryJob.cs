@@ -90,7 +90,10 @@ public class DonationConfirmationExpiryJob(
 
         try
         {
-            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message);
+            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message,
+                PushNotificationData.DonationReminder,
+                $"{PushNotificationData.DonationReminder}:{donation.Id}:{(isFinal ? "final" : "first")}",
+                $"confirm:{donation.Id}", notification.CaseId);
         }
         catch (Exception ex)
         {
@@ -103,6 +106,7 @@ public class DonationConfirmationExpiryJob(
                 NotificationRecipientRelation.Pledger,
                 isFinal ? NotificationPriority.Critical : NotificationPriority.Personal,
                 EventKey: $"{PushNotificationData.DonationReminder}:{donation.Id}:{(isFinal ? "final" : "first")}",
+                SurfaceKey: $"confirm:{donation.Id}",
                 ExpiresAtUtc: donation.ConfirmDeadline,
                 NotificationsEnabled: donor.NotificationsEnabled,
                 Language: donor.PreferredLanguage), ct);
@@ -165,7 +169,10 @@ public class DonationConfirmationExpiryJob(
                 await notificationRepository.AddAsync(notification, ct);
                 await unitOfWork.SaveChangesAsync(ct);
 
-                await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message);
+                await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message,
+                PushNotificationData.DonationExpired,
+                $"{PushNotificationData.DonationExpired}:{donation.Id}",
+                null, notification.CaseId);
 
                 await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
                     new NotificationEventContext(

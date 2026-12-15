@@ -76,7 +76,7 @@ public class IdentityHoldVisibilityTests
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
         var handler = new ReviewIdentityCommandHandler(users.Object, cases.Object, Mock.Of<IPendingFileDeletionRepository>(), Mock.Of<IFileCleanupService>(),
-            Mock.Of<INotificationRepository>(), Mock.Of<IFcmService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
+            Mock.Of<INotificationRepository>(), Mock.Of<ISmartNotificationService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, true, null, Guid.NewGuid()), CancellationToken.None);
@@ -108,7 +108,7 @@ public class IdentityHoldVisibilityTests
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
         var handler = new ReviewIdentityCommandHandler(users.Object, cases.Object, Mock.Of<IPendingFileDeletionRepository>(), Mock.Of<IFileCleanupService>(),
-            Mock.Of<INotificationRepository>(), Mock.Of<IFcmService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
+            Mock.Of<INotificationRepository>(), Mock.Of<ISmartNotificationService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, false, "مش واضحة", Guid.NewGuid()), CancellationToken.None);

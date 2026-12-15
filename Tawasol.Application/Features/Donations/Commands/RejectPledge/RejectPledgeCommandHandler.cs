@@ -92,6 +92,7 @@ public class RejectPledgeCommandHandler(
                     NotificationRecipientRelation.Pledger,
                     NotificationPriority.Personal,
                     EventKey: $"{PushNotificationData.PledgeRejected}:{pledge.Id}",
+                    SurfaceKey: $"returned:{pledge.Id}",
                     NotificationsEnabled: donor.NotificationsEnabled,
                     Language: donor.PreferredLanguage), ct);
         }
@@ -100,7 +101,9 @@ public class RejectPledgeCommandHandler(
         {
             await caseUpdateService.NotifyNotificationCreatedAsync(
                 createdNotification.UserId, createdNotification.Id,
-                createdNotification.Title, createdNotification.Message);
+                createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
         }
 
         if (@case != null && item != null)

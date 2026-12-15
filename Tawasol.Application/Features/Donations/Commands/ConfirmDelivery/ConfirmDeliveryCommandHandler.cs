@@ -225,6 +225,7 @@ public class ConfirmDeliveryCommandHandler(
                         NotificationRecipientRelation.Pledger,
                         NotificationPriority.Personal,
                         EventKey: $"{PushNotificationData.DeliveryConfirmed}:{pledge.Id}:{donor.Id}",
+                        SurfaceKey: $"result:{pledge.Id}",
                         NotificationsEnabled: donor.NotificationsEnabled,
                         Language: donor.PreferredLanguage), ct);
             }
@@ -244,7 +245,9 @@ public class ConfirmDeliveryCommandHandler(
             {
                 await caseUpdateService.NotifyNotificationCreatedAsync(
                     createdNotification.UserId, createdNotification.Id,
-                    createdNotification.Title, createdNotification.Message);
+                    createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
             }
 
             // حدث تسليم لكل تعهد بنصيبه من الكمية، عشان كل متعهد يشوف كميته

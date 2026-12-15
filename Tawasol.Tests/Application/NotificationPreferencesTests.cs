@@ -316,11 +316,11 @@ public class NotificationPreferencesTests
     private sealed class FakeFcm : IFcmService
     {
         public List<(string Title, string Body)> Sent { get; } = new();
-        public Task SendNotificationAsync(string deviceToken, string title, string body,
+        public Task<FcmSendResult> SendNotificationAsync(string deviceToken, string title, string body,
             Dictionary<string, string>? data = null)
         {
             Sent.Add((title, body));
-            return Task.CompletedTask;
+            return Task.FromResult(FcmSendResult.Success("fake"));
         }
     }
 
@@ -349,7 +349,7 @@ public class NotificationPreferencesTests
             .ReturnsAsync(user);
         var fcm = new FakeFcm();
         var service = new SmartNotificationService(
-            EmptyNotifications().Object, fcm, Mock.Of<IUnitOfWork>(),
+            EmptyNotifications().Object, Mock.Of<IUnitOfWork>(),
             NullLogger<SmartNotificationService>.Instance, users.Object);
 
         var notification = new Notification(user.Id, "تبرعك اتأكد", "نص");
@@ -378,7 +378,7 @@ public class NotificationPreferencesTests
             .ReturnsAsync(user);
         var fcm = new FakeFcm();
         var service = new SmartNotificationService(
-            EmptyNotifications().Object, fcm, Mock.Of<IUnitOfWork>(),
+            EmptyNotifications().Object, Mock.Of<IUnitOfWork>(),
             NullLogger<SmartNotificationService>.Instance, users.Object);
 
         var notification = new Notification(user.Id, "تبرعك اتأكد", "نص");

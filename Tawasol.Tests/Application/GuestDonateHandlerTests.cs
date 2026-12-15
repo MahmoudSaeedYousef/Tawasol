@@ -138,7 +138,7 @@ public class GuestDonateHandlerTests
     {
         var h = Build(existingCase: null);
 
-        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.NewGuid(), 500m, "fp"), CancellationToken.None);
+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.NewGuid(), 500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Contains(GuestDonateCommandHandler.CaseNotFound, result.Errors!);

@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Options;
 using Moq;
+using Tawasol.Application.Common.Donations;
+using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Features.Donations.Commands.Donate;
@@ -147,18 +149,30 @@ public class PledgeFlowTests
     }
 
     [Fact]
-    public async Task A_pledge_bigger_than_the_remaining_is_refused()
+    public async Task A_pledge_bigger_than_the_remaining_is_recorded_awaiting_choice_with_code()
     {
+        // طلب دفع أكبر من المتبقي ما بيترفضش من غير أثر: بيتسجل
+        // محتاج اختيار المتبرع بكود مرجعي، ومش بيخصم من الحالة
+        // ولا بيتحول لأي حاجة بصمت.
         var @case = PublishedCase(target: 500m);
         var (handler, donations, _) = Build(@case);
 
         var result = await handler.Handle(Command(@case, 600m), CancellationToken.None);
 
-        Assert.False(result.IsSuccess);
-        Assert.Equal("AMOUNT_EXCEEDS_AVAILABLE", result.Errors!.Single());
-        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Message);
+        Assert.True(result.IsSuccess);
+        var confirmation = Assert.IsType<DonationConfirmationResult>(result);
+        Assert.True(confirmation.NeedsDonorChoice);
+        Assert.Equal("AwaitingDonorChoice", confirmation.Outcome);
+        Assert.Equal(DonationQueueConversion.SurplusAmountExceedsAvailable,
+            confirmation.ReasonCode);
+        Assert.False(string.IsNullOrWhiteSpace(confirmation.ReferenceCode));
+        Assert.Equal(600m, confirmation.Amount);
         Assert.Equal(0m, @case.PledgedAmount);
-        donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
+        donations.Verify(r => r.AddAsync(
+            It.Is<Donation>(d => d.CaseId == null
+                && d.SurplusIntendedCaseId == @case.Id
+                && d.IsSurplusAwaitingDecision),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

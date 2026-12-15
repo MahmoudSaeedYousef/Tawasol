@@ -67,13 +67,17 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
                 Donation = d,
                 CaseTitle = d.CaseId == null
                     ? null
-                    : context.Cases.Where(c => c.Id == d.CaseId).Select(c => c.Title).FirstOrDefault()
+                    : context.Cases.Where(c => c.Id == d.CaseId).Select(c => c.Title).FirstOrDefault(),
+                SurplusIntendedCaseTitle = d.SurplusIntendedCaseId == null
+                    ? null
+                    : context.Cases.Where(c => c.Id == d.SurplusIntendedCaseId).Select(c => c.Title).FirstOrDefault()
             })
             .FirstOrDefaultAsync(ct);
 
         return row is null
             ? null
-            : new Tawasol.Domain.ValueObjects.GuestDonationRow(row.Donation, row.CaseTitle);
+            : new Tawasol.Domain.ValueObjects.GuestDonationRow(
+                row.Donation, row.CaseTitle, row.SurplusIntendedCaseTitle);
     }
 
     public async Task<Donation?> GetTrackedByReferenceCodeAsync(

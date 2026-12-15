@@ -41,7 +41,7 @@ public class DonateCommandHandler(
         var idempotencyKey = IdempotencyKey.Scope($"donate:{request.DonorId}", request.IdempotencyKey);
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
-            return Confirmation(existing);
+            return await ConfirmationAsync(existing, ct);
 
         // إيصال التحويل إلزامي مع تعهد الحالة لما الإعداد يتفتح (مقفول دلوقتي
         // عشان النسخ القديمة من الموبايل ماتتكسرش)
@@ -194,7 +194,7 @@ public class DonateCommandHandler(
                     @case.Id, @case.PledgedAmount, @case.TargetAmount, @case.Title);
             }
 
-            return Confirmation(donation, isSurplus
+            return Confirmation(donation, @case?.Title, isSurplus
                 ? DonationQueueConversion.SurplusMessage(referenceCode, decision!.SurplusReason)
                 : @case is not null
                     ? DonationQueueConversion.TemporaryPendingMessage
@@ -210,7 +210,7 @@ public class DonateCommandHandler(
             await unitOfWork.RollbackTransactionAsync(ct);
             var winner = await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
             if (winner != null)
-                return Confirmation(winner);
+                return await ConfirmationAsync(winner, ct);
             throw;
         }
         catch
@@ -220,11 +220,12 @@ public class DonateCommandHandler(
         }
     }
 
-    // رد التأكيد المهيكل: Data معرّف التبرع زي ما هو، وحقول
-    // الفائض جنبه. إعادة نفس الطلب بمفتاح منع التكرار بترجع
-    // نفس الحقيقة (فائض بكوده) مش رسالة تعهد عادية.
+    // رد التأكيد المهيكل: Data معرّف التبرع زي ما هو، وبيانات
+    // شاشة النجاح/محتاج-اختيار جنبه (مبلغ/حالة/غرض/قناة/كود/
+    // متابعة). إعادة نفس الطلب بمفتاح منع التكرار بترجع نفس
+    // الحقيقة بنفس الكود، مش طلب جديد ولا رسالة تعهد عادية.
     private static DonationConfirmationResult Confirmation(
-        Donation donation, string? message = null)
+        Donation donation, string? caseTitle = null, string? message = null)
     {
         var awaiting = donation.IsSurplusAwaitingDecision;
         return DonationConfirmationResult.Confirmed(
@@ -240,6 +241,25 @@ public class DonateCommandHandler(
             donation.IsSurplus ? donation.SurplusResolution.ToString() : null,
             donation.SurplusIntendedCaseId,
             donation.CaseId,
-            !awaiting);
+            !awaiting)
+            .WithPaymentDetails(
+                donation,
+                DonationQueueConversion.OutcomeFor(donation),
+                awaiting ? null : caseTitle,
+                awaiting ? caseTitle : null);
+    }
+
+    // إعادة إرسال بنفس مفتاح منع التكرار: العناوين بتتقرأ من
+    // الحالة المسجلة/المقصودة عشان الرد يفضل كامل زي أول مرة.
+    private async Task<DonationConfirmationResult> ConfirmationAsync(
+        Donation donation, CancellationToken ct)
+    {
+        var titleCaseId = donation.IsSurplusAwaitingDecision
+            ? donation.SurplusIntendedCaseId
+            : donation.CaseId;
+        var title = titleCaseId.HasValue
+            ? (await caseRepository.GetByIdAsync(titleCaseId.Value, ct))?.Title
+            : null;
+        return Confirmation(donation, title);
     }
 }

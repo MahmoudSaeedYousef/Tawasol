@@ -178,10 +178,11 @@ public class GuestDonateHandlerTests
     }
 
     [Fact]
-    public async Task A_guest_donation_bigger_than_the_remaining_is_refused()
+    public async Task A_guest_donation_bigger_than_the_remaining_is_recorded_awaiting_choice_with_code()
     {
-        // هدف 2000 والمحصّل 1000: المتبقي 1000، وتبرع ضيف 2000 يترفض
-        // في الباك نفسه مش في واجهة التطبيق بس.
+        // هدف 2000 والمحصّل 1000: المتبقي 1000، وطلب دفع ضيف 2000
+        // ما بيترفضش من غير أثر: بيتسجل محتاج اختيار الضيف بكود
+        // مرجعي ثابت في الباك نفسه، ومش بيخصم من الحالة.
         var @case = new Case("عملية قلب", "وصف", null, 2_000m, CaseItemType.Monetary, Guid.NewGuid());
         @case.TransitionTo(CaseStatus.Researched);
         @case.TransitionTo(CaseStatus.Published);
@@ -190,11 +191,22 @@ public class GuestDonateHandlerTests
 
         var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 2_000m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
-        Assert.False(result.IsSuccess);
-        Assert.Contains(GuestDonateCommandHandler.AmountExceedsRemaining, result.Errors!);
-        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Message);
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Data!.NeedsDonorChoice);
+        Assert.Equal("AwaitingDonorChoice", result.Data.Outcome);
+        Assert.Equal("AMOUNT_EXCEEDS_AVAILABLE", result.Data.ReasonCode);
+        Assert.False(string.IsNullOrWhiteSpace(result.Data.ReferenceCode));
+        Assert.Equal(result.Data.ReferenceCode, result.Data.TrackingCode);
+        Assert.Equal(2_000m, result.Data.Amount);
+        Assert.Equal(@case.Id, result.Data.SurplusIntendedCaseId);
+        Assert.Equal(@case.Title, result.Data.SurplusIntendedCaseTitle);
+        Assert.Null(result.Data.CaseId);
         Assert.Equal(0m, @case.PledgedAmount);
-        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
+        h.Donations.Verify(r => r.AddAsync(
+            It.Is<Donation>(d => d.CaseId == null
+                && d.SurplusIntendedCaseId == @case.Id
+                && d.IsSurplusAwaitingDecision),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -208,9 +220,16 @@ public class GuestDonateHandlerTests
 
         var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 1_500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
-        Assert.False(result.IsSuccess);
-        Assert.Contains(GuestDonateCommandHandler.AmountExceedsRemaining, result.Errors!);
-        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
+        // التاني شاف حجز الأول فالمبلغ ما كفاش: طلبه اتسجل بكود
+        // محتاج اختياره، ومش اتحسب على الحالة.
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Data!.NeedsDonorChoice);
+        Assert.Equal("AMOUNT_EXCEEDS_AVAILABLE", result.Data.ReasonCode);
+        Assert.False(string.IsNullOrWhiteSpace(result.Data.ReferenceCode));
+        h.Donations.Verify(r => r.AddAsync(
+            It.Is<Donation>(d => d.CaseId == null
+                && d.SurplusIntendedCaseId == @case.Id),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

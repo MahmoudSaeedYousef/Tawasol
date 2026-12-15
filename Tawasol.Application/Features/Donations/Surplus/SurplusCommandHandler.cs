@@ -321,5 +321,19 @@ public class SurplusCommandHandler(
             donation.SurplusResolvedAtUtc,
             donation.IsSurplusAwaitingDecision
                 ? DonationQueueConversion.SurplusOptions
-                : Array.Empty<string>());
+                : Array.Empty<string>(),
+            Status: donation.Status.ToString(),
+            Outcome: DonationQueueConversion.OutcomeFor(donation),
+            NeedsDonorChoice: donation.IsSurplusAwaitingDecision,
+            ReasonCode: donation.IsSurplusAwaitingDecision
+                ? donation.SurplusReason : null,
+            Purpose: donation.DonationPurpose.ToString(),
+            TransferMethodId: donation.TransferMethodId,
+            TransferMethodKind: donation.TransferMethodKind,
+            HasReceipt: !string.IsNullOrWhiteSpace(donation.ReceiptUrl),
+            CreatedAt: donation.CreatedAt,
+            ReferenceCode: donation.ReferenceCode,
+            TrackingCode: donation.ReferenceCode,
+            TrackingPath: DonationQueueConversion.TrackingPathFor(
+                donation.ReferenceCode));
 }

@@ -33,4 +33,13 @@ public record DonationTrackingDto(
     string? SurplusReason = null,
     string? SurplusResolution = null,
     string[]? SurplusOptions = null,
-    Guid? SurplusIntendedCaseId = null);
+    Guid? SurplusIntendedCaseId = null,
+    // متابعة طلب محتاج اختيار المتبرع بنفس الكود: هل لسه محتاج
+    // اختيار، وسبب عدم التسجيل على الحالة، والحالة المقصودة
+    // بعنوانها، وقناة الدفع، ونتيجة الطلب الحالية.
+    bool NeedsDonorChoice = false,
+    string? ReasonCode = null,
+    string? SurplusIntendedCaseTitle = null,
+    string? TransferMethodKind = null,
+    // PendingHakimConfirmation / AwaitingDonorChoice / اسم الحسم
+    string Outcome = "");

@@ -150,7 +150,7 @@ public class PledgedAmountIncludesPendingTests
     }
 
     [Fact]
-    public async Task The_gate_counts_the_pending_donations_that_the_column_missed()
+    public async Task The_gate_counts_the_pending_donations_that_the_column_missed_and_records_awaiting_choice()
     {
         var @case = PublishedCase(target: 1000m);
         PendingDonation(@case, 900m); // العمود 0، والداتابيز فيها 900
@@ -170,9 +170,17 @@ public class PledgedAmountIncludesPendingTests
         var result = await handler.Handle(
             new DonateCommand(Guid.NewGuid(), 200m, @case.Id, ProofImage: null, TransferMethodId: Channel.Id), CancellationToken.None);
 
-        Assert.False(result.IsSuccess);
-        Assert.Equal("AMOUNT_EXCEEDS_AVAILABLE", result.Errors!.Single());
-        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Message);
-        donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
+        // البوابة شافت المعلّق فالمبلغ ما كفاش: الطلب بيتسجل
+        // محتاج اختيار المتبرع بكود، ومش بيتحسب على الحالة.
+        Assert.True(result.IsSuccess);
+        var confirmation = Assert.IsType<
+            Tawasol.Application.Common.Models.DonationConfirmationResult>(result);
+        Assert.True(confirmation.NeedsDonorChoice);
+        Assert.Equal("AMOUNT_EXCEEDS_AVAILABLE", confirmation.ReasonCode);
+        Assert.False(string.IsNullOrWhiteSpace(confirmation.ReferenceCode));
+        donations.Verify(r => r.AddAsync(
+            It.Is<Donation>(d => d.CaseId == null
+                && d.SurplusIntendedCaseId == @case.Id),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 }

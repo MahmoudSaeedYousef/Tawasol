@@ -76,7 +76,11 @@ public static class DonationQueueConversion
         if (remaining <= 0)
         {
             return hasReceipt
-                ? Make(false, true, SurplusCaseCompleted)
+                ? Make(false, true,
+                    alreadyPaid && own?.Status is DonationQueueEntryStatus.Expired
+                        or DonationQueueEntryStatus.Left
+                        ? SurplusTurnExpired
+                        : SurplusCaseCompleted)
                 : Make(false, false, null, CaseCompletedCode,
                     "الحالة اكتملت بالتعهدات ومستنية تأكيد الحكيم. الدفع مؤقت، ولو التعهد اترفض الحالة هتتفتح تاني وممكن يبقى لك فرصة.");
         }

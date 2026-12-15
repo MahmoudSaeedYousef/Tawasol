@@ -23,7 +23,7 @@ public static class AuthEndpoints
             return Results.Ok(result);
         })
         .WithName("Register")
-        .RequireRateLimiting("fixed");
+        .RequireRateLimiting("auth-register");
 
         group.MapPost("/login", async ([FromBody] LoginCommand command, ISender mediator) =>
         {
@@ -31,14 +31,15 @@ public static class AuthEndpoints
             return Results.Ok(result);
         })
         .WithName("Login")
-        .RequireRateLimiting("fixed");
+        .RequireRateLimiting("auth-login");
 
         group.MapPost("/refresh", async ([FromBody] RefreshTokenCommand command, ISender mediator) =>
         {
             var result = await mediator.Send(command);
             return Results.Ok(result);
         })
-        .WithName("RefreshToken");
+        .WithName("RefreshToken")
+        .RequireRateLimiting("auth-refresh");
 
         // تسجيل الخروج: يُبطل رمز التجديد المرسل. يتطلب توكن دخول صالح.
         group.MapPost("/logout", [Authorize] async ([FromBody] LogoutRequest body, ClaimsPrincipal user, ISender mediator) =>

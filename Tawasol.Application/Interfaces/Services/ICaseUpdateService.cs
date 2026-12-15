@@ -48,7 +48,16 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId);
         // اسم البند للشريط الطاير، و DonorId بيفضل للحكيم وللمتبرع بس.
         Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId, string? itemName = null);
-        Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message);
+        // إشعار محفوظ جديد لصاحبه بس، ومعاه هوية الواقعة الثابتة
+        // (type/eventKey) ومفتاح بانر الرئيسية لنفس الحدث لو موجود
+        // (surfaceKey)، عشان الموبايل يقمع تكرار البادج مع البانر
+        // والشريط لنفس الحدث بس، وما يكتمش حدث مختلف.
+        Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message,
+            string? type = null, string? eventKey = null, string? surfaceKey = null, Guid? caseId = null);
+
+        // حالة بانر الرئيسية اتغيرت على جهاز من أجهزة الحساب:
+        // إشارة إعادة جلب لباقي أجهزة نفس الحساب، معرّف بس.
+        Task NotifyHomeBannerStateChangedAsync(Guid userId) => Task.CompletedTask;
 
         // أحداث إدارية/هوية: معرّفات وحالة بس، والموبايل يعيد التحميل.
         // الهوية: الحكيم وصاحبها بس. مفيش صورة ولا سبب رفض في الحدث.

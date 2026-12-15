@@ -14,6 +14,10 @@ namespace Tawasol.Application.Interfaces.Services;
 /// <item><c>caseId</c>: الحالة المرتبطة لو موجودة.</item>
 /// <item><c>notificationId</c>: الإشعار المحفوظ نفسه، عشان الموبايل
 /// يعلّمه مقروء عند الضغط.</item>
+/// <item><c>eventKey</c>: هوية الواقعة الثابتة (نوع + معرّف الكيان)،
+/// و<c>surfaceKey</c>: مفتاح بانر الرئيسية لنفس الحدث لو له مرشح
+/// بانر، عشان الموبايل يقمع تكرار البادج مع البانر والشريط من
+/// غير ما يكتم حدث مختلف.</item>
 /// </list>
 ///
 /// رفض الحالة بيودّي لقائمة الإشعارات مش للحالة: الحالة المرفوضة ممكن
@@ -57,6 +61,11 @@ public static class PushNotificationData
 
         if (notification.CaseId.HasValue)
             data["caseId"] = notification.CaseId.Value.ToString();
+
+        if (!string.IsNullOrEmpty(notification.EventKey))
+            data["eventKey"] = notification.EventKey;
+        if (!string.IsNullOrEmpty(notification.SurfaceKey))
+            data["surfaceKey"] = notification.SurfaceKey;
 
         return data;
     }

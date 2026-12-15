@@ -251,13 +251,25 @@ public class ReviewQueueNotifier(
             && notification.PushState == NotificationPushState.Scheduled)
             notification.UpdatePushText(title, message);
 
+        // هوية ثابتة لصف الطابور المجمّع: نفس الطابور لنفس الشخص
+        // حدث واحد بيتحدّث مكانه، وطابور الحكيم غير طابور الباحث.
+        // مالوش مرشح بانر، فمفيش SurfaceKey ومفيش قمع بادج.
+        if (notification is not null
+            && notification.EventKey != $"review_queue:{queueKey}")
+        {
+            notification.SetIdentity(pushType, $"review_queue:{queueKey}");
+            changed = true;
+        }
+
         if (changed)
         {
             await unitOfWork.SaveChangesAsync(ct);
 
             // إشارة إعادة تحميل القائمة والبادج عند الموبايل، بعد الحفظ بس.
             await caseUpdateService.NotifyNotificationCreatedAsync(
-                recipient.Id, notification!.Id, notification.Title, notification.Message);
+                recipient.Id, notification!.Id, notification.Title, notification.Message,
+                notification.Type, notification.EventKey,
+                notification.SurfaceKey, notification.CaseId);
         }
 
         if (snapshot.Total == 0 || notification is null) return;

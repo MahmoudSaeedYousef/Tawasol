@@ -142,7 +142,7 @@ public class SmartNotificationService(
             context.Type, context.Priority, context.Relation,
             groupKey, eventKey, context.ExpiresAtUtc,
             pushState, scheduledFor, decision.Reason,
-            context.PushTitle, context.PushBody);
+            context.PushTitle, context.PushBody, context.SurfaceKey);
 
         // نسخة مكررة بصفة تانية: ما تزودش البادج، الحدث وصل مرة.
         if (decision.Reason == NotificationDecisionReasons.DuplicateSameEventOtherRole)

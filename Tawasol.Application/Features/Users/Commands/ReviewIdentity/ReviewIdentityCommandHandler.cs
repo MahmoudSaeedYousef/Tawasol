@@ -107,7 +107,9 @@ public class ReviewIdentityCommandHandler(
         {
             await caseUpdateService.NotifyNotificationCreatedAsync(
                 ownerNotification.UserId, ownerNotification.Id,
-                ownerNotification.Title, ownerNotification.Message);
+                ownerNotification.Title, ownerNotification.Message,
+                ownerNotification.Type, ownerNotification.EventKey,
+                ownerNotification.SurfaceKey, ownerNotification.CaseId);
         }
         catch (Exception ex)
         {

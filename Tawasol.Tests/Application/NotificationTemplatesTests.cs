@@ -169,7 +169,7 @@ public class NotificationTemplatesTests
     }
 
     [Fact]
-    public async Task Smart_service_pushes_lock_screen_text_not_saved_details()
+    public async Task Smart_service_stores_lock_screen_text_not_saved_details()
     {
         // إشعار محفوظ فيه مبلغ وسبب واسم حالة، والمستلم إنجليزي وحرج
         // عشان يطلع فورًا بره الهدوء والسقف: اللي يوصل شاشة القفل
@@ -178,15 +178,6 @@ public class NotificationTemplatesTests
             "en", "Sensitive case name", "secret rejection reason");
         var notification = new Notification(
             Guid.NewGuid(), saved.Title, saved.Message, Guid.NewGuid());
-
-        var pushes = new List<(string Title, string Body)>();
-        var fcm = new Mock<IFcmService>();
-        fcm.Setup(f => f.SendNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<Dictionary<string, string>?>()))
-            .Callback<string, string, string, Dictionary<string, string>?>(
-                (_, title, body, _) => pushes.Add((title, body)))
-            .Returns(Task.CompletedTask);
 
         var repo = new Mock<INotificationRepository>();
         repo.Setup(r => r.GetDecisionContextAsync(
@@ -202,7 +193,7 @@ public class NotificationTemplatesTests
             .ReturnsAsync(1);
 
         var service = new SmartNotificationService(
-            repo.Object, fcm.Object, unitOfWork.Object,
+            repo.Object, unitOfWork.Object,
             NullLogger<SmartNotificationService>.Instance);
 
         await service.NotifyAsync(notification, "device-token",
@@ -212,10 +203,13 @@ public class NotificationTemplatesTests
                 NotificationPriority.Critical,
                 Language: "en"));
 
-        var push = Assert.Single(pushes);
-        Assert.Equal("Update on your case", push.Title);
-        Assert.DoesNotContain("Sensitive case name", push.Title + push.Body);
-        Assert.DoesNotContain("secret rejection reason", push.Title + push.Body);
+        // مفيش إرسال فوري: نص القفل الآمن بيتحفظ على صف الـoutbox
+        // والعامل الخلفي بيبعته بعد الحفظ.
+        Assert.Equal("Update on your case", notification.PushTitle);
+        Assert.DoesNotContain("Sensitive case name",
+            notification.PushTitle + notification.PushBody);
+        Assert.DoesNotContain("secret rejection reason",
+            notification.PushTitle + notification.PushBody);
         // المحفوظ جوه التطبيق محتفظ بالتفاصيل زي ما هي.
         Assert.Contains("Sensitive case name", notification.Message);
         Assert.Contains("secret rejection reason", notification.Message);

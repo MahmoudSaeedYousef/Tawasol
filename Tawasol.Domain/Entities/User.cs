@@ -11,6 +11,11 @@ public class User : IdentityUser<Guid>
     public int Points { get; private set; }
     public int VerifiedDeliveriesCount { get; private set; }
     public string? DeviceToken { get; private set; }
+
+    // سويتش «الإشعارات» في حسابي والإعدادات: تفضيل على الحساب نفسه مش على
+    // الجهاز، فإطفاؤه من أي جهاز بيوقف الـpush عن الحساب كله. الافتراضي
+    // مفعّل، والحسابات القديمة بتاخد true من الـmigration.
+    public bool NotificationsEnabled { get; private set; } = true;
     public bool IsActive { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
@@ -39,6 +44,11 @@ public class User : IdentityUser<Guid>
     public void UpdateDeviceToken(string token)
     {
         DeviceToken = token;
+    }
+
+    public void SetNotificationsEnabled(bool enabled)
+    {
+        NotificationsEnabled = enabled;
     }
 
     // الخروج من جهاز: توكن الإشعارات بيتمسح عشان الجهاز ما يفضلش يستقبل

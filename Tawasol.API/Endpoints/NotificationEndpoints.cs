@@ -3,7 +3,9 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Tawasol.Application.Features.Notifications.Commands.MarkAllNotificationsAsRead;
 using Tawasol.Application.Features.Notifications.Commands.MarkNotificationAsRead;
+using Tawasol.Application.Features.Notifications.Commands.UpdateNotificationPreference;
 using Tawasol.Application.Features.Notifications.Queries.GetMyNotifications;
+using Tawasol.Application.Features.Notifications.Queries.GetNotificationPreference;
 
 namespace Tawasol.API.Endpoints;
 
@@ -38,5 +40,25 @@ public static class NotificationEndpoints
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("MarkAllNotificationsAsRead");
+
+        // تفضيل الإشعارات على الحساب: السويتش في حسابي والإعدادات بيقراه
+        // ويكتبه هنا، وFcmService بيحترمه قبل أي push.
+        group.MapGet("/preference", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new GetNotificationPreferenceQuery(userId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("GetNotificationPreference");
+
+        group.MapPatch("/preference", [Authorize] async (UpdateNotificationPreferenceRequest request, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new UpdateNotificationPreferenceCommand(userId, request.Enabled));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("UpdateNotificationPreference");
     }
 }
+
+public record UpdateNotificationPreferenceRequest(bool Enabled);

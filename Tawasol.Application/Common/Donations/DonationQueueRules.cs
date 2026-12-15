@@ -112,7 +112,12 @@ public static class DonationQueueRules
         var (position, peopleAhead) = PositionOf(liveOrdered, ownEntry);
         var isActive = ownEntry?.Status == DonationQueueEntryStatus.Active;
 
-        var state = isCompleted ? "case_completed"
+        // مهلة صاحب المكان خلصت والحالة اكتملت بحد تاني: الحالة
+        // «منتهي» عشان «أتممت الدفع بالفعل» تفضل متاحة، واكتمال
+        // الحالة بيبان في IsCompleted/المتبقي لباقي النص.
+        var state = ownEntry?.Status == DonationQueueEntryStatus.Expired && isCompleted
+            ? "expired"
+            : isCompleted ? "case_completed"
             : !queueRequired ? "open"
             : ownEntry?.Status switch
             {
@@ -149,7 +154,7 @@ public static class DonationQueueRules
         "waiting" => peopleAhead > 0
             ? $"في {peopleAhead} قدامك بيتبرعوا دلوقتي. استنى دورك، وكل خطوات الدفع مقفولة لحد ما ييجي دورك."
             : "استنى دورك، وكل خطوات الدفع مقفولة لحد ما ييجي دورك.",
-        "expired" => "وقتك خلص. تقدر تستنى دور تاني من آخر الطابور، أو لو أتممت الدفع بالفعل سجّل دفعتك بالإيصال.",
+        "expired" => "مهلة الدفع انتهت. تقدر تحاول الدفع مرة أخرى من آخر الطابور، أو لو أتممت الدفع بالفعل سجّل دفعتك بالإيصال.",
         "left" => "خرجت من الطابور. لو دخلت تاني هتبقى في آخر الطابور.",
         "completed" => "تم تسجيل دفعتك، وهي مؤقتة ومستنية تأكيد الحكيم.",
         "awaiting_confirmation" => "الحالة اكتملت بالتعهدات ومستنية تأكيد الحكيم. الدفع مؤقت، ولو التعهد اترفض الحالة هتتفتح تاني وممكن يبقى لك فرصة.",

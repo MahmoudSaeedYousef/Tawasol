@@ -24,6 +24,13 @@ public class DonationQueueRepository(AppDbContext context) : IDonationQueueRepos
             .OrderBy(e => e.JoinedAtUtc)
             .ToListAsync(ct);
 
+    public Task<DonationQueueEntry?> GetLatestByOwnerAsync(Guid caseId, string ownerKey, CancellationToken ct = default) =>
+        context.DonationQueueEntries.AsNoTracking()
+            .Where(e => e.CaseId == caseId && e.OwnerKey == ownerKey)
+            .OrderByDescending(e => e.JoinedAtUtc)
+            .ThenByDescending(e => e.Id)
+            .FirstOrDefaultAsync(ct);
+
     public async Task<List<Guid>> ListCaseIdsWithLiveEntriesAsync(int take, CancellationToken ct = default) =>
         await context.DonationQueueEntries.AsNoTracking()
             .Where(e => e.Status == DonationQueueEntryStatus.Waiting

@@ -7,7 +7,9 @@ namespace Tawasol.Application.Common.Donations;
 // قرار تأكيد تبرع على حالة في وجود طابور دفع، تحت قفل صف الحالة:
 // فوق عتبة ٢٥٪ مفتوح للكل، عندها أو تحتها اللي عليه الدور بس
 // يدفع، و«أتممت الدفع بالفعل» بالإيصال فائض بكود دفع من غير خصم
-// من متبقي الحالة ولا ضياع للإيصال.
+// من متبقي الحالة ولا ضياع للإيصال. وجود الإيصال لوحده مش فائض:
+// الإيصال إلزامي في التدفق العادي، فالفائض لازم اختيار صريح
+// alreadyPaid، وإلا التبرع اللي ما يلاقيش متبقي بيترفض عادي.
 public static class DonationQueueConversion
 {
     public const string SurplusCaseCompleted = "CASE_COMPLETED";
@@ -40,6 +42,7 @@ public static class DonationQueueConversion
             : await queueRepository.ListLiveByCaseAsync(@case.Id, ct);
         var normalized = DonationQueueRules.Normalize(@case, pendingPledgedAmount, entries, nowUtc);
         var remaining = DonationQueueRules.Remaining(@case, pendingPledgedAmount);
+        var canSurplus = hasReceipt && alreadyPaid;
         var queueRequired = DonationQueueRules.QueueRequired(@case, pendingPledgedAmount)
             && @case.Status == CaseStatus.Published;
 
@@ -67,7 +70,7 @@ public static class DonationQueueConversion
 
         if (@case.Status != CaseStatus.Published)
         {
-            return hasReceipt && @case.IsPublished && !@case.IsAwaitingIdentity
+            return canSurplus && @case.IsPublished && !@case.IsAwaitingIdentity
                 ? Make(false, true, @case.Status == CaseStatus.Fulfilled
                     ? SurplusCaseCompleted : SurplusCaseNotOpen)
                 : Make(false, false, null, CaseCompletedCode, "لا يمكن التبرع إلا على حالة منشورة.");
@@ -75,7 +78,7 @@ public static class DonationQueueConversion
 
         if (remaining <= 0)
         {
-            return hasReceipt
+            return canSurplus
                 ? Make(false, true,
                     alreadyPaid && own?.Status is DonationQueueEntryStatus.Expired
                         or DonationQueueEntryStatus.Left
@@ -89,7 +92,7 @@ public static class DonationQueueConversion
         {
             if (amount <= remaining)
                 return Make(true, false, null);
-            return hasReceipt
+            return canSurplus
                 ? Make(false, true, SurplusAmountExceedsAvailable)
                 : Make(false, false, null, AmountExceedsAvailableCode, AmountExceedsAvailableMessage);
         }
@@ -98,7 +101,7 @@ public static class DonationQueueConversion
         {
             if (amount <= remaining)
                 return Make(true, false, null);
-            return hasReceipt
+            return canSurplus
                 ? Make(false, true, SurplusAmountExceedsAvailable)
                 : Make(false, false, null, AmountExceedsAvailableCode, AmountExceedsAvailableMessage);
         }
@@ -112,7 +115,7 @@ public static class DonationQueueConversion
 
         if (amount > remaining)
         {
-            return hasReceipt
+            return canSurplus
                 ? Make(false, true, SurplusAmountExceedsAvailable)
                 : Make(false, false, null, AmountExceedsAvailableCode,
                     AmountExceedsAvailableMessage);

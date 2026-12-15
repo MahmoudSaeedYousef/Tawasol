@@ -96,6 +96,8 @@ public class DonationQueueTests
             });
         cases.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => id == @case.Id ? @case : null);
+        cases.Setup(r => r.GetWithAttachmentsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => id == @case.Id ? @case : null);
         cases.Setup(r => r.GetSuggestedOpenCaseAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Case?)null);
 
@@ -456,6 +458,49 @@ public class DonationQueueTests
 
         Assert.True(result.IsSuccess);
         Assert.Empty(h.Entries);
+    }
+
+    [Fact]
+    public async Task Two_phones_cannot_both_cover_last_amount_without_already_paid()
+    {
+        // تجربة محمود: هدف ٢٠٠٠ ومستلم ١٠٠٠، فالمتبقي ٥٠٪ والطابور
+        // مش شغال. تليفونين دفعوا ١٠٠٠ بإيصال في نفس اللحظة: واحد بس
+        // يتعهد على الحالة، والتاني يترفض عادي مش فائض صامت، لأن
+        // الإيصال إلزامي في التدفق العادي ومش معناه «أتممت الدفع».
+        var h = Build(target: 2_000m, collected: 1_000m);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+
+        var results = await Task.WhenAll(
+            h.Donate.Handle(new DonateCommand(
+                first, 1_000m, h.Case.Id, null, Receipt: Receipt(),
+                TransferMethodId: h.Method.Id), CancellationToken.None),
+            h.Donate.Handle(new DonateCommand(
+                second, 1_000m, h.Case.Id, null, Receipt: Receipt(),
+                TransferMethodId: h.Method.Id), CancellationToken.None));
+
+        Assert.Single(results, r => r.IsSuccess);
+        var rejected = results.Single(r => !r.IsSuccess);
+        Assert.Contains(DonationQueueConversion.CaseCompletedCode, rejected.Errors!);
+        Assert.Single(h.Donations);
+        Assert.False(h.Donations[0].IsSurplus);
+        Assert.Equal(1_000m, h.Donations
+            .Where(d => d.CaseId == h.Case.Id && d.Status == DonationStatus.Pending)
+            .Sum(d => d.Amount ?? 0));
+
+        // لو التاني كان حوّل فعلاً واختار «أتممت الدفع بالفعل» صراحة،
+        // دفعته تتسجل فائض بكود دفع بدل ما تضيع.
+        var loser = results[0].IsSuccess ? second : first;
+        var surplus = await h.Donate.Handle(new DonateCommand(
+            loser, 1_000m, h.Case.Id, null, Receipt: Receipt(),
+            TransferMethodId: h.Method.Id,
+            AlreadyPaid: true), CancellationToken.None);
+
+        Assert.True(surplus.IsSuccess);
+        var surplusDonation = h.Donations.Single(d => d.IsSurplus);
+        Assert.Null(surplusDonation.CaseId);
+        Assert.Equal(h.Case.Id, surplusDonation.SurplusIntendedCaseId);
+        Assert.Contains(surplusDonation.ReferenceCode!, surplus.Message);
     }
 
     [Fact]

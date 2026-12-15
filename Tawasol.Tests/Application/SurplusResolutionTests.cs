@@ -230,9 +230,20 @@ public class SurplusResolutionTests
         Assert.True(firstResult.IsSuccess);
         Assert.False(Assert.IsType<DonationConfirmationResult>(firstResult).IsSurplus);
 
-        var secondResult = await h.Donate.Handle(new DonateCommand(
+        // التأكيد العادي التاني بيترفض لأن الحالة اكتملت قبله،
+        // والموبايل يعرض اختيار «أتممت الدفع بالفعل»/التواصل
+        var normalSecond = await h.Donate.Handle(new DonateCommand(
             second, 1_000m, h.Case.Id, null, Receipt: Receipt(),
             TransferMethodId: h.Method.Id), CancellationToken.None);
+        Assert.False(normalSecond.IsSuccess);
+        Assert.Contains(DonationQueueConversion.CaseCompletedCode,
+            normalSecond.Errors!);
+        Assert.Single(h.Donations);
+
+        var secondResult = await h.Donate.Handle(new DonateCommand(
+            second, 1_000m, h.Case.Id, null, Receipt: Receipt(),
+            TransferMethodId: h.Method.Id, AlreadyPaid: true),
+            CancellationToken.None);
         Assert.True(secondResult.IsSuccess);
         var confirmation = Assert.IsType<DonationConfirmationResult>(secondResult);
         Assert.True(confirmation.IsSurplus);
@@ -241,8 +252,8 @@ public class SurplusResolutionTests
         Assert.Equal("PendingDecision", confirmation.SurplusResolution);
         Assert.Equal(h.Case.Id, confirmation.SurplusIntendedCaseId);
         Assert.Null(confirmation.CaseId);
-        Assert.Contains("redirect_to_similar_case", confirmation.SurplusOptions!);
-        Assert.Contains("request_refund", confirmation.SurplusOptions!);
+        Assert.Contains("redirect_with_donor_consent", confirmation.SurplusOptions!);
+        Assert.Contains("refund_via_administration", confirmation.SurplusOptions!);
 
         var surplus = h.Donations.Single(d => d.IsSurplus);
         Assert.Equal(surplus.ReferenceCode, confirmation.PaymentCode);
@@ -268,22 +279,30 @@ public class SurplusResolutionTests
     }
 
     [Fact]
-    public async Task Exceeding_without_paid_evidence_is_error_but_already_paid_is_surplus()
+    public async Task Surplus_requires_explicit_already_paid_choice_with_receipt()
     {
         var h = Build();
         var donor = Guid.NewGuid();
 
-        // من غير إيصال ولا «أتممت الدفع»: مفيش دليل دفع، خطأ عادي
+        // إيصال لوحده مش فائض: الإيصال إلزامي في التدفق العادي،
+        // وتجاوز المتبقي من غير اختيار صريح خطأ عادي
         var tooMuch = await h.Donate.Handle(new DonateCommand(
-            donor, 1_500m, h.Case.Id, null,
+            donor, 1_500m, h.Case.Id, null, Receipt: Receipt(),
             TransferMethodId: h.Method.Id), CancellationToken.None);
         Assert.False(tooMuch.IsSuccess);
         Assert.Empty(h.Donations);
 
-        // «أتممت الدفع بالفعل» من غير إيصال مرفق: فائض بكود،
-        // والإيصال يترفع بعدها بالكود بدل ما الدفعة تضيع
-        var paid = await h.Donate.Handle(new DonateCommand(
+        // «أتممت الدفع بالفعل» من غير إيصال: برضه مش فائض
+        var noReceipt = await h.Donate.Handle(new DonateCommand(
             donor, 1_500m, h.Case.Id, null,
+            TransferMethodId: h.Method.Id, AlreadyPaid: true),
+            CancellationToken.None);
+        Assert.False(noReceipt.IsSuccess);
+        Assert.Empty(h.Donations);
+
+        // الاختيار الصريح مع الإيصال: فائض بكود وإيصال محفوظ
+        var paid = await h.Donate.Handle(new DonateCommand(
+            donor, 1_500m, h.Case.Id, null, Receipt: Receipt(),
             TransferMethodId: h.Method.Id, AlreadyPaid: true),
             CancellationToken.None);
         Assert.True(paid.IsSuccess);
@@ -292,7 +311,7 @@ public class SurplusResolutionTests
         Assert.Equal(DonationQueueConversion.SurplusAmountExceedsAvailable,
             confirmation.SurplusReason);
         var surplus = h.Donations.Single();
-        Assert.True(surplus.CanAttachReceiptByCode);
+        Assert.False(string.IsNullOrWhiteSpace(surplus.ReceiptUrl));
         Assert.Equal(0m, h.PendingOn(h.Case.Id));
     }
 
@@ -391,7 +410,8 @@ public class SurplusResolutionTests
         var deviceHash = GuestFingerprint.ComputeDevice("device-1");
         var guest = await h.Guest.Handle(new GuestDonateWithReceiptCommand(
             h.Case.Id, 1_000m, "fp", Receipt(),
-            TransferMethodId: h.Method.Id, GuestDeviceHash: deviceHash),
+            TransferMethodId: h.Method.Id, AlreadyPaid: true,
+            GuestDeviceHash: deviceHash),
             CancellationToken.None);
         Assert.True(guest.IsSuccess);
         Assert.True(guest.Data!.IsSurplus);

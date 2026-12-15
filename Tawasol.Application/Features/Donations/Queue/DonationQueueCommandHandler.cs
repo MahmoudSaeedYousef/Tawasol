@@ -229,6 +229,44 @@ public class DonationQueueCommandHandler(
 
     public async Task<DonationQueueOutcome> Handle(GetDonationQueueStatusQuery request, CancellationToken ct)
     {
+        // قراءة الحالة بتتكرر بالـpolling، فمش لازم تاخد قفل صف الحالة
+        // (UPDLOCK) وتزاحم التبرع نفسه لو مفيش انتهاء/ترقية دور محتاجة
+        // تتكتب. المسار السريع قراءة بس، وأي تغيير محتاج تطبيع بيقع
+        // للمسار المقفول تحت، وجوب الانتهاء بيحرك الطابور كل ١٥ ثانية.
+        var lightCase = await caseRepository.GetWithAttachmentsAsync(request.CaseId, ct);
+        if (lightCase is not null)
+        {
+            if (!request.IsHakim && (lightCase.IsAwaitingIdentity || !lightCase.IsPublished))
+                return DonationQueueOutcome.Fail(CaseNotFound, "الحالة مش موجودة.");
+            var lightPending = await donationRepository.SumPendingByCaseAsync(lightCase.Id, ct);
+            lightCase.SetPledgedAmount(lightPending);
+            var lightNow = NowUtc();
+            var lightEntries = DonationQueueRules.Ordered(
+                (await queueRepository.ListLiveByCaseAsync(lightCase.Id, ct))
+                .Where(e => e.IsLive));
+            var lightRemaining = DonationQueueRules.Remaining(lightCase, lightPending);
+            var lightQueueRequired = DonationQueueRules.QueueRequired(lightCase, lightPending)
+                && lightCase.Status == CaseStatus.Published;
+            var needsNormalize =
+                (lightEntries.Count > 0 && !lightQueueRequired)
+                || lightEntries.Any(e => e.IsTurnExpiredAt(lightNow) || e.IsStaleAt(lightNow))
+                || (lightRemaining <= 0
+                    && lightEntries.Any(e => e.Status == DonationQueueEntryStatus.Active))
+                || (lightQueueRequired && lightRemaining > 0
+                    && !lightEntries.Any(e => e.Status == DonationQueueEntryStatus.Active)
+                    && lightEntries.Any(e => e.Status == DonationQueueEntryStatus.Waiting));
+            if (!needsNormalize)
+            {
+                var lightOwn = (request.DonorId.HasValue
+                        || !string.IsNullOrWhiteSpace(request.GuestDeviceHash))
+                    ? lightEntries.FirstOrDefault(
+                        e => e.IsOwnedBy(request.DonorId, request.GuestDeviceHash))
+                    : null;
+                return DonationQueueOutcome.Ok(await BuildStatusAsync(
+                    lightCase, lightPending, lightEntries, lightOwn, lightNow, ct));
+            }
+        }
+
         await unitOfWork.BeginTransactionAsync(ct);
         try
         {

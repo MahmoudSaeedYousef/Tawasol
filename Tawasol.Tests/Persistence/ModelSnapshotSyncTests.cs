@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Tawasol.Domain.Entities;
 using Tawasol.Infrastructure.Persistence;
@@ -36,8 +37,9 @@ public class ModelSnapshotSyncTests
     {
         using var context = NewContext();
 
-        var snapshotModel = context.GetService<IMigrationsAssembly>()
-            .ModelSnapshot!.Model;
+        var snapshotModel = context.GetService<IModelRuntimeInitializer>()
+            .Initialize(((IMutableModel)context.GetService<IMigrationsAssembly>()
+                .ModelSnapshot!.Model).FinalizeModel());
         var differences = context.GetService<IMigrationsModelDiffer>()
             .GetDifferences(
                 snapshotModel.GetRelationalModel(),

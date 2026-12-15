@@ -33,6 +33,12 @@ public class CaseConfiguration : IEntityTypeConfiguration<Case>
         builder.Property(c => c.CollectedAmount)
             .HasColumnType("decimal(18,2)");
 
+        // نفس دقة عمود PledgedAmount في الـmigration والـsnapshot؛
+        // من غيرها الموديل بيختلف عن الـsnapshot وMigrateAsync بيقف
+        // عند الإقلاع بـPendingModelChangesWarning.
+        builder.Property(c => c.PledgedAmount)
+            .HasPrecision(18, 2);
+
         builder.Property(c => c.Status)
             .HasConversion<string>()
             .HasMaxLength(30);

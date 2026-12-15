@@ -17,12 +17,17 @@ public class TransferMethodConfiguration : IEntityTypeConfiguration<TransferMeth
             .IsRequired()
             .HasMaxLength(32);
 
-        // الرقم نص: الأصفار البادئة جزء من الرقم
+        // الرقم نص: الأصفار البادئة جزء من الرقم، ولإنستاباي ممكن يكون
+        // يوزرنيم/IPA أطول من رقم موبايل
         builder.Property(x => x.Number)
             .IsRequired()
-            .HasMaxLength(32);
+            .HasMaxLength(64);
 
         builder.Property(x => x.RecipientName)
+            .HasMaxLength(120);
+
+        // كلمة/تعليمة الملاحظة الاختيارية لخانة ملاحظة التحويل
+        builder.Property(x => x.NoteInstruction)
             .HasMaxLength(120);
 
         // استعلام الصفحة العامة: المفعّل بس بترتيب العرض

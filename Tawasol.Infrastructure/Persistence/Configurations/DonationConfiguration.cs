@@ -23,5 +23,16 @@ public class DonationConfiguration : IEntityTypeConfiguration<Donation>
             .WithMany()
             .HasForeignKey(x => x.DonorId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // قناة الدفع المختارة قبل التحويل (اختيارية): المعرّف مربوط بطريقة
+        // التحويل، والنوع snapshot وقت التبرع عشان يفضل باين للحكيم حتى لو
+        // الطريقة اتعدلت أو اتوقفت بعدين
+        builder.Property(x => x.TransferMethodKind)
+            .HasMaxLength(32);
+
+        builder.HasOne<TransferMethod>()
+            .WithMany()
+            .HasForeignKey(x => x.TransferMethodId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

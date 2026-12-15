@@ -34,4 +34,10 @@ public class PendingDonationDto
 
     // وقت التمديد لو اتمدد (التمديد مرة واحدة)
     public DateTime? ExtendedAt { get; set; }
+
+    // قناة الدفع اللي المتبرع اختارها قبل التحويل: المعرّف ونوعها snapshot
+    // وقت التبرع، عشان الحكيم يطابق التحويل على القناة الصح.
+    // null = تبرع قديم من غير اختيار قناة.
+    public Guid? TransferMethodId { get; set; }
+    public string? TransferMethodKind { get; set; }
 }

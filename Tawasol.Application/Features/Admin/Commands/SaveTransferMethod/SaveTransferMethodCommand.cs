@@ -11,4 +11,5 @@ public record SaveTransferMethodCommand(
     string Number,
     string? RecipientName,
     int DisplayOrder,
-    Guid? ActorId) : IRequest<Result<TransferMethodDto>>;
+    Guid? ActorId,
+    string? NoteInstruction = null) : IRequest<Result<TransferMethodDto>>;

@@ -127,7 +127,9 @@ public class GetAdminDonationsQueryHandler(
                 ReceiptContentType = donation.ReceiptContentType,
                 CreatedAt = donation.CreatedAt,
                 ExpiresAt = donation.ConfirmDeadline,
-                RejectReason = donation.RejectionReason
+                RejectReason = donation.RejectionReason,
+                TransferMethodId = donation.TransferMethodId,
+                TransferMethodKind = donation.TransferMethodKind
             });
         }
 

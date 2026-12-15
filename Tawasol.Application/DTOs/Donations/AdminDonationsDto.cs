@@ -42,6 +42,11 @@ public class AdminDonationItemDto
     public DateTime CreatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
     public string? RejectReason { get; set; }
+
+    // قناة الدفع اللي المتبرع اختارها قبل التحويل: المعرّف ونوعها snapshot
+    // وقت التبرع. null = تبرع قديم من غير اختيار قناة.
+    public Guid? TransferMethodId { get; set; }
+    public string? TransferMethodKind { get; set; }
 }
 
 /// <summary>

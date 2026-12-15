@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 
 namespace Tawasol.Infrastructure.Persistence.Configurations;
 
@@ -50,6 +51,13 @@ public class DonationConfiguration : IEntityTypeConfiguration<Donation>
         // بيخلي قائمة الفائض عند الحكيم سريعة.
         builder.Property(x => x.SurplusReason)
             .HasMaxLength(64);
+
+        // مصير الفائض بالاسم زي باقي الحالات، ووقت طلب الاسترداد
+        // والحسم عشان الحكيم يتابع الفائض بكود الدفع لحد ما يقفل.
+        builder.Property(x => x.SurplusResolution)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(SurplusResolutionStatus.None);
 
         // من غير فهرس على Status: فهرس عليه بيغيّر نوع عموده
         // لـnvarchar(450) في موديل EF، وقائمة المعلّقة بتتقرأ كلها أصلاً.

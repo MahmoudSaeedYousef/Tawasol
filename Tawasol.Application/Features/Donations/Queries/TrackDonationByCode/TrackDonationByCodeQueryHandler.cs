@@ -1,4 +1,5 @@
 using MediatR;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Domain.Enums;
@@ -77,7 +78,13 @@ public class TrackDonationByCodeQueryHandler(
             hoursLeft,
             // زر «ارفع الإيصال» بيظهر بنفس شرط السيرفر بالظبط: مالي، لسه
             // مستني المراجعة، ومفيش إيصال مرفوع
-            donation.CanAttachReceiptByCode);
+            donation.CanAttachReceiptByCode,
+            donation.IsSurplusAwaitingDecision,
+            donation.IsSurplusAwaitingDecision ? donation.SurplusReason : null,
+            donation.IsSurplus ? donation.SurplusResolution.ToString() : null,
+            donation.IsSurplusAwaitingDecision
+                ? DonationQueueConversion.SurplusOptions : null,
+            donation.SurplusIntendedCaseId);
     }
 
     // التعهد العيني: كمية واسم بند، ومفيش مبلغ ولا غرض ولا إيصال تحويل.

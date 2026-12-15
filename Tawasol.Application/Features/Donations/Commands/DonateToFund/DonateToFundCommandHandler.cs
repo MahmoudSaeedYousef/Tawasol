@@ -43,7 +43,7 @@ public class DonateToFundCommandHandler(
         var idempotencyKey = IdempotencyKey.Scope($"donate:{request.DonorId}", request.IdempotencyKey);
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
-            return Result<Guid>.Success(existing.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
+            return Confirmation(existing);
 
         // إيصال التحويل إلزامي مع التعهد على حالة لما الإعداد يتفتح
         if (request.CaseId.HasValue
@@ -190,7 +190,7 @@ public class DonateToFundCommandHandler(
                     @case.Id, @case.PledgedAmount, @case.TargetAmount, @case.Title);
             }
 
-            return Result<Guid>.Success(donation.Id, isSurplus
+            return Confirmation(donation, isSurplus
                 ? DonationQueueConversion.SurplusMessage(referenceCode, decision!.SurplusReason)
                 : @case is not null
                     ? DonationQueueConversion.TemporaryPendingMessage
@@ -206,7 +206,7 @@ public class DonateToFundCommandHandler(
             await unitOfWork.RollbackTransactionAsync(ct);
             var winner = await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
             if (winner != null)
-                return Result<Guid>.Success(winner.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
+                return Confirmation(winner);
             throw;
         }
         catch
@@ -214,5 +214,28 @@ public class DonateToFundCommandHandler(
             await unitOfWork.RollbackTransactionAsync(ct);
             throw;
         }
+    }
+
+    // رد التأكيد المهيكل: Data معرّف التبرع زي ما هو، وحقول
+    // الفائض جنبه. إعادة نفس الطلب بمفتاح منع التكرار بترجع
+    // نفس الحقيقة (فائض بكوده) مش رسالة تعهد عادية.
+    private static DonationConfirmationResult Confirmation(
+        Donation donation, string? message = null)
+    {
+        var awaiting = donation.IsSurplusAwaitingDecision;
+        return DonationConfirmationResult.Confirmed(
+            donation.Id,
+            message ?? (awaiting
+                ? DonationQueueConversion.SurplusMessage(
+                    donation.ReferenceCode, donation.SurplusReason)
+                : "تم تسجيل تعهدك، ومستني تأكيد الحكيم."),
+            awaiting,
+            donation.ReferenceCode,
+            awaiting ? donation.SurplusReason : null,
+            awaiting ? DonationQueueConversion.SurplusOptions : null,
+            donation.IsSurplus ? donation.SurplusResolution.ToString() : null,
+            donation.SurplusIntendedCaseId,
+            donation.CaseId,
+            !awaiting);
     }
 }

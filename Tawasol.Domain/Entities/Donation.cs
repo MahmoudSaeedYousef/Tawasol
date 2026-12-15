@@ -127,8 +127,25 @@ public class Donation
     public Guid? SurplusIntendedCaseId { get; private set; }
 
     // سبب الفائض بكود ثابت: CASE_COMPLETED / CASE_NOT_OPEN /
-    // AMOUNT_EXCEEDS_AVAILABLE / HOLD_EXPIRED
+    // AMOUNT_EXCEEDS_AVAILABLE / TURN_EXPIRED / NOT_YOUR_TURN
     public string? SurplusReason { get; private set; }
+
+    // مصير الفائض: مستني قرار، اتحوّل لحالة تانية بموافقة المتبرع،
+    // اتطلب استرداده، اتسترد بره التطبيق، أو الحكيم قبله/رفضه.
+    // IsSurplus بيفضل علم تاريخي حتى بعد الحسم، ودي اللي بتقول
+    // لسه مستني قرار ولا اتحسم وإزاي.
+    public SurplusResolutionStatus SurplusResolution { get; private set; }
+        = SurplusResolutionStatus.None;
+    public Guid? SurplusRedirectedToCaseId { get; private set; }
+    public DateTime? SurplusRefundRequestedAtUtc { get; private set; }
+    public DateTime? SurplusResolvedAtUtc { get; private set; }
+
+    // فائض لسه مستني قرار فعلياً (قرار المتبرع أو متابعة الحكيم
+    // لطلب الاسترداد)، ولسه ما اتحسمش بأي شكل.
+    public bool IsSurplusAwaitingDecision =>
+        IsSurplus && Status == DonationStatus.Pending
+        && SurplusResolution is SurplusResolutionStatus.PendingDecision
+            or SurplusResolutionStatus.RefundRequested;
 
     public void MarkAsSurplus(Guid intendedCaseId, string reason)
     {
@@ -140,10 +157,78 @@ public class Donation
         IsSurplus = true;
         SurplusIntendedCaseId = intendedCaseId;
         SurplusReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        SurplusResolution = SurplusResolutionStatus.PendingDecision;
         CaseId = null;
         // فلوس اتحوّلت فعلاً ومستنية قرار الحكيم، مش تعهد بمهلة:
         // مفيش انتهاء تلقائي يرفضها ويضيّع حق المتبرع.
         ConfirmDeadline = null;
+    }
+
+    // تحويل الفائض لحالة تانية بموافقة المتبرع: نفس التبرع ونفس
+    // الإيصال وكود الدفع بيتنقلوا للحالة الجديدة كتعهد معلّق مستني
+    // تأكيد الحكيم، من غير تبرع جديد ولا دفع تاني. مرة واحدة بس:
+    // بعد الحسم بأي شكل مفيش تحويل تاني. فحص متبقي الحالة الجديدة
+    // وطابورها مسؤولية الـhandler تحت قفل صف الحالة.
+    public void RedirectSurplusToCase(Guid targetCaseId, DateTime nowUtc)
+    {
+        EnsureSurplusAwaitingDecision();
+        if (targetCaseId == Guid.Empty)
+            throw new DomainException("الحالة اللي هيتحوّل لها الفائض مطلوبة.");
+
+        CaseId = targetCaseId;
+        SurplusRedirectedToCaseId = targetCaseId;
+        SurplusResolution = SurplusResolutionStatus.Redirected;
+        SurplusResolvedAtUtc = nowUtc;
+        // الفلوس اتحوّلت فعلاً من قبل: مفيش مهلة تأكيد تنتهي
+        // وترفضها، القرار للحكيم بس زي ما كان وهي فائض.
+        ConfirmDeadline = null;
+    }
+
+    // طلب استرداد الفائض: بيتسجل كحالة قابلة للمتابعة عند الحكيم
+    // بكود الدفع، والاسترداد نفسه بيحصل بره التطبيق (مفيش دفع
+    // إلكتروني). تكرار الطلب ما بيغيّرش حاجة ويرجع false.
+    public bool RequestSurplusRefund(DateTime nowUtc)
+    {
+        EnsureSurplusAwaitingDecision();
+        if (SurplusResolution == SurplusResolutionStatus.RefundRequested)
+            return false;
+
+        SurplusResolution = SurplusResolutionStatus.RefundRequested;
+        SurplusRefundRequestedAtUtc = nowUtc;
+        return true;
+    }
+
+    // الحكيم أكّد إن مبلغ الفائض رجع للمتبرع بره التطبيق: السجل
+    // بيقفل Cancelled (مش رفض إيصال) وبيخرج من طابور المراجعة،
+    // وكود الدفع والإيصال بيفضلوا للمراجعة والمطابقة.
+    public void MarkSurplusRefunded(DateTime nowUtc)
+    {
+        EnsureSurplusAwaitingDecision();
+        SurplusResolution = SurplusResolutionStatus.Refunded;
+        SurplusResolvedAtUtc = nowUtc;
+        Status = DonationStatus.Cancelled;
+        RejectionReason = "تم استرداد مبلغ الفائض للمتبرع خارج التطبيق.";
+    }
+
+    // حسم الحكيم المباشر للفائض من طابور المراجعة: الاعتماد
+    // (verify) = قبوله كتبرع عام، والرفض = رفض الإيصال/الطلب.
+    // بيتسجل المصير عشان ما يفضلش «مستني قرار» بعد ما اتحسم.
+    public void ResolveSurplusByHakim(bool accepted, DateTime nowUtc)
+    {
+        if (!IsSurplusAwaitingDecision)
+            return;
+        SurplusResolution = accepted
+            ? SurplusResolutionStatus.AcceptedByHakim
+            : SurplusResolutionStatus.RejectedByHakim;
+        SurplusResolvedAtUtc = nowUtc;
+    }
+
+    private void EnsureSurplusAwaitingDecision()
+    {
+        if (!IsSurplus)
+            throw new DomainException("التبرع ده مش فائض.");
+        if (!IsSurplusAwaitingDecision)
+            throw new DomainException("الفائض ده اتحسم خلاص، وماينفعش يتحسم تاني.");
     }
 
     private Donation() { }

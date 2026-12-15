@@ -16,4 +16,8 @@ public record GuestDonationResponseDto(Guid Id, string ReferenceCode, string Sta
     string? PaymentCode = null,
     string? SurplusReason = null,
     string[]? SurplusOptions = null,
-    bool IsTemporaryPendingConfirmation = true);
+    bool IsTemporaryPendingConfirmation = true,
+    // مصير الفائض الحالي والحالة المقصودة أصلاً، عشان شاشة
+    // الفائض تعرض الاختيارات وتتابع الحسم بنفس الكود.
+    string? SurplusResolution = null,
+    Guid? SurplusIntendedCaseId = null);

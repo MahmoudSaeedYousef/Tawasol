@@ -76,6 +76,9 @@ public class VerifyDonationCommandHandler(
             }
 
             // 3. اعتماد التبرع وتغيير حالته لـ مستلم/مؤكد
+            // فائض مستني قرار واعتماد الحكيم = قبوله كتبرع عام
+            // بنفس الإيصال وكود الدفع، ومصيره بيتسجل قبل الاعتماد.
+            donation.ResolveSurplusByHakim(accepted: true, DateTime.UtcNow);
             donation.Verify(); // ⚡ دي بتخلي الـ Status = DonationStatus.Verified أو Delivered حسب البيزنس بتاعك
 
             // 4. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)

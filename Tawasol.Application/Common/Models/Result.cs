@@ -51,3 +51,50 @@ public class Result<T> : Result
         return new Result<T>(false, message, default, new List<string> { error });
     }
 }
+
+// رد تأكيد تبرع مسجل: Data بيفضل معرّف التبرع زي ما الموبايل
+// الحالي بيقراه، وحقول الفائض بتطلع جنبه في نفس الرد عشان
+// الموبايل يميّز بوضوح إن الدفعة اتسجلت فائض على المنصة بكود
+// دفع (مش على الحالة) وسبب عدم التسجيل على الحالة واختياراته،
+// من غير ما يخمّن من نص الرسالة.
+public class DonationConfirmationResult : Result<Guid>
+{
+    public bool IsSurplus { get; private set; }
+    public string? PaymentCode { get; private set; }
+    public string? ReferenceCode { get; private set; }
+    public string? SurplusReason { get; private set; }
+    public string[]? SurplusOptions { get; private set; }
+    public string? SurplusResolution { get; private set; }
+    public Guid? SurplusIntendedCaseId { get; private set; }
+    public Guid? CaseId { get; private set; }
+    public bool IsTemporaryPendingConfirmation { get; private set; }
+
+    private DonationConfirmationResult(
+        Guid donationId, string message, bool isSurplus,
+        string? paymentCode, string? surplusReason,
+        string[]? surplusOptions, string? surplusResolution,
+        Guid? surplusIntendedCaseId, Guid? caseId,
+        bool isTemporaryPendingConfirmation)
+        : base(true, message, donationId, null)
+    {
+        IsSurplus = isSurplus;
+        PaymentCode = paymentCode;
+        ReferenceCode = paymentCode;
+        SurplusReason = surplusReason;
+        SurplusOptions = surplusOptions;
+        SurplusResolution = surplusResolution;
+        SurplusIntendedCaseId = surplusIntendedCaseId;
+        CaseId = caseId;
+        IsTemporaryPendingConfirmation = isTemporaryPendingConfirmation;
+    }
+
+    public static DonationConfirmationResult Confirmed(
+        Guid donationId, string message, bool isSurplus,
+        string? paymentCode, string? surplusReason,
+        string[]? surplusOptions, string? surplusResolution,
+        Guid? surplusIntendedCaseId, Guid? caseId,
+        bool isTemporaryPendingConfirmation) => new(
+            donationId, message, isSurplus, paymentCode, surplusReason,
+            surplusOptions, surplusResolution, surplusIntendedCaseId,
+            caseId, isTemporaryPendingConfirmation);
+}

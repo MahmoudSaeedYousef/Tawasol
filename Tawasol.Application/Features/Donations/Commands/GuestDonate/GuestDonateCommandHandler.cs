@@ -83,11 +83,13 @@ public class GuestDonateCommandHandler(
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
             return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
                 existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString(),
-                existing.IsSurplus, PaymentCode: existing.ReferenceCode,
-                SurplusReason: existing.SurplusReason,
-                SurplusOptions: existing.IsSurplus ? DonationQueueConversion.SurplusOptions : null,
-                IsTemporaryPendingConfirmation: !existing.IsSurplus),
-                existing.IsSurplus
+                existing.IsSurplusAwaitingDecision, PaymentCode: existing.ReferenceCode,
+                SurplusReason: existing.IsSurplusAwaitingDecision ? existing.SurplusReason : null,
+                SurplusOptions: existing.IsSurplusAwaitingDecision ? DonationQueueConversion.SurplusOptions : null,
+                IsTemporaryPendingConfirmation: !existing.IsSurplusAwaitingDecision,
+                SurplusResolution: existing.IsSurplus ? existing.SurplusResolution.ToString() : null,
+                SurplusIntendedCaseId: existing.SurplusIntendedCaseId),
+                existing.IsSurplusAwaitingDecision
                     ? DonationQueueConversion.SurplusMessage(existing.ReferenceCode, existing.SurplusReason)
                     : DonationQueueConversion.TemporaryPendingMessage);
 
@@ -260,7 +262,9 @@ public class GuestDonateCommandHandler(
                     PaymentCode: donation.ReferenceCode ?? referenceCode,
                     SurplusReason: isSurplus ? decision!.SurplusReason : null,
                     SurplusOptions: isSurplus ? DonationQueueConversion.SurplusOptions : null,
-                    IsTemporaryPendingConfirmation: !isSurplus),
+                    IsTemporaryPendingConfirmation: !isSurplus,
+                    SurplusResolution: isSurplus ? donation.SurplusResolution.ToString() : null,
+                    SurplusIntendedCaseId: donation.SurplusIntendedCaseId),
                 isSurplus
                     ? DonationQueueConversion.SurplusMessage(
                         donation.ReferenceCode ?? referenceCode, decision!.SurplusReason)
@@ -275,10 +279,12 @@ public class GuestDonateCommandHandler(
             if (winner != null)
                 return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
                     winner.Id, winner.ReferenceCode ?? string.Empty, winner.Status.ToString(),
-                    winner.IsSurplus, PaymentCode: winner.ReferenceCode,
-                    SurplusReason: winner.SurplusReason,
-                    SurplusOptions: winner.IsSurplus ? DonationQueueConversion.SurplusOptions : null,
-                    IsTemporaryPendingConfirmation: !winner.IsSurplus));
+                    winner.IsSurplusAwaitingDecision, PaymentCode: winner.ReferenceCode,
+                    SurplusReason: winner.IsSurplusAwaitingDecision ? winner.SurplusReason : null,
+                    SurplusOptions: winner.IsSurplusAwaitingDecision ? DonationQueueConversion.SurplusOptions : null,
+                    IsTemporaryPendingConfirmation: !winner.IsSurplusAwaitingDecision,
+                    SurplusResolution: winner.IsSurplus ? winner.SurplusResolution.ToString() : null,
+                    SurplusIntendedCaseId: winner.SurplusIntendedCaseId));
             throw;
         }
         catch

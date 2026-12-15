@@ -55,6 +55,13 @@ public class AdminDonationItemDto
     public string? SurplusReason { get; set; }
     // كود الدفع على المنصة (نفس الكود المرجعي) لمطابقة الفائض
     public string? PaymentCode { get; set; }
+    // مصير الفائض عند الحكيم: PendingDecision / Redirected /
+    // RefundRequested / Refunded / AcceptedByHakim / RejectedByHakim.
+    // IsSurplus فوق معناها لسه مستني قرار بس، ودي بتقول اتحسم إزاي.
+    public string? SurplusResolution { get; set; }
+    public Guid? SurplusRedirectedToCaseId { get; set; }
+    public DateTime? SurplusRefundRequestedAtUtc { get; set; }
+    public DateTime? SurplusResolvedAtUtc { get; set; }
     // لقطة القناة كاملة وقت التبرع: الرقم/اليوزرنيم واسم المستلم وكلمة
     // الملاحظة زي ما المتبرع شافها، حتى لو الطريقة اتغيرت بعدين.
     public string? TransferMethodNumber { get; set; }

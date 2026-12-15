@@ -146,8 +146,15 @@ public class GuestDonateCommandHandler(
                                 @case, pendingBefore, decision.LiveEntries, "queue_updated"),
                             decision.NewlyActivated);
 
+                    var errorCode = decision.ErrorCode switch
+                    {
+                        DonationQueueConversion.AmountExceedsAvailableCode => AmountExceedsRemaining,
+                        DonationQueueConversion.CaseCompletedCode
+                            when @case.Status != CaseStatus.Published => CaseNotOpen,
+                        _ => decision.ErrorCode ?? DonationQueueConversion.NotYourTurnCode
+                    };
                     return Result<GuestDonationResponseDto>.Failure(
-                        decision.ErrorCode ?? DonationQueueConversion.NotYourTurnCode,
+                        errorCode,
                         decision.ErrorMessage ?? DonationQueueConversion.NotYourTurnMessage);
                 }
 

@@ -45,13 +45,13 @@ public static class NotificationCategories
             case PushNotificationData.DonationExpired:
             case PushNotificationData.DeliveryConfirmed:
             case PushNotificationData.CaseRejected:
+            case PushNotificationData.IdentityApproved:
+            case PushNotificationData.IdentityRejected:
+                return NotificationCategory.Personal;
             case PushNotificationData.CaseReopened:
                 // جمهور الطابور اختار يهتم بالحالة دي بنفسه، فإعادة
                 // فتحها إشعار عام يخضع لتفضيلات العام والسقف والهدوء
                 return NotificationCategory.General;
-            case PushNotificationData.IdentityApproved:
-            case PushNotificationData.IdentityRejected:
-                return NotificationCategory.Personal;
         }
 
         // نوع مش معروف: الأولوية هي الحكم، عشان حدث جديد ما يفلتش

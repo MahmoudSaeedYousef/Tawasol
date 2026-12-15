@@ -106,8 +106,13 @@ public static class DonationQueueConversion
             return Make(false, true, reason);
         }
 
-        if (hasReceipt && amount > remaining)
-            return Make(false, true, SurplusAmountExceedsAvailable);
+        if (amount > remaining)
+        {
+            return hasReceipt
+                ? Make(false, true, SurplusAmountExceedsAvailable)
+                : Make(false, false, null, AmountExceedsAvailableCode,
+                    AmountExceedsAvailableMessage);
+        }
 
         if (suppliedInvalid && queueEntryId.HasValue)
             return Make(false, false, null, QueueEntryInvalidCode,

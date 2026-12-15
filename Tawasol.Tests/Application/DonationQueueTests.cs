@@ -340,8 +340,11 @@ public class DonationQueueTests
             h.Case.Id, joinA.Status.QueueEntryId!.Value, a, null), CancellationToken.None);
         Assert.Equal(expires, beat.Status!.ExpiresAtUtc);
 
-        // صاحب الدور اختفى: الجوب/الصيانة بتنقل الدور من الباك
-        // (المستني بيبعت heartbeat عشان مكانه ما يبقاش stale)
+        // المستني بيبعت heartbeat دورياً عشان مكانه ما يبقاش stale،
+        // وصاحب الدور اختفى فالباك بينقل الدور بعد انتهاء وقته
+        h.Time.Now = h.Time.Now.AddSeconds(50);
+        await h.Queue.Handle(new HeartbeatDonationQueueCommand(
+            h.Case.Id, h.Entries[1].Id, b, null), CancellationToken.None);
         h.Time.Now = expires!.Value.AddSeconds(1);
         var bEntry = h.Entries[1];
         var beatB = await h.Queue.Handle(new HeartbeatDonationQueueCommand(
@@ -361,7 +364,10 @@ public class DonationQueueTests
         h.Time.Now = h.Time.Now.AddSeconds(1);
         var joinB = await h.Queue.Handle(Join(h, b), CancellationToken.None);
 
-        // وقت أ خلص وب دخل وتمم الدفع واكتملت الحالة بالتعهد
+        // ب مستني وبيبعت heartbeat، ووقت أ خلص فب دخل وتمم الدفع
+        h.Time.Now = h.Time.Now.AddSeconds(60);
+        await h.Queue.Handle(new HeartbeatDonationQueueCommand(
+            h.Case.Id, joinB.Status!.QueueEntryId!.Value, b, null), CancellationToken.None);
         h.Time.Now = joinA.Status!.ExpiresAtUtc!.Value.AddSeconds(1);
         await h.Queue.Handle(new HeartbeatDonationQueueCommand(
             h.Case.Id, joinB.Status!.QueueEntryId!.Value, b, null), CancellationToken.None);
@@ -491,6 +497,9 @@ public class DonationQueueTests
 
         h.DonationRepo.Setup(r => r.GetByIdForUpdateAsync(pledge.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(pledge);
+        // استعلام الداتابيز قبل الحفظ لسه شايف التعهد معلّقاً
+        h.DonationRepo.Setup(r => r.SumPendingByCaseAsync(h.Case.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(200m);
 
         var reject = new RejectDonationCommandHandler(
             h.DonationRepo.Object, h.Cases.Object, users.Object,

@@ -36,6 +36,8 @@ public class DonationExpiryJobTests
             .ReturnsAsync(new List<Donation> { donation });
         donations.Setup(r => r.GetByIdForUpdateAsync(donation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(donation);
+        donations.Setup(r => r.SumPendingByCaseAsync(@case.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(donation.Amount ?? 0);
 
         var cases = new Mock<ICaseRepository>();
         cases.Setup(r => r.GetByIdForUpdateAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);

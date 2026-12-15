@@ -130,9 +130,15 @@ public class DonationConfirmationExpiryJob(
             {
                 owningCase = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
 
-                // تبرع الضيف عمره ما دخل في المتعهد بيه، فمفيش حاجة تتحرر منه
-                if (!donation.IsGuestDonation)
-                    owningCase?.ReleasePledge(donation.Amount ?? 0);
+                // تبرع الضيف محجوز في المتعهد بيه زي المسجل، فبيتحرر بنفس
+                // الطريقة. والمزامنة من المعلّق الأول عشان حجز قديم مش في
+                // العمود مايبوّظش التحرير.
+                if (owningCase is not null)
+                {
+                    var pledged = await donationRepository.SumPendingByCaseAsync(owningCase.Id, ct);
+                    owningCase.SetPledgedAmount(pledged);
+                    owningCase.ReleasePledge(donation.Amount ?? 0);
+                }
             }
 
             await unitOfWork.SaveChangesAsync(ct);

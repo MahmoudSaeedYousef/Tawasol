@@ -39,28 +39,50 @@ public class VerifyDonationCommandHandler(
             if (donation.Type != DonationType.Financial)
                 return Result<bool>.Failure("Only financial donations can be verified through this fund flow.");
 
-            // 2. اعتماد التبرع وتغيير حالته لـ مستلم/مؤكد
+            // 2. الحالة الأول (بقفل صف) وفحص تجاوز الهدف قبل أي اعتماد:
+            // تعهد قديم اتعمل قبل حجز الضيف ممكن يعدّي الهدف لو اتعتمد،
+            // فالاعتماد بيترفض والمبلغ يفضل معلّق لحد ما الحكيم يرفضه أو
+            // يتصرف في الفائض بقرار صريح.
+            Case? @case = null;
+            if (donation.CaseId.HasValue)
+            {
+                @case = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
+
+                if (@case is not null && @case.TargetAmount > 0
+                    && @case.CollectedAmount + (donation.Amount ?? 0) > @case.TargetAmount)
+                {
+                    await unitOfWork.RollbackTransactionAsync(ct);
+                    return Result<bool>.Failure(
+                        $"المبلغ أكبر من المتبقي على الحالة ({Math.Max(0, @case.TargetAmount - @case.CollectedAmount)}).");
+                }
+
+                // المتعهد بيه بيتزامن من التبرعات المعلقة (مسجل وضيف) قبل
+                // النقل للمستلم، عشان حجز قديم مش في العمود مايتاكلش من
+                // تعهدات غيره.
+                if (@case is not null)
+                {
+                    var pledged = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
+                    @case.SetPledgedAmount(pledged);
+                }
+            }
+
+            // 3. اعتماد التبرع وتغيير حالته لـ مستلم/مؤكد
             donation.Verify(); // ⚡ دي بتخلي الـ Status = DonationStatus.Verified أو Delivered حسب البيزنس بتاعك
 
-            // 3. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)
+            // 4. تحديث قيمة المبالغ المجمعة للحالة الإنسانية (إن وُجدت)
             decimal collectedAmount = 0;
             Case? fulfilledCase = null;
             // عنوان الحالة بيتبعت مع حدث التبرع عشان الشريط الطاير
             string? caseTitle = null;
             if (donation.CaseId.HasValue)
             {
-                // قفل صف الحالة: تأكيدين متزامنين على نفس الحالة ما يضيعوش مبلغ
-                var @case = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
                 caseTitle = @case?.Title;
                 var wasFulfilled = @case?.Status == CaseStatus.Fulfilled;
 
                 // المبلغ بيتنقل من المتعهد بيه للمستلم، ولو المستلم وصل الهدف
-                // الحالة بتبقى Fulfilled (نفس قاعدة AddContribution).
-                // تبرع الضيف عمره ما دخل في المتعهد بيه، فمينفعش ننقصه منه هنا.
-                if (donation.IsGuestDonation)
-                    @case?.AddContribution(donation.Amount ?? 0);
-                else
-                    @case?.ConfirmPledge(donation.Amount ?? 0);
+                // الحالة بتبقى Fulfilled. تبرع الضيف محجوز في المتعهد بيه زي
+                // المسجل، فبيتنقل بنفس الطريقة ومايتحسبش مرتين في المتبقي.
+                @case?.ConfirmPledge(donation.Amount ?? 0);
                 collectedAmount = @case?.CollectedAmount ?? 0;
 
                 // التحصيل لما يوصل الهدف بيخلّي الحالة Fulfilled، والحدث بيتبعت بعد الـ commit
@@ -68,7 +90,7 @@ public class VerifyDonationCommandHandler(
                     fulfilledCase = @case;
             }
 
-            // 4. إيداع الأموال في الخزنة اللي الغرض بيحددها: الزكاة لخزنة الزكاة
+            // 5. إيداع الأموال في الخزنة اللي الغرض بيحددها: الزكاة لخزنة الزكاة
             // دايماً، والصدقة على حالة لخزنة الحالات، وصدقة من غير حالة لخزنة
             // الصدقة، والتشغيل لخزنة التشغيل. الاختيار في الدومين مش هنا.
             var category = donation.RequiredWallet();
@@ -82,7 +104,7 @@ public class VerifyDonationCommandHandler(
             
             wallet.Deposit(donation.Amount ?? 0);
 
-            // 5. ⚡ الأثر المحاسبي الجديد: كاريشن سطر في دفتر الأستاذ الصامت (Ledger Entry)
+            // 6. ⚡ الأثر المحاسبي الجديد: كاريشن سطر في دفتر الأستاذ الصامت (Ledger Entry)
             var ledgerEntry = new Transaction(
                 walletId: wallet.Id,
                 amount: donation.Amount ?? 0,
@@ -91,7 +113,7 @@ public class VerifyDonationCommandHandler(
             );
             await transactionRepository.AddAsync(ledgerEntry, ct);
             
-            // 6. نظام المكافآت (Gamification) والتنبيهات للمتبرع
+            // 7. نظام المكافآت (Gamification) والتنبيهات للمتبرع
             // تبرع الضيف مالوش حساب: مفيش نقاط ولا إشعار للمتبرع، بس تأكيد التحويل نفسه
             var donor = donation.DonorId.HasValue
                 ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)

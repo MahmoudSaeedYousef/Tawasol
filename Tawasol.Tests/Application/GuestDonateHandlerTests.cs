@@ -32,9 +32,12 @@ public class GuestDonateHandlerTests
         return @case;
     }
 
-    private static Harness Build(Case? existingCase = null, int recentGuestDonations = 0)
+    private static Harness Build(Case? existingCase = null, int recentGuestDonations = 0, decimal pendingSum = 0m)
     {
         var donations = new Mock<IDonationRepository>();
+        donations
+            .Setup(r => r.SumPendingByCaseAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pendingSum);
         donations
             .Setup(r => r.CountGuestDonationsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(recentGuestDonations);
@@ -47,7 +50,7 @@ public class GuestDonateHandlerTests
 
         var cases = new Mock<ICaseRepository>();
         cases
-            .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByIdForUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existingCase);
 
         var files = new Mock<IFileService>();
@@ -81,7 +84,7 @@ public class GuestDonateHandlerTests
         Assert.Equal(6, result.Data!.ReferenceCode.Length);
 
         // مفيش حالة تتقرا أصلاً لما caseId فاضي
-        h.Cases.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        h.Cases.Verify(r => r.GetByIdForUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 
         h.Donations.Verify(r => r.AddAsync(
             It.Is<Donation>(d =>
@@ -106,6 +109,9 @@ public class GuestDonateHandlerTests
         var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
+        // مبلغ الضيف اتحجز في المتعهد بيه لحد قرار الحكيم
+        Assert.Equal(500m, @case.PledgedAmount);
+        Assert.Equal(9_500m, @case.RemainingToPledge);
         h.Donations.Verify(r => r.AddAsync(
             It.Is<Donation>(d => d.CaseId == @case.Id && d.RequiredWallet() == WalletCategory.CasesFund),
             It.IsAny<CancellationToken>()), Times.Once);
@@ -154,6 +160,42 @@ public class GuestDonateHandlerTests
                 && d.ReceiptUrl == "/uploads/receipts/g1.pdf"
                 && d.ReceiptContentType == "application/pdf"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_guest_donation_bigger_than_the_remaining_is_refused()
+    {
+        // هدف 2000 والمحصّل 1000: المتبقي 1000، وتبرع ضيف 2000 يترفض
+        // في الباك نفسه مش في واجهة التطبيق بس.
+        var @case = new Case("عملية قلب", "وصف", null, 2_000m, CaseItemType.Monetary, Guid.NewGuid());
+        @case.TransitionTo(CaseStatus.Researched);
+        @case.TransitionTo(CaseStatus.Published);
+        @case.CollectedAmount = 1_000m;
+        var h = Build(@case);
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 2_000m, "fp"), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(GuestDonateCommandHandler.AmountExceedsRemaining, result.Errors!);
+        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Message);
+        Assert.Equal(0m, @case.PledgedAmount);
+        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_second_guest_donation_sees_the_first_ones_reservation()
+    {
+        // أول ضيف حجز 1000 من هدف 2000، فالتاني مايقدرش يعدّي المتبقي 1000
+        var @case = new Case("عملية قلب", "وصف", null, 2_000m, CaseItemType.Monetary, Guid.NewGuid());
+        @case.TransitionTo(CaseStatus.Researched);
+        @case.TransitionTo(CaseStatus.Published);
+        var h = Build(@case, pendingSum: 1_000m);
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 1_500m, "fp"), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(GuestDonateCommandHandler.AmountExceedsRemaining, result.Errors!);
+        h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

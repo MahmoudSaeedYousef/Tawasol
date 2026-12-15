@@ -96,6 +96,31 @@ public class CasePledgeAccountingTests
     }
 
     [Fact]
+    public void After_a_partial_confirmation_the_remaining_subtracts_the_collected()
+    {
+        // سيناريو محمود بالحرف: هدف 2000، تعهد 1000، الحكيم يقبل،
+        // المتبقي لازم يبقى 1000 ومحاولة تعهد 2000 تترفض.
+        var @case = PublishedCase(target: 2000m);
+        @case.AddPledge(1000m);
+        Assert.Equal(1000m, @case.RemainingToPledge);
+
+        @case.ConfirmPledge(1000m);
+
+        Assert.Equal(1000m, @case.CollectedAmount);
+        Assert.Equal(0m, @case.PledgedAmount);
+        Assert.Equal(1000m, @case.RemainingToPledge);
+        Assert.Throws<DomainException>(() => @case.AddPledge(2000m));
+
+        // ورفض تعهد جديد بيرجّع مبلغه للمتبقي
+        @case.AddPledge(1000m);
+        Assert.Equal(0m, @case.RemainingToPledge);
+        Assert.True(@case.IsAwaitingConfirmation);
+        @case.ReleasePledge(1000m);
+        Assert.Equal(1000m, @case.RemainingToPledge);
+        Assert.False(@case.IsAwaitingConfirmation);
+    }
+
+    [Fact]
     public void Confirming_the_pledges_that_cover_the_target_fulfils_the_case()
     {
         var @case = PublishedCase();

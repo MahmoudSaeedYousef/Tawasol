@@ -34,6 +34,7 @@ public class GuestDonateCommandHandler(
     public const string CaseNotOpen = "CASE_NOT_OPEN";
     public const string AmountOutOfRange = "AMOUNT_OUT_OF_RANGE";
     public const string TooMany = "TOO_MANY_GUEST_DONATIONS";
+    public const string AmountExceedsRemaining = "AMOUNT_EXCEEDS_REMAINING";
     public const string ReceiptInvalid = "RECEIPT_INVALID";
 
     private const int CodeAttempts = 5;
@@ -59,75 +60,118 @@ public class GuestDonateCommandHandler(
 
         // الحالة اختيارية: Guid.Empty (اللي الـendpoint بيبعته لما الطلب ييجي من
         // غير caseId) معناها تبرع عام للصندوق العام، مش حالة غلط.
-        // ولو الحالة جاية، نفس الفحوصات القديمة بالحرف.
+        // ولو الحالة جاية، نفس فحوصات وقواعد المسجل: قفل صف الحالة، فحص
+        // المتبقي، وحجز المبلغ تحت المراجعة عشان الهدف مايتعداش.
         Guid? caseIdOrNull = caseId == Guid.Empty ? null : caseId;
         Case? @case = null;
-        if (caseIdOrNull.HasValue)
+
+        // قفل صف الحالة قبل أي قراءة: تبرعين ضيف في نفس اللحظة ما يعدّوش
+        // هدف الحالة، زي مسار المسجل بالحرف.
+        await unitOfWork.BeginTransactionAsync(ct);
+        try
         {
-            @case = await caseRepository.GetByIdAsync(caseIdOrNull.Value, ct);
-
-            // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
-            if (@case is null || !@case.IsPublished || @case.IsAwaitingIdentity)
-                return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
-
-            // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
-            if (@case.Status != CaseStatus.Published)
-                return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
-        }
-
-        // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
-        if (!string.IsNullOrEmpty(fingerprint))
-        {
-            var since = DateTime.UtcNow.AddHours(-24);
-            var recent = await donationRepository.CountGuestDonationsAsync(fingerprint, since, ct);
-
-            if (recent >= settings.GuestDailyCap)
-                return Result<GuestDonationResponseDto>.Failure(TooMany,
-                    "عدد كبير من التبرعات من نفس الجهاز. جرّب تاني بعد شوية.");
-        }
-
-        // الإيصال (اختياري) بيتحفظ قبل إنشاء التبرع، عشان لو الملف مرفوض
-        // مايتسابش تبرع من غير إيصال. نفس خدمة التخزين ونفس مجلد receipts.
-        SavedFile? savedReceipt = null;
-        if (receipt is not null)
-        {
-            try
+            if (caseIdOrNull.HasValue)
             {
-                // البصمة هي الحكم: النوع والامتداد من محتوى الملف، مش من اسمه
-                // ولا من الـContent-Type (الموبايل بيبعت application/octet-stream).
-                savedReceipt = await fileService.SaveSniffedFileAsync(
-                    receipt.Stream, receipt.FileName, "receipts", ct);
+                @case = await caseRepository.GetByIdForUpdateAsync(caseIdOrNull.Value, ct);
+
+                // الحالة المش موجودة أو الموقوفة عن النشر: 404، عشان ما نأكدش وجودها
+                if (@case is null || !@case.IsPublished || @case.IsAwaitingIdentity)
+                {
+                    await unitOfWork.RollbackTransactionAsync(ct);
+                    return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
+                }
+
+                // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
+                if (@case.Status != CaseStatus.Published)
+                {
+                    await unitOfWork.RollbackTransactionAsync(ct);
+                    return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
+                }
+
+                // المتعهد بيه بيتقرأ من التبرعات المعلقة نفسها (مسجل وضيف)،
+                // والعمود بيتصلح منها، عشان أي حجز قديم مايضيعش من الحساب.
+                var pledged = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
+                @case.SetPledgedAmount(pledged);
+
+                // الحجز نفسه: بيرفض لو المبلغ أكبر من المتبقي (الهدف ناقص
+                // المحصّل والمتعهد بيه)، وبيسجل المبلغ متعهد بيه لحد قرار الحكيم.
+                try
+                {
+                    @case.AddPledge(amount);
+                }
+                catch (DomainException ex)
+                {
+                    await unitOfWork.RollbackTransactionAsync(ct);
+                    return Result<GuestDonationResponseDto>.Failure(AmountExceedsRemaining, ex.Message);
+                }
             }
-            catch (DomainException ex)
+
+            // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
+            if (!string.IsNullOrEmpty(fingerprint))
             {
-                return Result<GuestDonationResponseDto>.Failure(ReceiptInvalid, UploadErrors.ToArabic(ex));
+                var since = DateTime.UtcNow.AddHours(-24);
+                var recent = await donationRepository.CountGuestDonationsAsync(fingerprint, since, ct);
+
+                if (recent >= settings.GuestDailyCap)
+                {
+                    await unitOfWork.RollbackTransactionAsync(ct);
+                    return Result<GuestDonationResponseDto>.Failure(TooMany,
+                        "عدد كبير من التبرعات من نفس الجهاز. جرّب تاني بعد شوية.");
+                }
             }
+
+            // الإيصال (اختياري) بيتحفظ بعد فحص الحجز، عشان طلب مرفوض مايسيبش
+            // ملف يتيم، وقبل إنشاء التبرع عشان لو الملف مرفوض مايتسابش تبرع
+            // من غير إيصال. نفس خدمة التخزين ونفس مجلد receipts.
+            SavedFile? savedReceipt = null;
+            if (receipt is not null)
+            {
+                try
+                {
+                    // البصمة هي الحكم: النوع والامتداد من محتوى الملف، مش من اسمه
+                    // ولا من الـContent-Type (الموبايل بيبعت application/octet-stream).
+                    savedReceipt = await fileService.SaveSniffedFileAsync(
+                        receipt.Stream, receipt.FileName, "receipts", ct);
+                }
+                catch (DomainException ex)
+                {
+                    await unitOfWork.RollbackTransactionAsync(ct);
+                    return Result<GuestDonationResponseDto>.Failure(ReceiptInvalid, UploadErrors.ToArabic(ex));
+                }
+            }
+
+            var referenceCode = await NextFreeReferenceCodeAsync(ct);
+
+            // بصمة الجهاز لوحدها: بتفضل مع التبرع عشان صاحبه يلاقيه في «أثري»
+            // حتى لو عنوان الشبكة اتغير. مفيش هيدر = مفيش بصمة جهاز.
+            var deviceHash = GuestFingerprint.ComputeDevice(
+                httpContextAccessor?.HttpContext?.Request.Headers["X-Device-Id"].FirstOrDefault());
+
+            var donation = Donation.CreateGuest(
+                amount, @case?.Id, referenceCode, fingerprint, guestDeviceHash: deviceHash);
+
+            if (savedReceipt is not null)
+                donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
+
+            await donationRepository.AddAsync(donation, ct);
+            await unitOfWork.SaveChangesAsync(ct);
+            await unitOfWork.CommitTransactionAsync(ct);
+
+            // البث بعد الـ commit بس: الحكيم يعرف إن فيه تبرع ضيف مستني مطابقة
+            // التحويل (من غير أي بيانات شخصية)
+            await caseUpdateService.NotifyDonationPendingCreatedAsync(
+                donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
+
+            return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
+                donation.Id,
+                donation.ReferenceCode ?? referenceCode,
+                donation.Status.ToString()));
         }
-
-        var referenceCode = await NextFreeReferenceCodeAsync(ct);
-
-        // بصمة الجهاز لوحدها: بتفضل مع التبرع عشان صاحبه يلاقيه في «أثري»
-        // حتى لو عنوان الشبكة اتغير. مفيش هيدر = مفيش بصمة جهاز.
-        var deviceHash = GuestFingerprint.ComputeDevice(
-            httpContextAccessor?.HttpContext?.Request.Headers["X-Device-Id"].FirstOrDefault());
-
-        var donation = Donation.CreateGuest(
-            amount, @case?.Id, referenceCode, fingerprint, guestDeviceHash: deviceHash);
-
-        if (savedReceipt is not null)
-            donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
-
-        await donationRepository.AddAsync(donation, ct);
-        await unitOfWork.SaveChangesAsync(ct);
-
-        // الحكيم يعرف إن فيه تبرع ضيف مستني مطابقة التحويل (من غير أي بيانات شخصية)
-        await caseUpdateService.NotifyDonationPendingCreatedAsync(
-            donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
-
-        return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-            donation.Id,
-            donation.ReferenceCode ?? referenceCode,
-            donation.Status.ToString()));
+        catch
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            throw;
+        }
     }
 
     // كود فريد لكل تبرع: بنجرّب كام مرة، والفهرس الفريد على العمود هو الضمان الأخير

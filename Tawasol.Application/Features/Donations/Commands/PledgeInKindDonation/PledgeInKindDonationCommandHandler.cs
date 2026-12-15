@@ -26,7 +26,7 @@ public class PledgeInKindDonationCommandHandler(
         var idempotencyKey = IdempotencyKey.Scope($"pledge:{request.DonorId}", request.IdempotencyKey);
         if (idempotencyKey != null
             && await inKindDonationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
-            return Result<Guid>.Success(winner.Id, "تم تسجيل التعهد، وهو مستني قبول الحكيم.");
+            return Result<Guid>.Success(existing.Id, "تم تسجيل التعهد، وهو مستني قبول الحكيم.");
 
         // قفل صف البند جوه ترانزاكشن قبل قراءة المتاح: تعهدان متزامنان على
         // نفس البند بيتنفذوا واحد ورا التاني، فالتاني بيشوف تعهد الأول

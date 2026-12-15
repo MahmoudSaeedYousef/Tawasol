@@ -28,7 +28,7 @@ public class DonateCommandHandler(
         var idempotencyKey = IdempotencyKey.Scope($"donate:{request.DonorId}", request.IdempotencyKey);
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
-            return Result<Guid>.Success(winner.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
+            return Result<Guid>.Success(existing.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
 
         // إيصال التحويل إلزامي مع تعهد الحالة لما الإعداد يتفتح (مقفول دلوقتي
         // عشان النسخ القديمة من الموبايل ماتتكسرش)

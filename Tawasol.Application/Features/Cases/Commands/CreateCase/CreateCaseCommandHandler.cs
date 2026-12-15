@@ -51,7 +51,7 @@ public class CreateCaseCommandHandler(
         var idempotencyKey = IdempotencyKey.Scope($"case:{request.CreatedBy}", request.IdempotencyKey);
         if (idempotencyKey != null
             && await caseRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existingCase)
-            return Result<CaseResponseDto>.Success(mapper.Map<CaseResponseDto>(winnerCase));
+            return Result<CaseResponseDto>.Success(mapper.Map<CaseResponseDto>(existingCase));
 
         Location? location = null;
         if (request.Latitude != 0 || request.Longitude != 0)

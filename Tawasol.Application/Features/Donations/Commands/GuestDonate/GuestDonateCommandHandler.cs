@@ -59,7 +59,7 @@ public class GuestDonateCommandHandler(
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
             return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-                winner.Id, winner.ReferenceCode ?? string.Empty, winner.Status.ToString()));
+                existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString()));
 
         if (amount < settings.GuestMinAmount || amount > settings.GuestMaxAmount)
             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,

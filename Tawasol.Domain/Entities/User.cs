@@ -16,6 +16,20 @@ public class User : IdentityUser<Guid>
     // الجهاز، فإطفاؤه من أي جهاز بيوقف الـpush عن الحساب كله. الافتراضي
     // مفعّل، والحسابات القديمة بتاخد true من الـmigration.
     public bool NotificationsEnabled { get; private set; } = true;
+
+    // تفضيلات الإشعارات المفصلة على الحساب: كتم لكل تصنيف، ساعات
+    // هدوء بيختارها المستخدم (الافتراضي 12 بالليل ل8 الصبح بتوقيت
+    // القاهرة، وبداية = نهاية معناها الهدوء مقفول)، وفوري أو ملخص.
+    // الحرج مالوش سويتش تصنيف: ما بيُكتمش إلا بالسويتش العام فوق.
+    // كل ده بيحكم الـpush الخارجي بس؛ المحفوظ والبادج دايمًا موجودين.
+    public bool NotificationPersonalEnabled { get; private set; } = true;
+    public bool NotificationRemindersEnabled { get; private set; } = true;
+    public bool NotificationReviewQueueEnabled { get; private set; } = true;
+    public bool NotificationGeneralEnabled { get; private set; } = true;
+    public int NotificationQuietStartHour { get; private set; } = 0;
+    public int NotificationQuietEndHour { get; private set; } = 8;
+    public NotificationDeliveryMode NotificationDeliveryMode { get; private set; }
+        = NotificationDeliveryMode.Instant;
     public bool IsActive { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
@@ -49,6 +63,41 @@ public class User : IdentityUser<Guid>
     public void SetNotificationsEnabled(bool enabled)
     {
         NotificationsEnabled = enabled;
+    }
+
+    // التصنيف ده مسموح له push؟ الحرج دايمًا أيوه من ناحية التصنيف،
+    // والسويتش العام هو اللي ممكن يوقفه.
+    public bool IsNotificationCategoryEnabled(NotificationCategory category) =>
+        category switch
+        {
+            NotificationCategory.Critical => true,
+            NotificationCategory.Personal => NotificationPersonalEnabled,
+            NotificationCategory.Reminders => NotificationRemindersEnabled,
+            NotificationCategory.ReviewQueue => NotificationReviewQueueEnabled,
+            _ => NotificationGeneralEnabled
+        };
+
+    public void SetNotificationPreferences(
+        bool enabled,
+        bool personalEnabled,
+        bool remindersEnabled,
+        bool reviewQueueEnabled,
+        bool generalEnabled,
+        int quietStartHour,
+        int quietEndHour,
+        NotificationDeliveryMode deliveryMode)
+    {
+        if (quietStartHour is < 0 or > 23 || quietEndHour is < 0 or > 23)
+            throw new DomainException("ساعات الهدوء لازم تكون من 0 ل23.");
+
+        NotificationsEnabled = enabled;
+        NotificationPersonalEnabled = personalEnabled;
+        NotificationRemindersEnabled = remindersEnabled;
+        NotificationReviewQueueEnabled = reviewQueueEnabled;
+        NotificationGeneralEnabled = generalEnabled;
+        NotificationQuietStartHour = quietStartHour;
+        NotificationQuietEndHour = quietEndHour;
+        NotificationDeliveryMode = deliveryMode;
     }
 
     // الخروج من جهاز: توكن الإشعارات بيتمسح عشان الجهاز ما يفضلش يستقبل

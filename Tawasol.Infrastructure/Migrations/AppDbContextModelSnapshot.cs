@@ -958,6 +958,27 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<int>("NotificationDeliveryMode")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("NotificationGeneralEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NotificationPersonalEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("NotificationQuietEndHour")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NotificationQuietStartHour")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("NotificationRemindersEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NotificationReviewQueueEnabled")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("NotificationsEnabled")
                         .HasColumnType("bit");
 

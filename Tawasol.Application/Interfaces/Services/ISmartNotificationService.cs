@@ -18,7 +18,11 @@ public sealed record NotificationEventContext(
     bool AlreadySeen = false,
     bool IsStale = false,
     bool NotificationsEnabled = true,
-    bool IsExplicitFollower = false);
+    bool IsExplicitFollower = false,
+    // نص شاشة القفل لو مختلف عن المحفوظ: سبب الرفض كامل جوه
+    // التطبيق، واللي بيطلع بره عام من غير سبب ولا مبلغ.
+    string? PushTitle = null,
+    string? PushBody = null);
 
 /// <summary>
 /// البوابة الوحيدة قبل أي push: كل مسارات الإرسال الحالية بتعدي

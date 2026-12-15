@@ -76,10 +76,18 @@ public static class ReviewQueuePushPolicy
     public static DateTime ToCairo(DateTime utc) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), CairoTimeZone);
 
-    public static bool IsQuietHours(DateTime nowUtc)
+    public static bool IsQuietHours(DateTime nowUtc) =>
+        IsQuietHours(nowUtc, QuietStartHourCairo, QuietEndHourCairo);
+
+    // هدوء المستخدم نفسه: ممكن يعدي نص الليل، وبداية = نهاية
+    // معناها الهدوء مقفول. نفس قاعدة محرك القرار بالظبط.
+    public static bool IsQuietHours(DateTime nowUtc, int quietStartHour, int quietEndHour)
     {
+        if (quietStartHour == quietEndHour) return false;
         var hour = ToCairo(nowUtc).Hour;
-        return hour >= QuietStartHourCairo && hour < QuietEndHourCairo;
+        return quietStartHour < quietEndHour
+            ? hour >= quietStartHour && hour < quietEndHour
+            : hour >= quietStartHour || hour < quietEndHour;
     }
 
     /// <summary>يوم القاهرة اللي بيتحسب عليه سقف الـpush.</summary>
@@ -94,10 +102,25 @@ public static class ReviewQueuePushPolicy
         DateTime nowUtc,
         DateTime? lastPushAtUtc,
         int lastPushedTotal,
-        int pushesToday)
+        int pushesToday) =>
+        ShouldPush(snapshot, nowUtc, lastPushAtUtc, lastPushedTotal, pushesToday,
+            QuietStartHourCairo, QuietEndHourCairo, categoryEnabled: true);
+
+    // نسخة بتفضيلات الحساب: تصنيف طوابير المراجعة المكتوم وهدوء
+    // المستخدم بيوقفوا الـpush، والمحفوظ والبادج بيضلوا فوريين.
+    public static bool ShouldPush(
+        ReviewQueueSnapshot snapshot,
+        DateTime nowUtc,
+        DateTime? lastPushAtUtc,
+        int lastPushedTotal,
+        int pushesToday,
+        int quietStartHour,
+        int quietEndHour,
+        bool categoryEnabled)
     {
+        if (!categoryEnabled) return false;
         if (snapshot.Total <= 0) return false;
-        if (IsQuietHours(nowUtc)) return false;
+        if (IsQuietHours(nowUtc, quietStartHour, quietEndHour)) return false;
         if (pushesToday >= DailyPushCap) return false;
 
         var reachedThreshold = snapshot.Total >= QueueThreshold;

@@ -147,7 +147,8 @@ public class UserIdentityHandlerTests
         cleanup.Setup(c => c.ProcessPendingAsync(It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                .ReturnsAsync(new FileCleanupResult(1, 0));
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object, unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object,
+            Mock.Of<INotificationRepository>(), Mock.Of<IFcmService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
         var reviewer = Guid.NewGuid();
 
         var result = await handler.Handle(new ReviewIdentityCommand(user.Id, true, null, reviewer), CancellationToken.None);
@@ -186,7 +187,8 @@ public class UserIdentityHandlerTests
         cleanup.Setup(c => c.ProcessPendingAsync(It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                .ThrowsAsync(new IOException("storage down"));
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object, unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object,
+            Mock.Of<INotificationRepository>(), Mock.Of<IFcmService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, true, null, Guid.NewGuid()), CancellationToken.None);
@@ -212,7 +214,8 @@ public class UserIdentityHandlerTests
         var pendingDeletions = new Mock<IPendingFileDeletionRepository>();
         var cleanup = new Mock<IFileCleanupService>();
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object, unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object,
+            Mock.Of<INotificationRepository>(), Mock.Of<IFcmService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, false, "الصورة مش واضحة", Guid.NewGuid()), CancellationToken.None);
@@ -239,7 +242,8 @@ public class UserIdentityHandlerTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), Mock.Of<IPendingFileDeletionRepository>(), Mock.Of<IFileCleanupService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), Mock.Of<IPendingFileDeletionRepository>(), Mock.Of<IFileCleanupService>(),
+            Mock.Of<INotificationRepository>(), Mock.Of<IFcmService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, true, null, Guid.NewGuid()), CancellationToken.None);

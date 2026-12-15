@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -14,7 +15,8 @@ public class ApproveCaseCommandHandler(
     INotificationRepository notificationRepository,
     IFcmService fcmService,
     IUnitOfWork unitOfWork,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<ApproveCaseCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(ApproveCaseCommand request, CancellationToken ct)
@@ -33,33 +35,55 @@ public class ApproveCaseCommandHandler(
             .OrderByDescending(r => r.CreatedAt) // ترتيب تنازلي حسب وقت الإنشاء
             .FirstOrDefault();
 
-        Notification? createdNotification = null;
+        // إشعارات النشر المحفوظة بتتحفظ مع النشر نفسه: صاحب الحالة أولًا
+        // (هو صاحب الشأن وكان بيوصله لا شيء)، وباحث آخر تقرير زي ما كان.
+        // نفس الشخص ما يوصلهوش إشعاران، واللي نشر بنفسه ما بيتنبهش.
+        var createdNotifications = new List<(User Recipient, Notification Notification)>();
+        var notifiedUserIds = new HashSet<Guid>();
+
+        if (@case.CreatedBy != request.ApprovedBy)
+        {
+            var owner = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
+            if (owner != null && notifiedUserIds.Add(owner.Id))
+            {
+                var ownerNotification = new Notification(
+                    owner.Id,
+                    "حالتك اتنشرت 🎉",
+                    $"حالتك '{@case.Title}' اتنشرت وبقت متاحة للتبرعات.",
+                    @case.Id);
+                await notificationRepository.AddAsync(ownerNotification, ct);
+                createdNotifications.Add((owner, ownerNotification));
+            }
+        }
 
         if (latestReport != null)
         {
             // لقطنا الـ ResearcherId النظيف من آخر تقرير
             var researcher = await userRepository.GetByIdAsync(latestReport.ResearcherId, ct);
-            if (researcher != null)
+            if (researcher != null && notifiedUserIds.Add(researcher.Id))
             {
                 var title = "تم نشر الحالة بنجاح! 🎉";
                 var message = $"الحالة التي قمت ببحثها ميدانياً '{@case.Title}' أصبحت متاحة الآن للتبرعات.";
-                
-                // حفظ الإشعار في قاعدة البيانات
+
                 var notification = new Notification(researcher.Id, title, message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
-                createdNotification = notification;
-
-                // إرسال الـ Push Notification عبر Firebase FCM في صمت
-                if (!string.IsNullOrEmpty(researcher.DeviceToken))
-                {
-                    await fcmService.SendNotificationAsync(researcher.DeviceToken, title, message,
-                        PushNotificationData.For(notification, PushNotificationData.CasePublished));
-                }
+                createdNotifications.Add((researcher, notification));
             }
         }
 
-        // 4. حفظ كل التغييرات (تحديث الحالة + إضافة الإشعار) في وحدة عمل واحدة
+        // 4. حفظ كل التغييرات (تحديث الحالة + إضافة الإشعارات) في وحدة عمل واحدة
         await unitOfWork.SaveChangesAsync(ct);
+
+        // الـpush بعد الحفظ بس، مش قبله: مفيش تنبيه شبحي عن نشر ما حصلش.
+        foreach (var (recipient, notification) in createdNotifications)
+        {
+            if (!string.IsNullOrEmpty(recipient.DeviceToken))
+            {
+                await fcmService.SendNotificationAsync(
+                    recipient.DeviceToken, notification.Title, notification.Message,
+                    PushNotificationData.For(notification, PushNotificationData.CasePublished));
+            }
+        }
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
             @case.Id, previousStatus, @case.Status.ToString(), request.ApprovedBy, title: @case.Title);
@@ -68,13 +92,17 @@ public class ApproveCaseCommandHandler(
         // يعرف إن فيه حالة جديدة نزلت (الحالة بتتحوّل لـ Published هنا)
         await caseUpdateService.NotifyCasePublishedAsync(@case.Id, @case.Title);
 
-        // إشعار الباحث صاحب آخر تقرير، بعد الحفظ فقط
-        if (createdNotification != null)
+        // إشعارات صاحب الحالة والباحث، بعد الحفظ فقط
+        foreach (var (_, notification) in createdNotifications)
         {
             await caseUpdateService.NotifyNotificationCreatedAsync(
-                createdNotification.UserId, createdNotification.Id, createdNotification.Title, createdNotification.Message);
+                notification.UserId, notification.Id, notification.Title, notification.Message);
         }
-        
+
+        // الحالة خرجت من طابور الحكيم: العدد المجمّع يتحدّث على طول
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
+
         return Result<bool>.Success(true, "Case approved and published successfully.");
     }
 }

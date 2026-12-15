@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -14,7 +15,8 @@ public class RejectCaseCommandHandler(
     INotificationRepository notificationRepository,
     IFcmService fcmService,
     IUnitOfWork unitOfWork,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<RejectCaseCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(RejectCaseCommand request, CancellationToken ct)
@@ -59,6 +61,10 @@ public class RejectCaseCommandHandler(
                 createdNotification.UserId, createdNotification.Id,
                 createdNotification.Title, createdNotification.Message);
         }
+
+        // الحالة خرجت من طابور الحكيم: العدد المجمّع يتحدّث على طول
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
         return Result<bool>.Success(true, "Case rejected successfully.");
     }

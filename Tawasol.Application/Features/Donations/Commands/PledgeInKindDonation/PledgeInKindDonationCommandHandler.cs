@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -18,7 +19,8 @@ public class PledgeInKindDonationCommandHandler(
     IDonationRepository donationRepository,
     IUserRepository userRepository,
     IUnitOfWork unitOfWork,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<PledgeInKindDonationCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(PledgeInKindDonationCommand request, CancellationToken ct)
@@ -137,6 +139,10 @@ public class PledgeInKindDonationCommandHandler(
             item.Name,
             request.Quantity,
             request.IsAnonymous);
+
+        // طابور مراجعة الحكيم: محفوظ وبادج فورًا، وpush مجمّع عند حد أو وقت
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
         return Result<Guid>.Success(donation.Id, "تم تسجيل التعهد، وهو مستني قبول الحكيم.");
     }

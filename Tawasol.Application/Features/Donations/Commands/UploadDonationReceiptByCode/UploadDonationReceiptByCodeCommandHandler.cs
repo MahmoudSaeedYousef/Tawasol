@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Uploads;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
@@ -12,7 +13,8 @@ namespace Tawasol.Application.Features.Donations.Commands.UploadDonationReceiptB
 public class UploadDonationReceiptByCodeCommandHandler(
     IDonationRepository donationRepository,
     IFileService fileService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<UploadDonationReceiptByCodeCommand, Result<string>>
 {
     // أكواد ثابتة، عشان الـendpoint يرد 400/404/409/413/415 برسايل واضحة
@@ -93,6 +95,10 @@ public class UploadDonationReceiptByCodeCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // إيصال الضيف وصل بالكود: التبرع جاهز لمراجعة الحكيم مجمّعًا
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
         return Result<string>.Success(saved.Path, "تم رفع الإيصال.");
     }

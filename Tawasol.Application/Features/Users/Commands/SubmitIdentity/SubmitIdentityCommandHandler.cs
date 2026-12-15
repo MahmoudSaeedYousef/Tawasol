@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.DTOs.Users;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
@@ -16,7 +17,8 @@ public class SubmitIdentityCommandHandler(
     IUserRepository userRepository,
     IFileService fileService,
     IUnitOfWork unitOfWork,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<SubmitIdentityCommand, Result<SubmitIdentityResponseDto>>
 {
     // مجلد خاص لصور البطاقات، منفصل عن receipts وcases
@@ -76,6 +78,10 @@ public class SubmitIdentityCommandHandler(
             fileService.DeleteFile(previousImage);
 
         await caseUpdateService.NotifyIdentitySubmittedAsync(user.Id, user.IdentityStatus.ToString());
+
+        // هوية بانتظار مراجعة الحكيم: محفوظ وبادج فورًا، وpush مجمّع
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
         return Result<SubmitIdentityResponseDto>.Success(
             new SubmitIdentityResponseDto(user.Id, user.IdentityStatus.ToString()));

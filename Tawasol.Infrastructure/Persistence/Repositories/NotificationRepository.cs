@@ -13,4 +13,13 @@ public class NotificationRepository(AppDbContext context) : BaseRepository<Notif
             .OrderByDescending(n => n.CreatedAt)
             .ToListAsync(ct);
     }
+
+    public async Task<Notification?> GetLatestUnreadByTitleAsync(
+        Guid userId, string title, CancellationToken ct = default)
+    {
+        return await Context.Set<Notification>()
+            .Where(n => n.UserId == userId && !n.IsRead && n.Title == title)
+            .OrderByDescending(n => n.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+    }
 }

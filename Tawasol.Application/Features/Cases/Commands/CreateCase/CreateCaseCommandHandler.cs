@@ -5,6 +5,7 @@ using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -18,7 +19,8 @@ public class CreateCaseCommandHandler(
     IMapper mapper,
     IFileService fileService,
     ICaseUpdateService caseUpdateService,
-    IUserRepository userRepository)
+    IUserRepository userRepository,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<CreateCaseCommand, Result<CaseResponseDto>>
 {
     // كود خطأ ثابت، عشان الـendpoint يحوّله لـ403 برسالة واضحة للموبايل
@@ -123,6 +125,11 @@ public class CreateCaseCommandHandler(
         // بث بعد الحفظ فقط
         await caseUpdateService.NotifyCaseCreatedAsync(
             @case.Id, @case.Title, @case.Status.ToString(), @case.CaseType.ToString(), @case.CreatedBy);
+
+        // حالة جديدة في طابور الحكيم (أو هوية صاحبها لو معلّقة عليها):
+        // محفوظ وبادج فورًا، وpush مجمّع عند حد أو وقت
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
         
         var response = mapper.Map<CaseResponseDto>(@case);
         return Result<CaseResponseDto>.Success(response);

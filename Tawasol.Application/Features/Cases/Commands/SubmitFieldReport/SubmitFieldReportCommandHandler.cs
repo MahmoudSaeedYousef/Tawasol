@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Security;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -19,7 +20,8 @@ public class SubmitFieldReportCommandHandler(
     IUnitOfWork unitOfWork,
     IFileService fileService,
     ICaseUpdateService caseUpdateService,
-    IOptions<UploadsOptions> uploadsOptions)
+    IOptions<UploadsOptions> uploadsOptions,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<SubmitFieldReportCommand, Result<bool>>
 {
     // حد الصور من إعدادات Uploads، عشان الفحص يحصل قبل أي كتابة على الديسك
@@ -77,6 +79,10 @@ public class SubmitFieldReportCommandHandler(
                 @case.Id, report.Id, report.IsUrgent, report.Attachments.Count, report.CreatedAt);
             await caseUpdateService.NotifyCaseStatusChangedAsync(
                 @case.Id, previousStatus, @case.Status.ToString(), request.ResearcherId, title: @case.Title);
+
+            // التقرير الميداني وصل: الحالة دخلت طابور قرار الحكيم مجمّعة
+            if (reviewQueueNotifier is not null)
+                await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
             return Result<bool>.Success(true, "Field report submitted successfully.");
         }

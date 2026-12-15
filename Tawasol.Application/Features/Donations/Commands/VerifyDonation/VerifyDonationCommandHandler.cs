@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -18,7 +19,8 @@ public class VerifyDonationCommandHandler(
     IFcmService fcmService,
     IUnitOfWork unitOfWork,
     IPointsService pointsService,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<VerifyDonationCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(VerifyDonationCommand request, CancellationToken ct)
@@ -173,6 +175,10 @@ public class VerifyDonationCommandHandler(
             }
 
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();
+
+            // التبرع خرج من طابور الحكيم: العدد المجمّع يتحدّث على طول
+            if (reviewQueueNotifier is not null)
+                await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
             return Result<bool>.Success(true, "Donation verified, ledger entry recorded, and funds allocated successfully.");
         }

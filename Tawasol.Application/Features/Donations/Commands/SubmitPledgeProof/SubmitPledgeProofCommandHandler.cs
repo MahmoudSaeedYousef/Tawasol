@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
@@ -11,7 +12,8 @@ namespace Tawasol.Application.Features.Donations.Commands.SubmitPledgeProof;
 public class SubmitPledgeProofCommandHandler(
     IFileService fileService,
     IInKindDonationRepository inKindDonationRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<SubmitPledgeProofCommand, Result<string>>
 {
     public async Task<Result<string>> Handle(SubmitPledgeProofCommand request, CancellationToken ct)
@@ -51,6 +53,10 @@ public class SubmitPledgeProofCommandHandler(
 
         await inKindDonationRepository.Update(pledge, ct);
         await unitOfWork.SaveChangesAsync(ct);
+
+        // إثبات التسليم مستني تأكيد الحكيم: يدخل الطابور المجمّع فورًا
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
         return Result<string>.Success(proofUrl, "تم رفع صورة الإثبات.");
     }

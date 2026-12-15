@@ -12,8 +12,13 @@ public record CaseEventEnvelope(
 public static class RealtimeGroups
 {
     public const string Stats = "stats";
+    // كل اتصال مسجّل دخول: بديل Clients.All عشان الاتصال المجهول (تتبع بالكود)
+    // ما يستلمش أحداث المسجّلين زي نشر حالة جديدة.
+    public const string Authenticated = "authenticated";
 
     public static string Case(Guid caseId) => $"case:{caseId}";
     public static string Role(string role) => $"role:{role}";
     public static string User(Guid userId) => $"user:{userId}";
+    // متابع تبرع واحد بالكود المرجعي: الانضمام بالكود نفسه بعد تحقق السيرفر
+    public static string Donation(Guid donationId) => $"donation:{donationId}";
 }

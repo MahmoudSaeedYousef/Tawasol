@@ -21,7 +21,7 @@ public class PublicAppSettingsTests
         string key, string value, string? display)
     {
         var settings = new Mock<ISettingsService>(MockBehavior.Strict);
-        var handler = new UpdateAppSettingCommandHandler(settings.Object,
+        var handler = new UpdateAppSettingCommandHandler(settings.Object, Mock.Of<ICaseUpdateService>(),
             NullLogger<UpdateAppSettingCommandHandler>.Instance);
         var result = await handler.Handle(new(key, value, display, Guid.NewGuid()), default);
         Assert.False(result.IsSuccess);
@@ -37,7 +37,7 @@ public class PublicAppSettingsTests
         var display = PublicSettingsDefaults.SupportWhatsAppDisplay;
         settings.Setup(s => s.UpdateExistingAsync(key, number, display, actor, default))
             .ReturnsAsync(new AppSetting(key, number, actor));
-        var handler = new UpdateAppSettingCommandHandler(settings.Object,
+        var handler = new UpdateAppSettingCommandHandler(settings.Object, Mock.Of<ICaseUpdateService>(),
             NullLogger<UpdateAppSettingCommandHandler>.Instance);
         var result = await handler.Handle(new(key, number, display, actor), default);
         Assert.True(result.IsSuccess);

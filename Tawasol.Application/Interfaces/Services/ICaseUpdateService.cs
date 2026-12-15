@@ -49,5 +49,16 @@ namespace Tawasol.Application.Interfaces.Services
         // اسم البند للشريط الطاير، و DonorId بيفضل للحكيم وللمتبرع بس.
         Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId, string? itemName = null);
         Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message);
+
+        // أحداث إدارية/هوية: معرّفات وحالة بس، والموبايل يعيد التحميل.
+        // الهوية: الحكيم وصاحبها بس. مفيش صورة ولا سبب رفض في الحدث.
+        Task NotifyIdentitySubmittedAsync(Guid userId, string status);
+        Task NotifyIdentityReviewedAsync(Guid userId, string status, bool approved);
+        // تغيير على حساب مستخدم (دور/تفعيل/تعطيل/تعديل/حذف): الحكيم وصاحب الحساب.
+        Task NotifyUserUpdatedAsync(Guid userId, string change);
+        // إعداد إداري اتغير: باقي الحكما يعيدوا تحميل شاشة الإعدادات.
+        Task NotifyAppSettingChangedAsync(string key);
+        // سطر جديد في سجل الأخطاء: تصنيف وكود حالة بس، من غير مسار أو رسالة.
+        Task NotifyErrorLogCreatedAsync(string category, int statusCode);
     }
 }

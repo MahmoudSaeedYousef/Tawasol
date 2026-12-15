@@ -22,6 +22,7 @@ public class DeleteUserCommandHandler(
     IFileCleanupService fileCleanupService,
     IOptions<UserDeletionOptions> options,
     IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService,
     ILogger<DeleteUserCommandHandler> logger)
     : IRequestHandler<DeleteUserCommand, Result<DeleteUserResponseDto>>
 {
@@ -108,6 +109,8 @@ public class DeleteUserCommandHandler(
             "حالات: {Cases}، تبرعات: {Donations}، تعهدات عينية: {InKind}، إشعارات: {Notifications}، ملفات: {Files}",
             request.ActorId, plan.UserId, plan.FullName, DateTime.UtcNow,
             plan.Cases, plan.TotalDonations, plan.InKindDonations, plan.Notifications, filePaths.Count);
+
+        await caseUpdateService.NotifyUserUpdatedAsync(request.TargetUserId, "Deleted");
 
         return Result<DeleteUserResponseDto>.Success(new DeleteUserResponseDto(
             plan.UserId,

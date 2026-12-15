@@ -4,12 +4,13 @@ using System.Text.Json;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Exceptions;
+using Tawasol.Application.Interfaces.Services;
 
 namespace Tawasol.API.Middleware;
 
 public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
 {
-    public async Task InvokeAsync(HttpContext context)
+    public async Task InvokeAsync(HttpContext context, ICaseUpdateService caseUpdateService)
     {
         var startedAt = Stopwatch.GetTimestamp();
 
@@ -26,6 +27,14 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
 
             logger.LogError(ex, ErrorLogFields.Template,
                 ErrorLogFields.Build(context, ErrorLogFields.ExceptionCategory, startedAt));
+
+            // شاشة سجل الأخطاء عند الحكيم تتحدث لحظياً؛ البث مايوقعش الرد
+            try
+            {
+                await caseUpdateService.NotifyErrorLogCreatedAsync(
+                    ErrorLogFields.ExceptionCategory, context.Response.StatusCode);
+            }
+            catch { }
         }
     }
 

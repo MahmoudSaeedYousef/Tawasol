@@ -10,6 +10,7 @@ namespace Tawasol.Application.Features.Admin.Commands.UpdateAppSetting;
 
 public class UpdateAppSettingCommandHandler(
     ISettingsService settingsService,
+    ICaseUpdateService caseUpdateService,
     ILogger<UpdateAppSettingCommandHandler> logger)
     : IRequestHandler<UpdateAppSettingCommand, Result<AppSettingDto>>
 {
@@ -39,6 +40,8 @@ public class UpdateAppSettingCommandHandler(
 
         logger.LogInformation("Public app setting changed. Key: {Key}, ChangedByUserId: {UserId}, ChangedAtUtc: {ChangedAtUtc}",
             setting.Key, request.ActorId, setting.UpdatedAt);
+
+        await caseUpdateService.NotifyAppSettingChangedAsync(setting.Key);
 
         return Result<AppSettingDto>.Success(new AppSettingDto(setting.Key, setting.Value,
             setting.Type, setting.Group, setting.Description, setting.UpdatedAt, setting.UpdatedBy));

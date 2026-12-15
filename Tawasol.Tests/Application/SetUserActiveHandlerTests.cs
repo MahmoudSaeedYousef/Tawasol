@@ -18,7 +18,7 @@ public class SetUserActiveHandlerTests
         admin.Setup(s => s.SetUserActiveAsync(It.IsAny<Guid>(), true, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
              .ReturnsAsync(Result<bool>.Success(true));
 
-        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ILogger<SetUserActiveCommandHandler>>());
+        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<SetUserActiveCommandHandler>>());
         var userId = Guid.NewGuid();
         var actorId = Guid.NewGuid();
 
@@ -36,7 +36,7 @@ public class SetUserActiveHandlerTests
         admin.Setup(s => s.SuspendUserAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
              .ReturnsAsync(Result<bool>.Success(true));
 
-        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ILogger<SetUserActiveCommandHandler>>());
+        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<SetUserActiveCommandHandler>>());
         var userId = Guid.NewGuid();
         var actorId = Guid.NewGuid();
 
@@ -53,7 +53,7 @@ public class SetUserActiveHandlerTests
         admin.Setup(s => s.SuspendUserAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
              .ReturnsAsync(Result<bool>.Failure("ما ينفعش تعطّل آخر حكيم شغال في النظام."));
 
-        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ILogger<SetUserActiveCommandHandler>>());
+        var handler = new SetUserActiveCommandHandler(admin.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<SetUserActiveCommandHandler>>());
 
         var result = await handler.Handle(new SuspendUserCommand(Guid.NewGuid(), "مخالفة", Guid.NewGuid()), CancellationToken.None);
 

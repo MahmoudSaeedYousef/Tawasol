@@ -3,11 +3,14 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Settings;
 using Tawasol.Domain.Entities;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Features.Admin.Commands.SaveTransferMethod;
 
-public class SaveTransferMethodCommandHandler(ITransferMethodRepository repository)
+public class SaveTransferMethodCommandHandler(
+    ITransferMethodRepository repository,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<SaveTransferMethodCommand, Result<TransferMethodDto>>
 {
     public async Task<Result<TransferMethodDto>> Handle(SaveTransferMethodCommand request, CancellationToken ct)
@@ -58,6 +61,7 @@ public class SaveTransferMethodCommandHandler(ITransferMethodRepository reposito
         }
 
         await repository.SaveChangesAsync(ct);
+        await caseUpdateService.NotifyAppSettingChangedAsync("transferMethods");
 
         var dto = new TransferMethodDto(
             method.Id, method.Kind, method.Number, method.RecipientName, method.DisplayOrder, method.IsEnabled);

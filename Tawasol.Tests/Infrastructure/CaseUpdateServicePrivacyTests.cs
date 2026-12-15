@@ -90,4 +90,72 @@ public class CaseUpdateServicePrivacyTests
         Assert.Equal("الكمية مش مطابقة للطلب", Read(capture.Envelopes[1].Data, "Reason"));
         Assert.Equal(3, Read(capture.Envelopes[1].Data, "Quantity"));
     }
+
+    [Fact]
+    public async Task Identity_events_go_to_hakim_and_owner_with_ids_and_status_only()
+    {
+        var userId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyIdentitySubmittedAsync(userId, "Pending");
+        await service.NotifyIdentityReviewedAsync(userId, "Verified", approved: true);
+
+        Assert.Equal(2, capture.Envelopes.Count);
+        Assert.Equal("IdentitySubmitted", capture.Envelopes[0].EventType);
+        Assert.Contains("role:Hakim", capture.Groups[0]);
+        Assert.Contains($"user:{userId}", capture.Groups[0]);
+        Assert.Equal("Pending", Read(capture.Envelopes[0].Data, "Status"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "IdentityImageUrl"));
+        Assert.Equal("IdentityReviewed", capture.Envelopes[1].EventType);
+        Assert.Equal(true, Read(capture.Envelopes[1].Data, "Approved"));
+    }
+
+    [Fact]
+    public async Task Admin_events_go_to_hakim_only_without_sensitive_payload()
+    {
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyAppSettingChangedAsync("supportWhatsAppNumber");
+        await service.NotifyErrorLogCreatedAsync("Exception", 500);
+
+        Assert.Equal(2, capture.Envelopes.Count);
+        Assert.All(capture.Groups, g => Assert.Equal(new[] { "role:Hakim" }, g));
+        Assert.Equal("supportWhatsAppNumber", Read(capture.Envelopes[0].Data, "Key"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "Value"));
+        Assert.Equal(500, Read(capture.Envelopes[1].Data, "StatusCode"));
+        Assert.Null(Read(capture.Envelopes[1].Data, "Path"));
+    }
+
+    [Fact]
+    public async Task Donation_tracking_group_gets_sanitized_verified_event()
+    {
+        var caseId = Guid.NewGuid();
+        var donationId = Guid.NewGuid();
+        var donorId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDonationVerifiedAsync(
+            caseId, donationId, 500, 500, donorId, "أحمد محمود", "حالة");
+
+        Assert.Equal(2, capture.Envelopes.Count);
+        Assert.Contains($"donation:{donationId}", capture.Groups[1]);
+        Assert.Contains($"case:{caseId}", capture.Groups[1]);
+        Assert.Null(Read(capture.Envelopes[1].Data, "DonorId"));
+        Assert.Null(Read(capture.Envelopes[1].Data, "DonorName"));
+    }
+
+    [Fact]
+    public async Task Case_published_goes_to_authenticated_group_not_everyone()
+    {
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyCasePublishedAsync(Guid.NewGuid(), "حالة جديدة");
+
+        Assert.Single(capture.Envelopes);
+        Assert.Equal(new[] { "authenticated" }, capture.Groups[0]);
+    }
 }

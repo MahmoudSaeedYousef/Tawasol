@@ -429,7 +429,9 @@ app.MapPublicAppSettingEndpoints();
 app.MapNotificationEndpoints();
 app.MapCaseShareEndpoints();
 app.MapCaseShareImageEndpoints();
-app.MapHub<CaseHub>("/hubs/cases").RequireAuthorization();
+// الـhub مفتوح للاتصال المجهول عشان تتبع التبرع بالكود؛ الحماية جوه
+// الـhub نفسه: المجموعات من التوكن، والانضمام لحالة/إحصائيات بيتطلب دخول.
+app.MapHub<CaseHub>("/hubs/cases");
 app.MapGet("/ping", () => "pong");
 
 // إلزام الإيصال مقفول في الإنتاج = مخاطرة مقصودة ومؤقتة: بنطبع تحذير عشان

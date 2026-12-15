@@ -8,6 +8,7 @@ namespace Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerific
 
 public class SetDeliveryLocationVerificationCommandHandler(
     ISettingsService settingsService,
+    ICaseUpdateService caseUpdateService,
     ILogger<SetDeliveryLocationVerificationCommandHandler> logger)
     : IRequestHandler<SetDeliveryLocationVerificationCommand, Result<bool>>
 {
@@ -23,6 +24,9 @@ public class SetDeliveryLocationVerificationCommandHandler(
         logger.LogWarning(
             "Delivery location verification setting changed. Enabled: {Enabled}, ChangedByUserId: {UserId}, ChangedAtUtc: {ChangedAtUtc}",
             request.Enabled, request.ActorId, DateTimeOffset.UtcNow);
+
+        await caseUpdateService.NotifyAppSettingChangedAsync(
+            AppSettingKeys.DeliveryLocationVerificationEnabled);
 
         return Result<bool>.Success(request.Enabled, "تم تحديث الإعداد");
     }

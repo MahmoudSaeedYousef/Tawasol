@@ -78,7 +78,7 @@ public class DeleteUserTests
         var handler = new DeleteUserCommandHandler(
             users.Object, deletion.Object, queue.Object, cleanup.Object,
             Options.Create(new UserDeletionOptions { Enabled = enabled }),
-            unitOfWork.Object, Mock.Of<ILogger<DeleteUserCommandHandler>>());
+            unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<DeleteUserCommandHandler>>());
 
         return new Harness(handler, deletion, queue, unitOfWork, cleanup);
     }

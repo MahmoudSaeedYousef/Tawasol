@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Settings;
+using Tawasol.Application.Interfaces.Services;
 
 namespace Tawasol.API.Middleware;
 
@@ -21,7 +22,7 @@ public class BusinessErrorLoggingMiddleware(
 
     private readonly ErrorLogOptions _options = options.Value;
 
-    public async Task InvokeAsync(HttpContext context)
+    public async Task InvokeAsync(HttpContext context, ICaseUpdateService caseUpdateService)
     {
         var startedAt = Stopwatch.GetTimestamp();
         var originalBody = context.Response.Body;
@@ -55,7 +56,17 @@ public class BusinessErrorLoggingMiddleware(
 
         try
         {
-            LogIfNeeded(context, capture, startedAt);
+            var loggedCategory = LogIfNeeded(context, capture, startedAt);
+            if (loggedCategory is not null)
+            {
+                // شاشة سجل الأخطاء عند الحكيم تتحدث لحظياً؛ البث مايوقعش الطلب
+                try
+                {
+                    await caseUpdateService.NotifyErrorLogCreatedAsync(
+                        loggedCategory, context.Response.StatusCode);
+                }
+                catch { }
+            }
         }
         catch
         {
@@ -63,29 +74,32 @@ public class BusinessErrorLoggingMiddleware(
         }
     }
 
-    private void LogIfNeeded(HttpContext context, ResponseCaptureStream? capture, long startedAt)
+    private string? LogIfNeeded(HttpContext context, ResponseCaptureStream? capture, long startedAt)
     {
         if (context.Items.ContainsKey(ErrorLogFields.AlreadyLoggedKey))
-            return;
+            return null;
 
         var status = context.Response.StatusCode;
 
         if (status >= 400)
         {
-            if (_options.LogClientErrors)
-                logger.LogError(ErrorLogFields.Template,
-                    ErrorLogFields.Build(context, ErrorLogFields.HttpErrorCategory, startedAt));
-            return;
+            if (!_options.LogClientErrors)
+                return null;
+
+            logger.LogError(ErrorLogFields.Template,
+                ErrorLogFields.Build(context, ErrorLogFields.HttpErrorCategory, startedAt));
+            return ErrorLogFields.HttpErrorCategory;
         }
 
         if (capture?.CapturedBody is not { Length: > 0 } body)
-            return;
+            return null;
 
         if (!IsBusinessFailure(body))
-            return;
+            return null;
 
         logger.LogError(ErrorLogFields.Template,
             ErrorLogFields.Build(context, ErrorLogFields.BusinessFailureCategory, startedAt));
+        return ErrorLogFields.BusinessFailureCategory;
     }
 
     // الردود اللي بنقراها: مسارات /api بس، ومش تنزيل الملفات

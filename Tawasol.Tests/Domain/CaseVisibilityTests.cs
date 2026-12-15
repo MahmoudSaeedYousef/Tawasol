@@ -8,6 +8,7 @@ namespace Tawasol.Tests.Domain;
 
 // قفل تقارير البحث وتفاصيل المستفيد: الحكيم وصاحب الحالة والباحث
 // المسؤول بس يشوفوها، وأي مستخدم عادي أو زائر بيستلم العرض العام بس.
+// الاسم استثناء بقرار محمود: بيتبع HideName اللي الحكيم ضبطه.
 public class CaseVisibilityTests
 {
     private static readonly Guid OwnerId = Guid.NewGuid();
@@ -45,6 +46,8 @@ public class CaseVisibilityTests
         Title = @case.Title,
         Description = @case.Description,
         CreatorName = "اسم مقدم الطلب",
+        HideName = @case.HideName,
+        HideContact = @case.HideContact,
         CompletionNote = "ملاحظة داخلية",
         ExtraDetails = new Dictionary<string, string>(@case.ExtraDetails),
         VerificationReports =
@@ -63,8 +66,10 @@ public class CaseVisibilityTests
 
         Assert.Empty(dto.VerificationReports);
         Assert.Null(dto.CompletionNote);
-        Assert.Equal(string.Empty, dto.CreatorName);
-        Assert.DoesNotContain("beneficiaryName", dto.ExtraDetails.Keys);
+        // الحكيم ساب الاسم ظاهر (HideName مقفول افتراضياً) فبيظهر عادي
+        Assert.Equal("اسم مقدم الطلب", dto.CreatorName);
+        Assert.Equal("اسم المستفيد", dto.ExtraDetails["beneficiaryName"]);
+        // التواصل والتفاصيل الحساسة محجوبة رغم ظهور الاسم
         Assert.DoesNotContain("beneficiaryPhone", dto.ExtraDetails.Keys);
         Assert.DoesNotContain("incomeSource", dto.ExtraDetails.Keys);
         Assert.DoesNotContain("FileNumber", dto.ExtraDetails.Keys);
@@ -87,14 +92,16 @@ public class CaseVisibilityTests
         CaseVisibility.Apply(dto, @case, null, null);
 
         Assert.Empty(dto.VerificationReports);
-        Assert.DoesNotContain("beneficiaryName", dto.ExtraDetails.Keys);
+        // الاسم ظاهر لأن الحكيم سابه ظاهر، والتواصل محجوب برضه
+        Assert.Equal("اسم المستفيد", dto.ExtraDetails["beneficiaryName"]);
         Assert.DoesNotContain("beneficiaryPhone", dto.ExtraDetails.Keys);
     }
 
     [Fact]
     public void Masking_applies_even_when_hide_flags_are_off()
     {
-        // الافتراضي HideName/HideContact = false، والحجب لازم يشتغل برضه
+        // الافتراضي HideName/HideContact = false: الاسم يظهر باختيار
+        // الحكيم، لكن التقارير والتواصل والتفاصيل الحساسة تفضل محجوبة
         var @case = PublishedCaseWithReport();
         Assert.False(@case.HideName);
         Assert.False(@case.HideContact);
@@ -103,7 +110,30 @@ public class CaseVisibilityTests
         CaseVisibility.Apply(dto, @case, StrangerId, null);
 
         Assert.Empty(dto.VerificationReports);
+        Assert.Equal("اسم مقدم الطلب", dto.CreatorName);
+        Assert.Equal("اسم المستفيد", dto.ExtraDetails["beneficiaryName"]);
         Assert.DoesNotContain("beneficiaryPhone", dto.ExtraDetails.Keys);
+        Assert.DoesNotContain("incomeSource", dto.ExtraDetails.Keys);
+        Assert.DoesNotContain("FileNumber", dto.ExtraDetails.Keys);
+    }
+
+    [Fact]
+    public void The_name_is_hidden_when_the_hakim_turns_hide_name_on()
+    {
+        // الحكيم فعّل إخفاء الاسم أثناء المراجعة، وساب HideContact مقفول:
+        // الاسم يختفي، والتواصل محجوب برضه لأنه منفصل عن الاسم
+        var @case = PublishedCaseWithReport();
+        @case.SetVisibility(hideName: true, hideContact: false);
+        var dto = DtoFrom(@case);
+
+        CaseVisibility.Apply(dto, @case, StrangerId, "GeneralUser");
+
+        Assert.Empty(dto.VerificationReports);
+        Assert.Equal(string.Empty, dto.CreatorName);
+        Assert.DoesNotContain("beneficiaryName", dto.ExtraDetails.Keys);
+        Assert.DoesNotContain("beneficiaryPhone", dto.ExtraDetails.Keys);
+        // العرض العام الآمن بيفضل زي ما هو
+        Assert.Equal("علاج", dto.ExtraDetails["aidType"]);
     }
 
     [Theory]
@@ -137,6 +167,8 @@ public class CaseVisibilityTests
 
         Assert.Empty(dto.VerificationReports);
         Assert.DoesNotContain("beneficiaryPhone", dto.ExtraDetails.Keys);
+        // الاسم بس ظاهر لأن الحكيم سابه ظاهر
+        Assert.Equal("اسم المستفيد", dto.ExtraDetails["beneficiaryName"]);
     }
 
     [Fact]

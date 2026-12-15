@@ -339,6 +339,8 @@ public class DonationQueueTests
         var beat = await h.Queue.Handle(new HeartbeatDonationQueueCommand(
             h.Case.Id, joinA.Status.QueueEntryId!.Value, a, null), CancellationToken.None);
         Assert.Equal(expires, beat.Status!.ExpiresAtUtc);
+        await h.Queue.Handle(new HeartbeatDonationQueueCommand(
+            h.Case.Id, h.Entries[1].Id, b, null), CancellationToken.None);
 
         // المستني بيبعت heartbeat دورياً عشان مكانه ما يبقاش stale،
         // وصاحب الدور اختفى فالباك بينقل الدور بعد انتهاء وقته
@@ -365,6 +367,9 @@ public class DonationQueueTests
         var joinB = await h.Queue.Handle(Join(h, b), CancellationToken.None);
 
         // ب مستني وبيبعت heartbeat، ووقت أ خلص فب دخل وتمم الدفع
+        h.Time.Now = h.Time.Now.AddSeconds(60);
+        await h.Queue.Handle(new HeartbeatDonationQueueCommand(
+            h.Case.Id, joinB.Status!.QueueEntryId!.Value, b, null), CancellationToken.None);
         h.Time.Now = h.Time.Now.AddSeconds(60);
         await h.Queue.Handle(new HeartbeatDonationQueueCommand(
             h.Case.Id, joinB.Status!.QueueEntryId!.Value, b, null), CancellationToken.None);

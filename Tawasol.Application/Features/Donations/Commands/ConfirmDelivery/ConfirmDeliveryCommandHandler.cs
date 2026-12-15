@@ -9,6 +9,7 @@ using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Interfaces;
 using Tawasol.Application.Common.Security;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -209,10 +210,10 @@ public class ConfirmDeliveryCommandHandler(
                     donor.Id, pointsToAward, PointsTransactionReason.DeliveryConfirmed,
                     PointsReferenceType.InKindDonation, pledge.Id, ct);
 
-                var title = "Delivery Confirmed!";
-                var message = $"شكراً لك! تم تسليم ({take}) من تبرعك لـ '{item.Name}' إلى مستحقيها بنجاح. لقد حصلت على {pointsToAward} نقطة أثر!";
+                var text = NotificationTemplates.DeliveryConfirmed(
+                    donor.PreferredLanguage, take, item.Name, pointsToAward);
 
-                var notification = new Notification(donor.Id, title, message, @case.Id);
+                var notification = new Notification(donor.Id, text.Title, text.Message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotifications.Add(notification);
 
@@ -224,7 +225,8 @@ public class ConfirmDeliveryCommandHandler(
                         NotificationRecipientRelation.Pledger,
                         NotificationPriority.Personal,
                         EventKey: $"{PushNotificationData.DeliveryConfirmed}:{pledge.Id}:{donor.Id}",
-                        NotificationsEnabled: donor.NotificationsEnabled), ct);
+                        NotificationsEnabled: donor.NotificationsEnabled,
+                        Language: donor.PreferredLanguage), ct);
             }
 
             // تفاصيل مش واضحة من تغيير الكيان لوحده: الكمية المسلّمة في الحركة دي واسم البند

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Features.Notifications.Decision;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -18,11 +19,7 @@ public class SmartNotificationService(
     INotificationRepository notificationRepository,
     IFcmService fcmService,
     IUnitOfWork unitOfWork,
-    ILogger<SmartNotificationService> logger,
-    // اختياري عشان اختبارات البناء اليدوي القديمة، وDI بيحقنه في
-    // التشغيل: تفضيلات المستلم بتتقرا من حسابه هنا، مش من المتصل،
-    // عشان أي مسار جديد ما يقدرش ينسى فحصها.
-    IUserRepository? userRepository = null) : ISmartNotificationService
+    ILogger<SmartNotificationService> logger) : ISmartNotificationService
 {
     // نافذة منع تكرار نفس الحدث بصفتين: الوصولين بيحصلوا مع بعض
     // عمليًا، فالساعة كفاية ومش بتمنع حدث جديد شبهه بعدين.
@@ -41,10 +38,6 @@ public class SmartNotificationService(
         var now = DateTime.UtcNow;
         var groupKey = NotificationDecisionEngine.GroupKeyFor(context.Type, notification.CaseId);
         var eventKey = context.EventKey ?? groupKey;
-
-        var recipient = await LoadRecipientAsync(notification.UserId, ct);
-        var category = NotificationCategories.For(
-            context.Type, context.Priority, context.Relation);
 
         var history = await LoadHistoryAsync(notification, now, ct);
         var (dayStart, dayEnd) = NotificationDecisionEngine.CairoDayBoundsUtc(now);
@@ -73,17 +66,7 @@ public class SmartNotificationService(
             ExpiresAtUtc = context.ExpiresAtUtc,
             AlreadySeen = context.AlreadySeen || notification.IsRead,
             IsStale = context.IsStale,
-            // قيمة الحساب تكسب قيمة المتصل لو الحساب اتقرا.
-            NotificationsEnabled = recipient?.NotificationsEnabled
-                ?? context.NotificationsEnabled,
-            Category = category,
-            CategoryEnabled = recipient?.IsNotificationCategoryEnabled(category) ?? true,
-            QuietStartHour = recipient?.NotificationQuietStartHour
-                ?? NotificationDecisionEngine.QuietStartHourCairo,
-            QuietEndHour = recipient?.NotificationQuietEndHour
-                ?? NotificationDecisionEngine.QuietEndHourCairo,
-            DeliveryMode = recipient?.NotificationDeliveryMode
-                ?? NotificationDeliveryMode.Instant,
+            NotificationsEnabled = context.NotificationsEnabled,
             HasDeviceToken = !string.IsNullOrEmpty(deviceToken),
             IsExplicitFollower = context.IsExplicitFollower,
             // السقف على الخارجي بس: الصامت بيتحسب هنا للعرض في
@@ -156,10 +139,13 @@ public class SmartNotificationService(
         if (decision.Outcome == NotificationDecisionOutcome.PushNow
             && !string.IsNullOrEmpty(deviceToken))
         {
+            // شاشة القفل بصياغة عامة آمنة من النوع واللغة بس: عنوان
+            // ونص المحفوظ فيهم تفاصيل (مبلغ، سبب، اسم حالة) ما تطلعش
+            // بره التطبيق. التفاصيل مستنية صاحبها جوه قائمة إشعاراته.
+            var lockScreen = NotificationTemplates.LockScreen(
+                context.Type, context.Language);
             await fcmService.SendNotificationAsync(
-                deviceToken,
-                context.PushTitle ?? notification.Title,
-                context.PushBody ?? notification.Message,
+                deviceToken, lockScreen.Title, lockScreen.Message,
                 PushNotificationData.For(notification, context.Type));
             notification.MarkPushSent(DateTime.UtcNow);
             await unitOfWork.SaveChangesAsync(ct);
@@ -172,23 +158,6 @@ public class SmartNotificationService(
             notification.CreatedAt, notification.IsRead));
 
         return decision;
-    }
-
-    private async Task<User?> LoadRecipientAsync(Guid userId, CancellationToken ct)
-    {
-        if (userRepository is null) return null;
-        try
-        {
-            return await userRepository.GetByIdAsync(userId, ct);
-        }
-        catch (Exception ex)
-        {
-            // قراءة التفضيلات وقعت: بنكمل بالافتراضيات وقيمة
-            // المتصل للسويتش العام، وFcmService بيقفل الإرسال لو
-            // ما قدرش يقرا السويتش بنفسه.
-            logger.LogWarning(ex, "تعذر قراءة تفضيلات إشعارات مستخدم {UserId}", userId);
-            return null;
-        }
     }
 
     private async Task<List<HistoryItem>> LoadHistoryAsync(

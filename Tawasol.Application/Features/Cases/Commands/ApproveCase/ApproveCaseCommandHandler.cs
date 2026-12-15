@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -49,11 +50,10 @@ public class ApproveCaseCommandHandler(
             var owner = await userRepository.GetByIdAsync(@case.CreatedBy, ct);
             if (owner != null && notifiedUserIds.Add(owner.Id))
             {
+                var ownerText = NotificationTemplates.CasePublishedForOwner(
+                    owner.PreferredLanguage, @case.Title);
                 var ownerNotification = new Notification(
-                    owner.Id,
-                    "حالتك اتنشرت 🎉",
-                    $"حالتك '{@case.Title}' اتنشرت وبقت متاحة للتبرعات.",
-                    @case.Id);
+                    owner.Id, ownerText.Title, ownerText.Message, @case.Id);
                 await notificationRepository.AddAsync(ownerNotification, ct);
                 createdNotifications.Add((owner, ownerNotification,
                     NotificationRecipientRelation.CaseOwner, NotificationPriority.Personal));
@@ -66,10 +66,10 @@ public class ApproveCaseCommandHandler(
             var researcher = await userRepository.GetByIdAsync(latestReport.ResearcherId, ct);
             if (researcher != null && notifiedUserIds.Add(researcher.Id))
             {
-                var title = "تم نشر الحالة بنجاح! 🎉";
-                var message = $"الحالة التي قمت ببحثها ميدانياً '{@case.Title}' أصبحت متاحة الآن للتبرعات.";
+                var text = NotificationTemplates.CasePublishedForResearcher(
+                    researcher.PreferredLanguage, @case.Title);
 
-                var notification = new Notification(researcher.Id, title, message, @case.Id);
+                var notification = new Notification(researcher.Id, text.Title, text.Message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotifications.Add((researcher, notification,
                     NotificationRecipientRelation.Researcher, NotificationPriority.Operational));
@@ -89,7 +89,8 @@ public class ApproveCaseCommandHandler(
                     relation,
                     priority,
                     EventKey: $"{PushNotificationData.CasePublished}:{@case.Id}",
-                    NotificationsEnabled: recipient.NotificationsEnabled), ct);
+                    NotificationsEnabled: recipient.NotificationsEnabled,
+                    Language: recipient.PreferredLanguage), ct);
         }
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(

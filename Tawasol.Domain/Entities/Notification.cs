@@ -59,6 +59,15 @@ public class Notification
         CreatedAt = DateTime.UtcNow;
     }
 
+    // تحديث عنوان ونص صف قائم مكانه: إشعار طابور المراجعة لو لغة
+    // صاحبه اتغيرت، العنوان والنص بيتبدلوا للغة الجديدة بدل صف تاني.
+    public void UpdateContent(string title, string message)
+    {
+        Title = title;
+        Message = message;
+        CreatedAt = DateTime.UtcNow;
+    }
+
     public void ApplyDecision(
         string type,
         NotificationPriority priority,

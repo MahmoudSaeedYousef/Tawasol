@@ -19,10 +19,9 @@ public sealed record NotificationEventContext(
     bool IsStale = false,
     bool NotificationsEnabled = true,
     bool IsExplicitFollower = false,
-    // نص شاشة القفل لو مختلف عن المحفوظ: سبب الرفض كامل جوه
-    // التطبيق، واللي بيطلع بره عام من غير سبب ولا مبلغ.
-    string? PushTitle = null,
-    string? PushBody = null);
+    // لغة المستلم المحفوظة: صياغة شاشة القفل بتتكتب بيها. الافتراضي
+    // عربي، وأي قيمة مش معروفة بتتطبيع للعربي في القوالب.
+    string? Language = null);
 
 /// <summary>
 /// البوابة الوحيدة قبل أي push: كل مسارات الإرسال الحالية بتعدي

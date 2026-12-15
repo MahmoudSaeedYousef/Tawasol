@@ -1,3 +1,5 @@
+using Tawasol.Application.Features.Notifications.Templates;
+
 namespace Tawasol.Application.Features.Notifications.ReviewQueue;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace Tawasol.Application.Features.Notifications.ReviewQueue;
 /// فمفيش اسم ولا مبلغ ولا سبب بيطلع على شاشة القفل.
 /// </summary>
 public sealed record ReviewQueueSnapshot(
-    IReadOnlyList<(string Label, int Count)> Categories,
+    IReadOnlyList<(string Category, int Count)> Categories,
     DateTime? OldestPendingAtUtc)
 {
     public int Total => Categories.Sum(c => c.Count);
@@ -14,18 +16,12 @@ public sealed record ReviewQueueSnapshot(
     public static ReviewQueueSnapshot Empty { get; } =
         new(Array.Empty<(string, int)>(), null);
 
-    /// <summary>نص عددي واحد: «٣ تبرعات مستنية مراجعتك، وحالتين...» بأرقام صريحة.</summary>
-    public string ToNumericMessage()
-    {
-        var parts = Categories
-            .Where(c => c.Count > 0)
-            .Select(c => $"{c.Count} {c.Label}")
-            .ToList();
-
-        return parts.Count == 0
-            ? "مفيش حاجة مستنية مراجعتك دلوقتي."
-            : "مستني مراجعتك: " + string.Join("، ", parts) + ".";
-    }
+    /// <summary>
+    /// نص عددي واحد بلغة المستلم من القوالب المركزية: «٥ تبرعات
+    /// مالية بانتظار المراجعة» بأرقام صريحة، من غير أسماء ولا مبالغ.
+    /// </summary>
+    public string ToNumericMessage(string? language = null) =>
+        NotificationTemplates.ReviewQueueMessage(Categories, language);
 }
 
 /// <summary>
@@ -76,18 +72,10 @@ public static class ReviewQueuePushPolicy
     public static DateTime ToCairo(DateTime utc) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), CairoTimeZone);
 
-    public static bool IsQuietHours(DateTime nowUtc) =>
-        IsQuietHours(nowUtc, QuietStartHourCairo, QuietEndHourCairo);
-
-    // هدوء المستخدم نفسه: ممكن يعدي نص الليل، وبداية = نهاية
-    // معناها الهدوء مقفول. نفس قاعدة محرك القرار بالظبط.
-    public static bool IsQuietHours(DateTime nowUtc, int quietStartHour, int quietEndHour)
+    public static bool IsQuietHours(DateTime nowUtc)
     {
-        if (quietStartHour == quietEndHour) return false;
         var hour = ToCairo(nowUtc).Hour;
-        return quietStartHour < quietEndHour
-            ? hour >= quietStartHour && hour < quietEndHour
-            : hour >= quietStartHour || hour < quietEndHour;
+        return hour >= QuietStartHourCairo && hour < QuietEndHourCairo;
     }
 
     /// <summary>يوم القاهرة اللي بيتحسب عليه سقف الـpush.</summary>
@@ -102,25 +90,10 @@ public static class ReviewQueuePushPolicy
         DateTime nowUtc,
         DateTime? lastPushAtUtc,
         int lastPushedTotal,
-        int pushesToday) =>
-        ShouldPush(snapshot, nowUtc, lastPushAtUtc, lastPushedTotal, pushesToday,
-            QuietStartHourCairo, QuietEndHourCairo, categoryEnabled: true);
-
-    // نسخة بتفضيلات الحساب: تصنيف طوابير المراجعة المكتوم وهدوء
-    // المستخدم بيوقفوا الـpush، والمحفوظ والبادج بيضلوا فوريين.
-    public static bool ShouldPush(
-        ReviewQueueSnapshot snapshot,
-        DateTime nowUtc,
-        DateTime? lastPushAtUtc,
-        int lastPushedTotal,
-        int pushesToday,
-        int quietStartHour,
-        int quietEndHour,
-        bool categoryEnabled)
+        int pushesToday)
     {
-        if (!categoryEnabled) return false;
         if (snapshot.Total <= 0) return false;
-        if (IsQuietHours(nowUtc, quietStartHour, quietEndHour)) return false;
+        if (IsQuietHours(nowUtc)) return false;
         if (pushesToday >= DailyPushCap) return false;
 
         var reachedThreshold = snapshot.Total >= QueueThreshold;

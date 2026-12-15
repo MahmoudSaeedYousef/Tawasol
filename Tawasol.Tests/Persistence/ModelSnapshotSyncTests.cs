@@ -40,8 +40,8 @@ public class ModelSnapshotSyncTests
 
         // رسالة الفشل بتسمي العمليات المختلفة بالحرف، عشان إصلاح
         // الـsnapshot ما يبقاش تخمين
-        var snapshotModel = context.GetService<IMigrationsAssembly>()
-            .ModelSnapshot!.Model;
+        var snapshotModel = context.GetService<IModelRuntimeInitializer>()
+            .Initialize(context.GetService<IMigrationsAssembly>().ModelSnapshot!.Model);
         var differences = context.GetService<IMigrationsModelDiffer>()
             .GetDifferences(
                 snapshotModel.GetRelationalModel(),

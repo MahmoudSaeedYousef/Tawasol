@@ -1,6 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Tawasol.Domain.Entities;
 using Tawasol.Infrastructure.Persistence;
 using Xunit;
@@ -36,15 +34,6 @@ public class ModelSnapshotSyncTests
     {
         using var context = NewContext();
 
-        var snapshotModel = context.GetService<IMigrationsAssembly>()
-            .ModelSnapshot!.Model;
-        var currentModel = context.GetService<IDesignTimeModel>().Model;
-
-        var differences = context.GetService<IMigrationsModelDiffer>()
-            .GetDifferences(
-                snapshotModel.GetRelationalModel(),
-                currentModel.GetRelationalModel());
-
-        Assert.Empty(differences);
+        Assert.False(context.Database.HasPendingModelChanges());
     }
 }

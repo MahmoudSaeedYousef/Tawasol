@@ -282,6 +282,111 @@ public class User : IdentityUser<Guid>
         IsActive = false;
     }
 
+    // ===== حذف الحساب بطلب صاحبه =====
+    // طلب موثّق بكلمة السر: الحساب يتوقف فوراً، والحذف النهائي (إخفاء
+    // الهوية) بعد 30 يوم ثابتة. أثناء المهلة يقدر صاحبه يلغي الطلب بعد
+    // دخول موثّق، والدخول ده مقيّد لمسار الإلغاء بس (وسيط الحماية في الـAPI).
+    public const int AccountDeletionGraceDays = 30;
+
+    public DateTime? DeletionRequestedAt { get; private set; }
+    public DateTime? ScheduledDeletionAt { get; private set; }
+
+    // وقت تنفيذ الحذف النهائي وإخفاء الهوية. الصف نفسه بيفضل كشاهد قبر
+    // مجهول عشان السجلات المالية والحالات المربوطة بيه ما تتكسرش، لكن
+    // من غير أي بيانات شخصية ولا وسيلة دخول.
+    public DateTime? DeletedAt { get; private set; }
+
+    public bool IsDeletionPending => DeletionRequestedAt.HasValue && !DeletedAt.HasValue;
+    public bool IsDeleted => DeletedAt.HasValue;
+
+    // بدء الطلب: إيقاف فوري ومسح توكن الإشعارات، والجدولة بعد 30 يوم.
+    // الطلب المتكرر أثناء المهلة ما بيحرّكش الميعاد الأصلي.
+    public void RequestDeletion(DateTime nowUtc)
+    {
+        if (IsDeleted)
+            throw new DomainException("الحساب محذوف بالفعل.");
+        if (IsDeletionPending)
+            return;
+
+        DeletionRequestedAt = nowUtc;
+        ScheduledDeletionAt = nowUtc.AddDays(AccountDeletionGraceDays);
+        IsActive = false;
+        DeviceToken = null;
+    }
+
+    // إلغاء الطلب قبل التنفيذ: الحساب يرجع شغال زي ما كان. الطلب ما
+    // بيبدأش أصلاً على حساب معطّل من الحكيم، فالإرجاع هنا آمن.
+    public void CancelDeletion()
+    {
+        if (!IsDeletionPending)
+            throw new DomainException("مفيش طلب حذف حساب قائم.");
+
+        DeletionRequestedAt = null;
+        ScheduledDeletionAt = null;
+        IsActive = true;
+    }
+
+    // التنفيذ النهائي: كل البيانات الشخصية ووسائل الدخول بتتمسح، والاسم
+    // والرقم بيتبدلوا ببديل مجهول فريد، فالرقم الأصلي يتحرر لإعادة
+    // الاستخدام من غير ما يربط الحساب الجديد بالقديم. السجلات المالية
+    // والحالات بتفضل مربوطة بالصف ده كهوية مجهولة.
+    public void Anonymize(DateTime nowUtc)
+    {
+        if (IsDeleted)
+            return;
+
+        var placeholder = "deleted-" + Id.ToString("N")[..12];
+
+        FullName = "حساب محذوف";
+        PhoneNumber = placeholder;
+        UserName = placeholder;
+        NormalizedUserName = placeholder.ToUpperInvariant();
+        Email = null;
+        NormalizedEmail = null;
+        EmailConfirmed = false;
+        PhoneNumberConfirmed = false;
+        PasswordHash = null;
+        SecurityStamp = Guid.NewGuid().ToString();
+        ConcurrencyStamp = Guid.NewGuid().ToString();
+        TwoFactorEnabled = false;
+        LockoutEnd = null;
+        AccessFailedCount = 0;
+
+        Points = 0;
+        VerifiedDeliveriesCount = 0;
+        DeviceToken = null;
+        Governorate = null;
+        Village = null;
+        LastActiveAt = null;
+        SuspendedAt = null;
+        SuspensionReason = null;
+        IsActive = false;
+
+        IdentityStatus = UserIdentityStatus.NotSubmitted;
+        IdentityImageUrl = null;
+        IdentityImageContentType = null;
+        IdentitySubmittedAt = null;
+        IdentityReviewedAt = null;
+        IdentityReviewedBy = null;
+        IdentityRejectedReason = null;
+
+        DeletedAt = nowUtc;
+    }
+
+    // صورة بطاقة مرفوضة عدّت مدة الاحتفاظ: المرجع بيتمسح من هنا والملف
+    // بيتحذف من التخزين عن طريق طابور الحذف في الخدمة المنفذة. الحالة
+    // وسبب الرفض بيفضلوا، والمستخدم يقدر يرفع صورة جديدة في أي وقت.
+    public string? ClearRejectedIdentityImage()
+    {
+        if (IdentityStatus != UserIdentityStatus.Rejected)
+            return null;
+
+        var path = IdentityImageUrl;
+        IdentityImageUrl = null;
+        IdentityImageContentType = null;
+        return path;
+    }
+
     public void Activate()
     {
         IsActive = true;

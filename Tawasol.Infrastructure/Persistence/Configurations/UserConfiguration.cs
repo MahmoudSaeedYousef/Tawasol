@@ -59,5 +59,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         // رقم الهاتف هو اسم الدخول، فمينفعش يتكرر لحسابين
         builder.HasIndex(u => u.PhoneNumber).IsUnique();
+
+        // جوب حذف الحسابات بيدور على المستحق بميعاد التنفيذ كل ساعة
+        builder.HasIndex(u => u.ScheduledDeletionAt);
     }
 }

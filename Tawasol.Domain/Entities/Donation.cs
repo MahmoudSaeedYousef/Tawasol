@@ -388,6 +388,30 @@ public class Donation
         Status = DonationStatus.Delivered;
     }
 
+    // حذف حساب المتبرع: السجل المالي بيفضل (المبلغ والغرض والحالة وكود
+    // التتبع وقناة الدفع) كهوية مجهولة، والإيصال وصورة الإثبات ملفات
+    // شخصية بتتمسح ومراجعها بتتشال هنا. بيرجع مسارات الملفات اللي لازم
+    // تتحذف من التخزين بعد نجاح الحفظ.
+    public IReadOnlyList<string> AnonymizeDonor()
+    {
+        var files = new[] { ProofPictureUrl, ReceiptUrl }
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        IsAnonymous = true;
+        ProofPictureUrl = null;
+        ReceiptUrl = null;
+        ReceiptContentType = null;
+        ReceiptUploadedAt = null;
+        IdempotencyKey = null;
+        GuestFingerprint = null;
+        GuestDeviceHash = null;
+
+        return files;
+    }
+
     public void Reject(string? reason = null)
     {
         if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be rejected.");

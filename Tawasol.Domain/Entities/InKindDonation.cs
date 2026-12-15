@@ -153,6 +153,26 @@ public class InKindDonation
             ReminderSentAt = DateTime.UtcNow;
     }
 
+    // حذف حساب المتعهد: التعهد بيفضل بسجل مجهول (البند والكمية والحالة
+    // وكود التتبع)، وصور الإثبات اللي رفعها المتعهد بتتمسح. صورة
+    // التسليم بتفضل لأنها إثبات تسليم الحالة من اللجنة، مش ملف شخصي
+    // للمتعهد. بيرجع مسارات الملفات اللي لازم تتحذف من التخزين.
+    public IReadOnlyList<string> AnonymizeDonor()
+    {
+        var files = new[] { EvidencePhotoUrl, ProofPhotoUrl }
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        IsAnonymous = true;
+        EvidencePhotoUrl = null;
+        ProofPhotoUrl = null;
+        IdempotencyKey = null;
+
+        return files;
+    }
+
     public void Reject(string? reason = null)
     {
         if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be rejected.");

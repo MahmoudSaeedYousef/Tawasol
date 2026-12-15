@@ -140,7 +140,7 @@ public class PledgeFlowTests
         var result = await handler.Handle(Command(@case, 600m), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("المتبقي للتعهد", result.Errors!.Single());
+        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Errors!.Single());
         Assert.Equal(0m, @case.PledgedAmount);
         donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -188,6 +188,7 @@ public class PledgeFlowTests
         var handler = new PledgeInKindDonationCommandHandler(
             caseRepository.Object,
             inKind.Object,
+            Mock.Of<IDonationRepository>(),
             Mock.Of<IUserRepository>(),
             Mock.Of<IUnitOfWork>(),
             Mock.Of<ICaseUpdateService>());

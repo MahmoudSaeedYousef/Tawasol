@@ -1,5 +1,3 @@
-using Tawasol.Domain.Enums;
-
 namespace Tawasol.Application.DTOs.Cases;
 
 // الجزء الخاص بشكل الزائر من عرض الحالة العام.
@@ -34,10 +32,11 @@ public partial record CasePublicDto
             // المتعهد بيه من التبرعات المعلقة (المابينج بيحطه في المصدر)، والمتبقي
             // وإعلان التأكيد محسوبين من نفس الرقم عشان مايتناقضوش
             PledgedAmount = source.PledgedAmount,
-            RemainingToPledge = Math.Max(0, source.TargetAmount - source.PledgedAmount),
-            IsAwaitingConfirmation = source.Status == nameof(CaseStatus.Published)
-                && source.TargetAmount > 0
-                && source.PledgedAmount >= source.TargetAmount,
+            // المتبقي وانتظار التأكيد من حساب الحالة نفسه (الهدف ناقص
+            // المحصّل والمتعهد بيه، ومتعهد الضيف محجوز فيه)، مش إعادة
+            // حساب من المتعهد المعروض اللي بيستثني الضيف قبل التأكيد.
+            RemainingToPledge = source.RemainingToPledge,
+            IsAwaitingConfirmation = source.IsAwaitingConfirmation,
             DonorsCount = source.DonorsCount,
             IsUrgent = source.IsUrgent
         };

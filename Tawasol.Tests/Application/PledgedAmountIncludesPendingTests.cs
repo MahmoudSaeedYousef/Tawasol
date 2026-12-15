@@ -155,7 +155,7 @@ public class PledgedAmountIncludesPendingTests
             new DonateCommand(Guid.NewGuid(), 200m, @case.Id, ProofImage: null), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("المتبقي للتعهد", result.Errors!.Single());
+        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Errors!.Single());
         donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

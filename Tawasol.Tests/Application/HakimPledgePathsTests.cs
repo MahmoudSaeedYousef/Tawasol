@@ -36,6 +36,8 @@ public class HakimPledgePathsTests
     {
         var donations = new Mock<IDonationRepository>();
         donations.Setup(r => r.GetByIdForUpdateAsync(donation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(donation);
+        donations.Setup(r => r.SumPendingByCaseAsync(@case.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(donation.Amount ?? 0);
 
         var cases = new Mock<ICaseRepository>();
         cases.Setup(r => r.GetByIdForUpdateAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
@@ -89,6 +91,25 @@ public class HakimPledgePathsTests
     }
 
     [Fact]
+    public async Task Verifying_a_legacy_donation_that_would_pass_the_target_is_refused()
+    {
+        // تعهد قديم 2000 على هدف 2000 والمحصّل أصلاً 1000: الاعتماد يترفض
+        // والمبلغ يفضل معلّق، بدل ما المحصّل يعدّي الهدف بصمت.
+        var @case = PublishedCase(target: 2000m);
+        @case.CollectedAmount = 1000m;
+        var donation = Pledge(@case, 2000m);
+        var events = new Mock<ICaseUpdateService>();
+
+        var result = await VerifyHandler(donation, @case, events).Handle(
+            new VerifyDonationCommand(donation.Id), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Errors!.Single());
+        Assert.Equal(DonationStatus.Pending, donation.Status);
+        Assert.Equal(1000m, @case.CollectedAmount);
+    }
+
+    [Fact]
     public async Task Rejecting_a_pledge_returns_the_amount_and_keeps_the_reason()
     {
         var @case = PublishedCase();
@@ -97,6 +118,7 @@ public class HakimPledgePathsTests
 
         var donations = new Mock<IDonationRepository>();
         donations.Setup(r => r.GetByIdForUpdateAsync(donation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(donation);
+        donations.Setup(r => r.SumPendingByCaseAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(500m);
 
         var cases = new Mock<ICaseRepository>();
         cases.Setup(r => r.GetByIdForUpdateAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);

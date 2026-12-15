@@ -235,13 +235,17 @@ public class Case
         PledgedAmount = pledgedAmount;
     }
 
-    // المتبقي للتعهد: هدف الحالة ناقص المتعهد بيه
-    public decimal RemainingToPledge => Math.Max(0, TargetAmount - PledgedAmount);
+    // المتبقي للتعهد: الهدف ناقص المحصّل فعلياً وناقص المتعهد بيه تحت
+    // المراجعة. المحصّل لازم يتطرح، وإلا بعد تأكيد جزئي المتبقي يرجع
+    // لكامل الهدف والحالة تعدّي هدفها بتعهدات جديدة.
+    public decimal RemainingToPledge =>
+        Math.Max(0, TargetAmount - CollectedAmount - PledgedAmount);
 
-    // الحالة وصلت الهدف بالتعهدات ولسه مستنية تأكيد الحكيم على التحويلات.
-    // محسوبة مش مخزنة، عشان لو تعهد اتحرر ترجع تتفتح لوحدها.
+    // الحالة اتغطى هدفها بالمحصّل والتعهدات ولسه مستنية تأكيد الحكيم على
+    // التحويلات المعلقة. محسوبة مش مخزنة، عشان لو تعهد اتحرر ترجع تتفتح.
     public bool IsAwaitingConfirmation =>
-        Status == CaseStatus.Published && TargetAmount > 0 && PledgedAmount >= TargetAmount;
+        Status == CaseStatus.Published && TargetAmount > 0
+        && CollectedAmount + PledgedAmount >= TargetAmount;
 
     // تعهد مبلغ على الحالة: بيسجل فلوس متوقعة من غير ما يلمس المستلم.
     // بيرفض أي مبلغ أكبر من المتبقي عشان الحالة ماتعديش هدفها بتعهدات.
@@ -251,7 +255,7 @@ public class Case
         if (Status != CaseStatus.Published)
             throw new DomainException("مينفعش تعهد على حالة مش منشورة.");
         if (amount > RemainingToPledge)
-            throw new DomainException($"المبلغ أكبر من المتبقي للتعهد ({RemainingToPledge}).");
+            throw new DomainException($"المبلغ أكبر من المتبقي على الحالة ({RemainingToPledge}).");
 
         PledgedAmount += amount;
     }

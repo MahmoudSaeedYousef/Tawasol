@@ -40,12 +40,18 @@ public class RejectDonationCommandHandler(
             }
 
             // المبلغ المتعهد بيه بيرجع للمتبقي، ولو الحالة كانت معلنة اكتمال
-            // بترجع تتفتح لوحدها (الإقفال محسوب من المتعهد بيه).
-            // تبرع الضيف عمره ما دخل في المتعهد بيه، فمفيش حاجة تتحرر منه.
-            if (donation.CaseId.HasValue && !donation.IsGuestDonation)
+            // بترجع تتفتح لوحدها (الإقفال محسوب من المتعهد بيه). تبرع الضيف
+            // محجوز في المتعهد بيه زي المسجل، فبيتحرر بنفس الطريقة. والمزامنة
+            // من المعلّق الأول عشان حجز قديم مش في العمود مايبوّظش التحرير.
+            if (donation.CaseId.HasValue)
             {
                 var @case = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
-                @case?.ReleasePledge(donation.Amount ?? 0);
+                if (@case is not null)
+                {
+                    var pledged = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
+                    @case.SetPledgedAmount(pledged);
+                    @case.ReleasePledge(donation.Amount ?? 0);
+                }
             }
 
             await unitOfWork.SaveChangesAsync(ct);

@@ -27,6 +27,8 @@ public class CasePublicGuestViewTests
         TargetAmount = 60_000m,
         CollectedAmount = 40_430m,
         PledgedAmount = 19_570m,
+        RemainingToPledge = 0m,
+        IsAwaitingConfirmation = true,
         Status = "Published",
         CaseType = "Medical",
         AttachmentUrls = attachments.Select(a => a.Url).ToList(),
@@ -109,10 +111,10 @@ public class CasePublicGuestViewTests
         var guest = BaseDto(source).WithGuestView(source);
 
         Assert.Equal(19_570m, guest.PledgedAmount);
-        // 60,000 - 19,570
-        Assert.Equal(40_430m, guest.RemainingToPledge);
-        // لسه ما وصلتش الهدف، فمفيش إعلان انتظار تأكيد
-        Assert.False(guest.IsAwaitingConfirmation);
+        // المتبقي من حساب الحالة: 60,000 - 40,430 محصّل - 19,570 متعهد = صفر
+        Assert.Equal(0m, guest.RemainingToPledge);
+        // المحصّل والمتعهد غطّوا الهدف: إعلان انتظار تأكيد الحكيم
+        Assert.True(guest.IsAwaitingConfirmation);
         Assert.Equal(7, guest.DonorsCount);
         Assert.True(guest.IsUrgent);
     }
@@ -134,6 +136,7 @@ public class CasePublicGuestViewTests
     {
         var source = Source(Attachment("image/jpeg"));
         source.PledgedAmount = 60_000m;
+        source.IsAwaitingConfirmation = false;
         source.Status = "Fulfilled";
 
         var guest = BaseDto(source).WithGuestView(source);

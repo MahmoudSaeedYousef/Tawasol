@@ -31,17 +31,18 @@ public class DonateToFundCommandHandler(
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
     {
-        var idempotencyKey = IdempotencyKey.Scope($"donate:{request.DonorId}", request.IdempotencyKey);
-        if (idempotencyKey != null
-            && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
-            return Result<Guid>.Success(existing.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
-
-        // قناة الدفع المختارة: لو اتبعتت لازم تكون موجودة ومفعّلة
+        // قناة الدفع إجبارية: من غير قناة مفعّلة الطلب بيترفض قبل أي حاجة،
+        // حتى قبل رد منع التكرار، عشان مفيش مسار يعدي من غير قناة.
         var (transferMethod, transferMethodError) = await TransferMethodSelection.ResolveAsync(
             transferMethodRepository, request.TransferMethodId, ct);
         if (transferMethodError is not null)
             return Result<Guid>.Failure(
-                TransferMethodSelection.InvalidError, TransferMethodSelection.InvalidMessage);
+                transferMethodError, TransferMethodSelection.MessageFor(transferMethodError));
+
+        var idempotencyKey = IdempotencyKey.Scope($"donate:{request.DonorId}", request.IdempotencyKey);
+        if (idempotencyKey != null
+            && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
+            return Result<Guid>.Success(existing.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
 
         // إيصال التحويل إلزامي مع التعهد على حالة لما الإعداد يتفتح
         if (request.CaseId.HasValue
@@ -100,8 +101,7 @@ public class DonateToFundCommandHandler(
                 isAnonymous: request.IsAnonymous, purpose: request.Purpose,
                 referenceCode: referenceCode);
 
-            if (transferMethod is not null)
-                donation.RecordTransferMethod(transferMethod);
+            donation.RecordTransferMethod(transferMethod!);
 
             // مهلة تأكيد التحويل بتبدأ من لحظة التعهد
             donation.SetIdempotencyKey(idempotencyKey);

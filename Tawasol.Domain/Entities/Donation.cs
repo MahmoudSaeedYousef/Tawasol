@@ -80,12 +80,16 @@ public class Donation
     // الافتراضي صدقة، والغرض هو اللي بيحدد الخزنة (WalletRouting).
     public DonationPurpose DonationPurpose { get; private set; } = DonationPurpose.Sadaqa;
 
-    // قناة الدفع اللي المتبرع اختارها قبل التحويل (إنستاباي / فودافون كاش...).
-    // اختياري في العقد عشان العملاء القدام ما يتكسروش: null = التبرع اتعمل
-    // من غير اختيار قناة. النوع snapshot وقت التبرع، فلو الطريقة اتعدلت أو
-    // اتوقفت بعدين، الحكيم لسه شايف القناة اللي التحويل اتعمل عليها فعلاً.
+    // قناة الدفع اللي المتبرع اختارها قبل التحويل (إنستاباي / فودافون كاش...):
+    // إجبارية في كل تبرع مالي جديد، ولقطتها كاملة وقت التبرع (النوع والرقم/
+    // اليوزرنيم واسم المستلم وكلمة الملاحظة)، فلو الطريقة اتعدلت أو اتوقفت
+    // بعدين، الحكيم لسه شايف القناة اللي التحويل اتعمل عليها فعلاً.
+    // null في الحقول دي = تبرع قديم اتعمل قبل إلزام القناة.
     public Guid? TransferMethodId { get; private set; }
     public string? TransferMethodKind { get; private set; }
+    public string? TransferMethodNumber { get; private set; }
+    public string? TransferMethodRecipientName { get; private set; }
+    public string? TransferMethodNoteInstruction { get; private set; }
 
     // تسجيل قناة الدفع المختارة على التبرع. القناة لازم تكون موجودة ومفعّلة
     // وقت التبرع؛ التحقق من وجودها مسؤولية الـhandler، وهنا بنحفظ الـsnapshot.
@@ -96,6 +100,9 @@ public class Donation
 
         TransferMethodId = method.Id;
         TransferMethodKind = method.Kind;
+        TransferMethodNumber = method.Number;
+        TransferMethodRecipientName = method.RecipientName;
+        TransferMethodNoteInstruction = method.NoteInstruction;
     }
 
     private Donation() { }

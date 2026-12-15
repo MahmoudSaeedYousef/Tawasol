@@ -24,6 +24,20 @@ public class GuestDonateHandlerTests
         Mock<ICaseUpdateService> Updates,
         Mock<IFileService> Files);
 
+
+    // قناة دفع مفعّلة إجبارية في كل تبرع مالي
+    private static readonly TransferMethod Channel = new(
+        TransferMethodKinds.VodafoneCash, "01000000000", "اسم تجريبي", 1);
+
+    private static ITransferMethodRepository ChannelRepository()
+    {
+        var repository = new Mock<ITransferMethodRepository>();
+        repository
+            .Setup(r => r.GetByIdAsync(Channel.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Channel);
+        return repository.Object;
+    }
+
     private static Case PublishedCase()
     {
         var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
@@ -68,7 +82,8 @@ public class GuestDonateHandlerTests
 
         var handler = new GuestDonateCommandHandler(
             cases.Object, donations.Object, files.Object, unitOfWork.Object, updates.Object,
-            Options.Create(new DonationOptions()));
+            Options.Create(new DonationOptions()),
+            transferMethodRepository: ChannelRepository());
 
         return new Harness(handler, donations, cases, updates, files);
     }
@@ -78,7 +93,7 @@ public class GuestDonateHandlerTests
     {
         var h = Build();
 
-        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp"), CancellationToken.None);
+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(6, result.Data!.ReferenceCode.Length);
@@ -106,7 +121,7 @@ public class GuestDonateHandlerTests
         var @case = PublishedCase();
         var h = Build(@case);
 
-        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         // مبلغ الضيف اتحجز في المتعهد بيه لحد قرار الحكيم
@@ -123,7 +138,7 @@ public class GuestDonateHandlerTests
     {
         var h = Build(existingCase: null);
 
-        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.NewGuid(), 500m, "fp"), CancellationToken.None);
+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.NewGuid(), 500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Contains(GuestDonateCommandHandler.CaseNotFound, result.Errors!);
@@ -136,7 +151,7 @@ public class GuestDonateHandlerTests
         var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
         var h = Build(@case);
 
-        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp"), CancellationToken.None);
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Contains(GuestDonateCommandHandler.CaseNotOpen, result.Errors!);
@@ -149,7 +164,7 @@ public class GuestDonateHandlerTests
         var receipt = new FileModel(new MemoryStream(new byte[] { 0x25, 0x50, 0x44, 0x46 }), "transfer.jpg", "application/octet-stream");
 
         var result = await h.Handler.Handle(
-            new GuestDonateWithReceiptCommand(Guid.Empty, 500m, "fp", receipt), CancellationToken.None);
+            new GuestDonateWithReceiptCommand(Guid.Empty, 500m, "fp", receipt, TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         h.Files.Verify(f => f.SaveSniffedFileAsync(
@@ -173,7 +188,7 @@ public class GuestDonateHandlerTests
         @case.CollectedAmount = 1_000m;
         var h = Build(@case);
 
-        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 2_000m, "fp"), CancellationToken.None);
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 2_000m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Contains(GuestDonateCommandHandler.AmountExceedsRemaining, result.Errors!);
@@ -191,7 +206,7 @@ public class GuestDonateHandlerTests
         @case.TransitionTo(CaseStatus.Published);
         var h = Build(@case, pendingSum: 1_000m);
 
-        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 1_500m, "fp"), CancellationToken.None);
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 1_500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Contains(GuestDonateCommandHandler.AmountExceedsRemaining, result.Errors!);
@@ -203,7 +218,7 @@ public class GuestDonateHandlerTests
     {
         var h = Build(recentGuestDonations: new DonationOptions().GuestDailyCap);
 
-        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp"), CancellationToken.None);
+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Contains(GuestDonateCommandHandler.TooMany, result.Errors!);

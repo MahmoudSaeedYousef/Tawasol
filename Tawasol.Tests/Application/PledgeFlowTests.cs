@@ -17,6 +17,20 @@ namespace Tawasol.Tests.Application;
 // وأكتر من تعهد لنفس المتبرع على نفس الحالة مسموح.
 public class PledgeFlowTests
 {
+
+    // قناة دفع مفعّلة إجبارية في كل تبرع مالي
+    private static readonly TransferMethod Channel = new(
+        TransferMethodKinds.VodafoneCash, "01000000000", "اسم تجريبي", 1);
+
+    private static ITransferMethodRepository ChannelRepository()
+    {
+        var repository = new Mock<ITransferMethodRepository>();
+        repository
+            .Setup(r => r.GetByIdAsync(Channel.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Channel);
+        return repository.Object;
+    }
+
     private static Case PublishedCase(decimal target = 1000m)
     {
         var @case = new Case("حالة", "وصف", null, target, CaseItemType.Monetary, Guid.NewGuid());
@@ -51,7 +65,8 @@ public class PledgeFlowTests
             Mock.Of<IUnitOfWork>(),
             fileService.Object,
             events.Object,
-            Options.Create(new DonationOptions { RequireReceiptForCaseDonation = requireReceipt }));
+            Options.Create(new DonationOptions { RequireReceiptForCaseDonation = requireReceipt }),
+            transferMethodRepository: ChannelRepository());
 
         return (handler, donations, events);
     }
@@ -59,7 +74,7 @@ public class PledgeFlowTests
     private static FileModel Receipt() => new(new MemoryStream([1, 2, 3]), "receipt.pdf", "application/pdf");
 
     private static DonateCommand Command(Case @case, decimal amount, FileModel? receipt = null, Guid? donorId = null) =>
-        new(donorId ?? Guid.NewGuid(), amount, @case.Id, ProofImage: null, Receipt: receipt);
+        new(donorId ?? Guid.NewGuid(), amount, @case.Id, ProofImage: null, Receipt: receipt, TransferMethodId: Channel.Id);
 
     [Fact]
     public async Task A_pledge_is_recorded_on_the_case_right_away()

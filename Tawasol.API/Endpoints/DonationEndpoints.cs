@@ -599,8 +599,9 @@ public static class DonationEndpoints
         });
     }
 
-    // قناة الدفع المختارة من الفورم: فاضية = عميل قديم من غير اختيار (مقبول)،
-    // وموجودة بس مش Guid صالح = طلب غلط بيترفض بدل ما يتسجل من غير قناة.
+    // قناة الدفع المختارة من الفورم: فاضية بتوصل للـhandler وبيترفض الطلب
+    // بـTRANSFER_METHOD_REQUIRED، وموجودة بس مش Guid صالح = طلب غلط بيترفض
+    // بـTRANSFER_METHOD_INVALID بدل ما يتسجل من غير قناة.
     private static Guid? ParseTransferMethodId(string? raw, out bool invalid)
     {
         invalid = false;

@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Settings;
 using Tawasol.Application.Interfaces.Services;
+using Tawasol.Domain.Entities;
 using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Features.Admin.Commands.SetTransferMethodEnabled;
@@ -19,7 +20,17 @@ public class SetTransferMethodEnabledCommandHandler(
             return Result<TransferMethodDto>.Failure("طريقة التحويل مش موجودة.", "مش موجود");
         }
 
+        var before = TransferMethodState.Capture(method);
         method.SetEnabled(request.IsEnabled, request.ActorId);
+
+        // سجل التفعيل/الإيقاف في نفس الحفظ، بمين عمله وامتى
+        await repository.AddChangeLogAsync(new TransferMethodChangeLog(
+            method,
+            request.IsEnabled
+                ? TransferMethodChangeActions.Enabled
+                : TransferMethodChangeActions.Disabled,
+            request.ActorId, before), ct);
+
         await repository.SaveChangesAsync(ct);
         await caseUpdateService.NotifyAppSettingChangedAsync("transferMethods");
 

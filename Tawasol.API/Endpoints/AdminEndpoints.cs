@@ -11,6 +11,7 @@ using Tawasol.Application.Features.Admin.Commands.UpdateUser;
 using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Admin.Queries.GetAllTransferMethods;
+using Tawasol.Application.Features.Admin.Queries.GetTransferMethodChangeLogs;
 using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
 using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
 using Tawasol.Application.Features.Admin.Queries.GetUsers;
@@ -172,6 +173,15 @@ public static class AdminEndpoints
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("SetTransferMethodEnabled");
+
+        // سجل تغييرات طرق التحويل: مين غيّر إيه وامتى، قبل وبعد. للحكيم بس.
+        app.MapGet("/api/admin/settings/transfer-methods/change-logs", [Authorize(Roles = "Hakim")] async (
+            int? take, ISender mediator) =>
+        {
+            var result = await mediator.Send(new GetTransferMethodChangeLogsQuery(take ?? 100));
+            return Results.Ok(result);
+        })
+        .WithName("GetTransferMethodChangeLogs");
 
         // group.MapGet("/village-stats", async (ISender mediator) =>
         // {

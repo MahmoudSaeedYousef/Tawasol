@@ -539,6 +539,18 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
+                    b.Property<string>("TransferMethodNoteInstruction")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("TransferMethodNumber")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("TransferMethodRecipientName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -996,6 +1008,79 @@ namespace Tawasol.Infrastructure.Migrations
                     b.ToTable("TransferMethods");
                 });
 
+            modelBuilder.Entity("Tawasol.Domain.Entities.TransferMethodChangeLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("NewDisplayOrder")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("NewIsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("NewKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("NewNoteInstruction")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("NewNumber")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("NewRecipientName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<int?>("OldDisplayOrder")
+                        .HasColumnType("int");
+
+                    b.Property<bool?>("OldIsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("OldKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("OldNoteInstruction")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("OldNumber")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("OldRecipientName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<Guid>("TransferMethodId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TransferMethodId", "ChangedAt");
+
+                    b.ToTable("TransferMethodChangeLogs");
+                });
+
             modelBuilder.Entity("Tawasol.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1407,6 +1492,15 @@ namespace Tawasol.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Wallet");
+                });
+
+            modelBuilder.Entity("Tawasol.Domain.Entities.TransferMethodChangeLog", b =>
+                {
+                    b.HasOne("Tawasol.Domain.Entities.TransferMethod", null)
+                        .WithMany()
+                        .HasForeignKey("TransferMethodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>

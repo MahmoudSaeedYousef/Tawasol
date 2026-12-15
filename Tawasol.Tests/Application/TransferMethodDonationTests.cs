@@ -4,6 +4,8 @@ using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Features.Admin.Commands.SaveTransferMethod;
+using Tawasol.Application.Features.Admin.Commands.SetTransferMethodEnabled;
+using Tawasol.Application.Features.Admin.Queries.GetTransferMethodChangeLogs;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Features.Donations.Commands.Donate;
 using Tawasol.Application.Features.Donations.Commands.DonateToFund;
@@ -19,9 +21,9 @@ using Xunit;
 
 namespace Tawasol.Tests.Application;
 
-// إقفال تعليمات التبرع: يوزرنيم/IPA إنستاباي، كلمة ملاحظة اختيارية،
-// وتسجيل قناة الدفع المختارة على التبرع (مسجل وضيف، حالة وعام) مع رفض
-// قناة معطلة أو مش موجودة. كل المعرّفات هنا أمثلة تجريبية مش بيانات حقيقية.
+// قناة الدفع إجبارية: يوزرنيم/IPA إنستاباي وكلمة ملاحظة، ولقطة القناة
+// كاملة على التبرع (مسجل وضيف، حالة وعام)، ورفض من غير قناة أو بقناة
+// معطلة/مش موجودة، وسجل تغييرات طرق التحويل. كل المعرّفات أمثلة تجريبية.
 public class TransferMethodDonationTests
 {
     private static TransferMethod InstaPayMethod(bool enabled = true)
@@ -162,6 +164,9 @@ public class TransferMethodDonationTests
         var donation = Assert.Single(added);
         Assert.Equal(method.Id, donation.TransferMethodId);
         Assert.Equal(TransferMethodKinds.InstaPay, donation.TransferMethodKind);
+        Assert.Equal("wasel.example@instapay", donation.TransferMethodNumber);
+        Assert.Equal("اسم تجريبي", donation.TransferMethodRecipientName);
+        Assert.Equal("تبرع", donation.TransferMethodNoteInstruction);
     }
 
     [Theory]
@@ -211,6 +216,9 @@ public class TransferMethodDonationTests
         Assert.Null(donation.CaseId);
         Assert.Equal(method.Id, donation.TransferMethodId);
         Assert.Equal(TransferMethodKinds.InstaPay, donation.TransferMethodKind);
+        Assert.Equal("wasel.example@instapay", donation.TransferMethodNumber);
+        Assert.Equal("اسم تجريبي", donation.TransferMethodRecipientName);
+        Assert.Equal("تبرع", donation.TransferMethodNoteInstruction);
     }
 
     [Fact]
@@ -277,6 +285,9 @@ public class TransferMethodDonationTests
         Assert.Null(donation.CaseId);
         Assert.Equal(method.Id, donation.TransferMethodId);
         Assert.Equal(TransferMethodKinds.InstaPay, donation.TransferMethodKind);
+        Assert.Equal("wasel.example@instapay", donation.TransferMethodNumber);
+        Assert.Equal("اسم تجريبي", donation.TransferMethodRecipientName);
+        Assert.Equal("تبرع", donation.TransferMethodNoteInstruction);
     }
 
     [Fact]
@@ -295,6 +306,9 @@ public class TransferMethodDonationTests
         Assert.Equal(@case.Id, donation.CaseId);
         Assert.Equal(method.Id, donation.TransferMethodId);
         Assert.Equal(TransferMethodKinds.InstaPay, donation.TransferMethodKind);
+        Assert.Equal("wasel.example@instapay", donation.TransferMethodNumber);
+        Assert.Equal("اسم تجريبي", donation.TransferMethodRecipientName);
+        Assert.Equal("تبرع", donation.TransferMethodNoteInstruction);
     }
 
     [Theory]
@@ -315,19 +329,226 @@ public class TransferMethodDonationTests
         Assert.Empty(added);
     }
 
-    [Fact]
-    public async Task A_donation_without_a_channel_still_works_for_old_clients()
+    // ───────── القناة إجبارية: من غيرها الطلب بيترفض ─────────
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_guest_donation_without_a_channel_is_refused(bool emptyId)
     {
         var added = new List<Donation>();
-        var handler = GuestHandler(Donations(added), TransferMethods(null).Object);
+        var handler = GuestHandler(Donations(added), TransferMethods(InstaPayMethod()).Object);
 
         var result = await handler.Handle(
-            new GuestDonateCommand(Guid.Empty, 100m, "fp"), CancellationToken.None);
+            new GuestDonateCommand(Guid.Empty, 100m, "fp",
+                TransferMethodId: emptyId ? Guid.Empty : null), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(TransferMethodSelection.RequiredError, result.Errors!);
+        Assert.Equal(TransferMethodSelection.RequiredMessage, result.Message);
+        Assert.Empty(added);
+    }
+
+    [Fact]
+    public async Task A_guest_donation_with_a_receipt_but_no_channel_is_refused()
+    {
+        var added = new List<Donation>();
+        var handler = GuestHandler(Donations(added), TransferMethods(InstaPayMethod()).Object);
+        var receipt = new FileModel(
+            new MemoryStream([0x25, 0x50, 0x44, 0x46]), "receipt.pdf", "application/pdf");
+
+        var result = await handler.Handle(new GuestDonateWithReceiptCommand(
+            Guid.Empty, 100m, "fp", receipt), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(GuestDonateCommandHandler.TransferMethodRequired, result.Errors!);
+        Assert.Empty(added);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_registered_case_donation_without_a_channel_is_refused(bool emptyId)
+    {
+        var @case = PublishedCase();
+        var added = new List<Donation>();
+        var handler = DonateHandler(@case, Donations(added), TransferMethods(InstaPayMethod()).Object);
+
+        var result = await handler.Handle(new DonateCommand(
+            Guid.NewGuid(), 100m, @case.Id, ProofImage: null,
+            TransferMethodId: emptyId ? Guid.Empty : null),
+            CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(TransferMethodSelection.RequiredError, result.Errors!);
+        Assert.Equal(TransferMethodSelection.RequiredMessage, result.Message);
+        Assert.Empty(added);
+        Assert.Equal(0m, @case.PledgedAmount);
+    }
+
+    [Fact]
+    public async Task A_registered_general_donation_without_a_channel_is_refused()
+    {
+        var added = new List<Donation>();
+
+        var handler = new DonateToFundCommandHandler(
+            Mock.Of<IWalletRepository>(), Donations(added).Object, Mock.Of<ITransactionRepository>(),
+            Mock.Of<IFileService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>(),
+            Mock.Of<ICaseRepository>(), Options.Create(new DonationOptions()),
+            transferMethodRepository: TransferMethods(InstaPayMethod()).Object);
+
+        var result = await handler.Handle(new DonateToFundCommand(
+            Guid.NewGuid(), CaseId: null, 100m, ProofImage: null),
+            CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(TransferMethodSelection.RequiredError, result.Errors!);
+        Assert.Empty(added);
+    }
+
+    [Fact]
+    public async Task The_snapshot_survives_a_later_change_to_the_method()
+    {
+        var method = InstaPayMethod();
+        var donation = Donation.CreateGuest(100m, caseId: null, "482936");
+        donation.RecordTransferMethod(method);
+
+        // الطريقة اتغيرت واتوقفت بعد التبرع: اللقطة على التبرع زي ما هي
+        method.Update(TransferMethodKinds.VodafoneCash, "01000000000", "اسم تاني", 2, null);
+        method.SetEnabled(false, null);
+
+        Assert.Equal(TransferMethodKinds.InstaPay, donation.TransferMethodKind);
+        Assert.Equal("wasel.example@instapay", donation.TransferMethodNumber);
+        Assert.Equal("اسم تجريبي", donation.TransferMethodRecipientName);
+        Assert.Equal("تبرع", donation.TransferMethodNoteInstruction);
+    }
+
+    // ───────── سجل تغييرات طرق التحويل ─────────
+
+    private static Mock<ITransferMethodRepository> ChangeLogRepository(
+        List<TransferMethodChangeLog> logs, TransferMethod? existing = null)
+    {
+        var repository = new Mock<ITransferMethodRepository>();
+        repository
+            .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        repository
+            .Setup(r => r.AddAsync(It.IsAny<TransferMethod>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        repository
+            .Setup(r => r.AddChangeLogAsync(
+                It.IsAny<TransferMethodChangeLog>(), It.IsAny<CancellationToken>()))
+            .Callback<TransferMethodChangeLog, CancellationToken>((log, _) => logs.Add(log))
+            .Returns(Task.CompletedTask);
+        repository
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        return repository;
+    }
+
+    [Fact]
+    public async Task Creating_a_transfer_method_writes_a_change_log()
+    {
+        var logs = new List<TransferMethodChangeLog>();
+        var actor = Guid.NewGuid();
+        var handler = new SaveTransferMethodCommandHandler(
+            ChangeLogRepository(logs).Object, Mock.Of<ICaseUpdateService>());
+
+        var result = await handler.Handle(new SaveTransferMethodCommand(
+            null, TransferMethodKinds.InstaPay, "wasel.example@instapay", "اسم تجريبي", 1, actor,
+            NoteInstruction: "تبرع"), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        var donation = Assert.Single(added);
-        Assert.Null(donation.TransferMethodId);
-        Assert.Null(donation.TransferMethodKind);
+        var log = Assert.Single(logs);
+        Assert.Equal(result.Data!.Id, log.TransferMethodId);
+        Assert.Equal(TransferMethodChangeActions.Created, log.Action);
+        Assert.Equal(actor, log.ActorId);
+        Assert.Null(log.OldKind);
+        Assert.Null(log.OldNumber);
+        Assert.Equal(TransferMethodKinds.InstaPay, log.NewKind);
+        Assert.Equal("wasel.example@instapay", log.NewNumber);
+        Assert.Equal("اسم تجريبي", log.NewRecipientName);
+        Assert.Equal("تبرع", log.NewNoteInstruction);
+        Assert.True(log.NewIsEnabled);
+    }
+
+    [Fact]
+    public async Task Updating_a_transfer_method_logs_before_and_after()
+    {
+        var method = InstaPayMethod();
+        var logs = new List<TransferMethodChangeLog>();
+        var actor = Guid.NewGuid();
+        var handler = new SaveTransferMethodCommandHandler(
+            ChangeLogRepository(logs, method).Object, Mock.Of<ICaseUpdateService>());
+
+        var result = await handler.Handle(new SaveTransferMethodCommand(
+            method.Id, TransferMethodKinds.InstaPay, "wasel.new@instapay", "اسم جديد", 3, actor,
+            NoteInstruction: "زكاة"), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var log = Assert.Single(logs);
+        Assert.Equal(TransferMethodChangeActions.Updated, log.Action);
+        Assert.Equal(actor, log.ActorId);
+        Assert.Equal("wasel.example@instapay", log.OldNumber);
+        Assert.Equal("اسم تجريبي", log.OldRecipientName);
+        Assert.Equal("تبرع", log.OldNoteInstruction);
+        Assert.Equal(1, log.OldDisplayOrder);
+        Assert.Equal("wasel.new@instapay", log.NewNumber);
+        Assert.Equal("اسم جديد", log.NewRecipientName);
+        Assert.Equal("زكاة", log.NewNoteInstruction);
+        Assert.Equal(3, log.NewDisplayOrder);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Enabling_or_disabling_a_transfer_method_is_logged(bool enable)
+    {
+        var method = InstaPayMethod(enabled: !enable);
+        var logs = new List<TransferMethodChangeLog>();
+        var actor = Guid.NewGuid();
+        var handler = new SetTransferMethodEnabledCommandHandler(
+            ChangeLogRepository(logs, method).Object, Mock.Of<ICaseUpdateService>());
+
+        var result = await handler.Handle(
+            new SetTransferMethodEnabledCommand(method.Id, enable, actor), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var log = Assert.Single(logs);
+        Assert.Equal(
+            enable ? TransferMethodChangeActions.Enabled : TransferMethodChangeActions.Disabled,
+            log.Action);
+        Assert.Equal(actor, log.ActorId);
+        Assert.Equal(!enable, log.OldIsEnabled);
+        Assert.Equal(enable, log.NewIsEnabled);
+        Assert.Equal("wasel.example@instapay", log.NewNumber);
+    }
+
+    [Fact]
+    public async Task The_change_log_query_returns_before_and_after_for_the_hakim()
+    {
+        var method = InstaPayMethod();
+        var before = TransferMethodState.Capture(method);
+        method.Update(TransferMethodKinds.InstaPay, "wasel.new@instapay", "اسم جديد", 1, null);
+        var actor = Guid.NewGuid();
+        var log = new TransferMethodChangeLog(
+            method, TransferMethodChangeActions.Updated, actor, before);
+
+        var repository = new Mock<ITransferMethodRepository>();
+        repository
+            .Setup(r => r.GetChangeLogsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([log]);
+
+        var result = await new GetTransferMethodChangeLogsQueryHandler(repository.Object)
+            .Handle(new GetTransferMethodChangeLogsQuery(), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var item = Assert.Single(result.Data!);
+        Assert.Equal(TransferMethodChangeActions.Updated, item.Action);
+        Assert.Equal(actor, item.ActorId);
+        Assert.Equal("wasel.example@instapay", item.Old!.Number);
+        Assert.Equal("wasel.new@instapay", item.New.Number);
+        Assert.Equal("اسم جديد", item.New.RecipientName);
     }
 
     // ───────── ظهور القناة للحكيم ─────────
@@ -357,6 +578,9 @@ public class TransferMethodDonationTests
         var pendingItem = Assert.Single(pending.Data!);
         Assert.Equal(method.Id, pendingItem.TransferMethodId);
         Assert.Equal(TransferMethodKinds.InstaPay, pendingItem.TransferMethodKind);
+        Assert.Equal("wasel.example@instapay", pendingItem.TransferMethodNumber);
+        Assert.Equal("اسم تجريبي", pendingItem.TransferMethodRecipientName);
+        Assert.Equal("تبرع", pendingItem.TransferMethodNoteInstruction);
 
         var admin = await new GetAdminDonationsQueryHandler(
                 donations.Object, Mock.Of<ICaseRepository>(), users.Object)
@@ -364,5 +588,8 @@ public class TransferMethodDonationTests
         var adminItem = Assert.Single(admin.Data!.Items);
         Assert.Equal(method.Id, adminItem.TransferMethodId);
         Assert.Equal(TransferMethodKinds.InstaPay, adminItem.TransferMethodKind);
+        Assert.Equal("wasel.example@instapay", adminItem.TransferMethodNumber);
+        Assert.Equal("اسم تجريبي", adminItem.TransferMethodRecipientName);
+        Assert.Equal("تبرع", adminItem.TransferMethodNoteInstruction);
     }
 }

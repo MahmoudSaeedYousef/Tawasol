@@ -9,6 +9,9 @@ using Tawasol.Domain.Exceptions;
 
 namespace Tawasol.Infrastructure.Services;
 
+// كل رفع بيعدي من هنا، فده مكان تجريد EXIF/الموقع من الصور قبل ما تتخزن:
+// صورة البطاقة والصور العامة والإيصالات المصورة كلها بتتخزن من غير بيانات
+// وصفية، من غير إعادة ترميز فالجودة والأبعاد مابيتغيروش. الـPDF مايتلمسش.
 public class LocalFileService : IFileService
 {
     private readonly IWebHostEnvironment _environment;
@@ -29,38 +32,44 @@ public class LocalFileService : IFileService
     // الملفات تُخزَّن خارج wwwroot (انظر UploadStorage)، وتُقدَّم من نقطة محمية. الرابط المحفوظ في الداتابيز يبقى /uploads/...
     private string UploadsRoot => UploadStorage.GetRoot(_configuration, _environment.ContentRootPath);
 
-    // يتحقق من أن بداية الملف (Magic Bytes) تطابق الامتداد: ملف تنفيذي مُعاد تسميته .jpg يُرفض
-    private static bool HasValidSignature(Stream stream, string extension)
+    // بيقرا الملف كله بسقف: لو عدّى الحد بيترفض قبل ما يتحفظ أي حاجة.
+    // القراءة بسقف مهمة للـstream اللي طوله مش معروف، عشان مايتقراش ملف ضخم كله.
+    private async Task<byte[]> ReadCappedAsync(Stream stream, long limit, string extension, CancellationToken ct)
     {
-        var header = new byte[8];
-        var read = stream.Read(header, 0, header.Length);
-        stream.Position = 0;
-
-        return extension switch
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(chunk.AsMemory(0, chunk.Length), ct)) > 0)
         {
-            ".jpg" or ".jpeg" => read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
-            ".png" => read >= 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47
-                      && header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A && header[7] == 0x0A,
-            ".pdf" => read >= 4 && header[0] == 0x25 && header[1] == 0x50 && header[2] == 0x44 && header[3] == 0x46,
-            _ => false
-        };
+            if (buffer.Length + read > limit)
+                throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
     }
 
-    public async Task<string> SaveFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken ct = default)
+    // البصمة لازم تطابق الامتداد المعلن: ملف تنفيذي مُعاد تسميته .jpg يُرفض
+    private static void EnsureSignatureMatches(byte[] data, string extension)
     {
-        var extension = Path.GetExtension(fileName).ToLowerInvariant();
-        if (!_allowedExtensions.Contains(extension))
-            throw new DomainException($"Invalid file extension: {extension}");
+        var detected = FileSignature.Detect(data);
+        var matches = extension switch
+        {
+            ".jpg" or ".jpeg" => detected?.Extension == ".jpg",
+            ".png" => detected?.Extension == ".png",
+            ".pdf" => detected?.Extension == ".pdf",
+            _ => false
+        };
 
-        // الحد بيجي من إعدادات Uploads: الصور على ImageMaxBytes والـ pdf على DocumentMaxBytes.
-        // الحجم مش معروف دايماً للـ stream، فالفحص بيتم لو الـ stream قابل للـ seek.
-        var limit = _uploads.MaxBytesFor(extension);
-        if (fileStream.CanSeek && fileStream.Length > limit)
-            throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
-
-        if (fileStream.CanSeek && !HasValidSignature(fileStream, extension))
+        if (!matches)
             throw new DomainException("File content does not match its extension.");
+    }
 
+    // كتابة الملف بعد تجريد البيانات الوصفية من الصور. الاسم من الخادم فقط
+    // (Guid + الامتداد المسموح)، لا من اسم الملف القادم من العميل.
+    private async Task<string> WriteAsync(byte[] data, string extension, string folderName, CancellationToken ct)
+    {
         var uploadsFolder = UploadStorage.Resolve(UploadsRoot, folderName)
             ?? throw new DomainException("Invalid upload folder.");
 
@@ -70,13 +79,29 @@ public class LocalFileService : IFileService
         var uniqueFileName = $"{Guid.NewGuid()}{extension}";
         var filePath = Path.Combine(uploadsFolder, uniqueFileName);
 
-        using (var stream = new FileStream(filePath, FileMode.Create))
-        {
-            await fileStream.CopyToAsync(stream, ct);
-        }
+        await File.WriteAllBytesAsync(filePath, ImageMetadataStripper.Strip(data), ct);
 
         return $"/uploads/{folderName}/{uniqueFileName}";
     }
+
+    public async Task<string> SaveFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken ct = default)
+    {
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        if (!_allowedExtensions.Contains(extension))
+            throw new DomainException($"Invalid file extension: {extension}");
+
+        // الحد بيجي من إعدادات Uploads: الصور على ImageMaxBytes والـ pdf على DocumentMaxBytes.
+        var limit = _uploads.MaxBytesFor(extension);
+        if (fileStream.CanSeek && fileStream.Length > limit)
+            throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
+
+        if (fileStream.CanSeek) fileStream.Position = 0;
+        var data = await ReadCappedAsync(fileStream, limit, extension, ct);
+        EnsureSignatureMatches(data, extension);
+
+        return await WriteAsync(data, extension, folderName, ct);
+    }
+
     public async Task<string> SaveFileAsync(IFormFile? file, string subFolder)
     {
         try
@@ -92,36 +117,12 @@ public class LocalFileService : IFileService
             if (file.Length > limit)
                 throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
 
-            await using (var checkStream = file.OpenReadStream())
-            {
-                // OpenReadStream قد لا يدعم Position، فننسخ البداية فقط
-                var header = new byte[8];
-                var read = await checkStream.ReadAsync(header.AsMemory(0, header.Length));
-                using var headerStream = new MemoryStream(header, 0, read);
-                if (!HasValidSignature(headerStream, extension))
-                    throw new DomainException("File content does not match its extension.");
-            }
-
-            // تحديد مسار الـ uploads (خارج wwwroot)
-            var uploadsFolder = UploadStorage.Resolve(UploadsRoot, subFolder)
-                ?? throw new DomainException("Invalid upload folder.");
-    
-            // إنشاء الفولدر لو مش موجود (هنا هيخلق الـ wwwroot والـ uploads مع بعض لو مش موجودين)
-            if (!Directory.Exists(uploadsFolder))
-                Directory.CreateDirectory(uploadsFolder);
-
-            // توليد اسم فريد للملف عشان نمنع التكرار (Unique Name)
-            // الاسم من الخادم فقط (Guid + الامتداد المسموح)، لا من اسم الملف القادم من العميل
-            var fileName = $"{Guid.NewGuid()}{extension}";
-            var filePath = Path.Combine(uploadsFolder, fileName);
-
-            using (var stream = new FileStream(filePath, FileMode.Create))
-            {
-                await file.CopyToAsync(stream);
-            }
+            await using var stream = file.OpenReadStream();
+            var data = await ReadCappedAsync(stream, limit, extension, CancellationToken.None);
+            EnsureSignatureMatches(data, extension);
 
             // إرجاع المسار النسبي عشان يتحفظ في الداتابيز
-            return $"/uploads/{subFolder}/{fileName}";
+            return await WriteAsync(data, extension, subFolder, CancellationToken.None);
         }
         catch (Exception e)
         {
@@ -135,33 +136,22 @@ public class LocalFileService : IFileService
     // وملف مش صورة ولا PDF بيترفض برسالة واضحة.
     public async Task<SavedFile> SaveSniffedFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken ct = default)
     {
-        var detected = await FileSignature.DetectAsync(fileStream, ct)
+        // النوع لسه مش معروف، فالسقف الأولي هو الأكبر بين حد الصورة وحد المستند،
+        // وبعد البصمة الحد الحقيقي حسب النوع المكتشف هو اللي بيتحكم.
+        var readCap = Math.Max(_uploads.ImageMaxBytes, _uploads.DocumentMaxBytes);
+        if (fileStream.CanSeek) fileStream.Position = 0;
+        var data = await ReadCappedAsync(fileStream, readCap, ".pdf", ct);
+
+        var detected = FileSignature.Detect(data)
             ?? throw new DomainException("Unsupported file content");
 
         var extension = detected.Extension;
-
-        // الحد بيتحدد من النوع الحقيقي، مش من الامتداد اللي في اسم الملف
         var limit = _uploads.MaxBytesFor(extension);
-        if (fileStream.CanSeek && fileStream.Length > limit)
+        if (data.Length > limit)
             throw new DomainException(UploadsOptions.TooLargeMessage(extension, limit));
 
-        var uploadsFolder = UploadStorage.Resolve(UploadsRoot, folderName)
-            ?? throw new DomainException("Invalid upload folder.");
-
-        if (!Directory.Exists(uploadsFolder))
-            Directory.CreateDirectory(uploadsFolder);
-
-        var uniqueFileName = $"{Guid.NewGuid()}{extension}";
-        var filePath = Path.Combine(uploadsFolder, uniqueFileName);
-
-        if (fileStream.CanSeek) fileStream.Position = 0;
-
-        using (var stream = new FileStream(filePath, FileMode.Create))
-        {
-            await fileStream.CopyToAsync(stream, ct);
-        }
-
-        return new SavedFile($"/uploads/{folderName}/{uniqueFileName}", detected.ContentType);
+        var path = await WriteAsync(data, extension, folderName, ct);
+        return new SavedFile(path, detected.ContentType);
     }
 
     public void DeleteFile(string filePath)

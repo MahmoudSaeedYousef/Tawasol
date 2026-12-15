@@ -70,6 +70,13 @@ public class UserIdentityTests
         Assert.True(user.IsIdentityVerified);
         Assert.Equal(reviewer, user.IdentityReviewedBy);
         Assert.Null(user.IdentityRejectedReason);
+
+        // الاعتماد بيحذف مرجع صورة البطاقة زي نص الخصوصية؛ وقت الاعتماد
+        // ومراجعه ووقت الرفع بيفضلوا للسجل
+        Assert.Null(user.IdentityImageUrl);
+        Assert.Null(user.IdentityImageContentType);
+        Assert.NotNull(user.IdentitySubmittedAt);
+        Assert.NotNull(user.IdentityReviewedAt);
     }
 
     [Fact]
@@ -83,6 +90,10 @@ public class UserIdentityTests
         Assert.Equal(UserIdentityStatus.Rejected, user.IdentityStatus);
         Assert.False(user.IsIdentityVerified);
         Assert.Equal("الصورة مش واضحة", user.IdentityRejectedReason);
+
+        // الرفض بيحتفظ بالصورة لحد ما المستخدم يرفع غيرها
+        Assert.Equal("/uploads/identity/a.jpg", user.IdentityImageUrl);
+        Assert.Equal("image/jpeg", user.IdentityImageContentType);
     }
 
     [Fact]

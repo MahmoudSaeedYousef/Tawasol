@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Moq;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Features.Users.Commands.ReviewIdentity;
@@ -141,7 +142,12 @@ public class UserIdentityHandlerTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), unitOfWork.Object, Mock.Of<ICaseUpdateService>());
+        var pendingDeletions = new Mock<IPendingFileDeletionRepository>();
+        var cleanup = new Mock<IFileCleanupService>();
+        cleanup.Setup(c => c.ProcessPendingAsync(It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+               .ReturnsAsync(new FileCleanupResult(1, 0));
+
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object, unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
         var reviewer = Guid.NewGuid();
 
         var result = await handler.Handle(new ReviewIdentityCommand(user.Id, true, null, reviewer), CancellationToken.None);
@@ -149,6 +155,47 @@ public class UserIdentityHandlerTests
         Assert.True(result.IsSuccess);
         Assert.Equal(nameof(UserIdentityStatus.Verified), result.Data!.IdentityStatus);
         Assert.Equal(reviewer, user.IdentityReviewedBy);
+
+        // الاعتماد بيحذف صورة البطاقة: المرجع اتمسح من المستخدم، والملف دخل
+        // طابور الحذف في نفس الحفظ واتنفذ الحذف بعد الحفظ على طول
+        Assert.Null(user.IdentityImageUrl);
+        Assert.Null(user.IdentityImageContentType);
+        pendingDeletions.Verify(r => r.AddRangeAsync(
+            It.Is<IEnumerable<PendingFileDeletion>>(items =>
+                items.Count() == 1 && items.Single().FilePath == "/uploads/identity/a.jpg"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        cleanup.Verify(c => c.ProcessPendingAsync(
+            It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Approval_still_succeeds_if_deleting_the_file_fails_now()
+    {
+        // حذف الملف الفوري لو فشل، صف الطابور بيفضل والجوب بيعيد المحاولة،
+        // فاعتماد الحكيم نفسه مايقعش بسبب التخزين
+        var user = NewUser();
+        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
+
+        var users = new Mock<IUserRepository>();
+        users.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        var unitOfWork = new Mock<IUnitOfWork>();
+        unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var pendingDeletions = new Mock<IPendingFileDeletionRepository>();
+        var cleanup = new Mock<IFileCleanupService>();
+        cleanup.Setup(c => c.ProcessPendingAsync(It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+               .ThrowsAsync(new IOException("storage down"));
+
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object, unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
+
+        var result = await handler.Handle(
+            new ReviewIdentityCommand(user.Id, true, null, Guid.NewGuid()), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(UserIdentityStatus.Verified, user.IdentityStatus);
+        Assert.Null(user.IdentityImageUrl);
+        pendingDeletions.Verify(r => r.AddRangeAsync(
+            It.IsAny<IEnumerable<PendingFileDeletion>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -162,7 +209,10 @@ public class UserIdentityHandlerTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), unitOfWork.Object, Mock.Of<ICaseUpdateService>());
+        var pendingDeletions = new Mock<IPendingFileDeletionRepository>();
+        var cleanup = new Mock<IFileCleanupService>();
+
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), pendingDeletions.Object, cleanup.Object, unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, false, "الصورة مش واضحة", Guid.NewGuid()), CancellationToken.None);
@@ -170,6 +220,13 @@ public class UserIdentityHandlerTests
         Assert.True(result.IsSuccess);
         Assert.Equal(nameof(UserIdentityStatus.Rejected), result.Data!.IdentityStatus);
         Assert.Equal("الصورة مش واضحة", result.Data!.RejectedReason);
+
+        // الرفض مايحذفش الصورة: بتفضل مربوطة لحد إعادة الرفع، ومفيش حذف بيتنفذ
+        Assert.Equal("/uploads/identity/a.jpg", user.IdentityImageUrl);
+        pendingDeletions.Verify(r => r.AddRangeAsync(
+            It.IsAny<IEnumerable<PendingFileDeletion>>(), It.IsAny<CancellationToken>()), Times.Never);
+        cleanup.Verify(c => c.ProcessPendingAsync(
+            It.IsAny<int>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -182,7 +239,7 @@ public class UserIdentityHandlerTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), unitOfWork.Object, Mock.Of<ICaseUpdateService>());
+        var handler = new ReviewIdentityCommandHandler(users.Object, CasesReturning(), Mock.Of<IPendingFileDeletionRepository>(), Mock.Of<IFileCleanupService>(), unitOfWork.Object, Mock.Of<ICaseUpdateService>(), Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, true, null, Guid.NewGuid()), CancellationToken.None);

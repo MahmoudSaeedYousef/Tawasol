@@ -12,10 +12,12 @@ namespace Tawasol.Application.BackgroundJobs;
 // عامل الـoutbox الخلفي والموزّع في نفس الوقت: كل دقيقة بياخد
 // المستحق من صفوف الإشعارات المجدولة (اللي اتحفظت مع عمليتها
 // الأصلية في نفس الترانزاكشن)، يراجع القرار بنفس قواعد المحرك
-// (اتشاف؟ انتهى؟ هدوء؟ سقف؟ منافسة؟) وبعدين يبعت push واحد لكل
-// مجموعة بدل push لكل حدث. هو المرسل الوحيد للـpush الخارجي:
-// مفيش إرسال جوه أي عملية، فمفيش push قبل الحفظ وفشل الإرسال
-// ما يبوظش عملية نجحت.
+// وتفضيلات الحساب الحالية (اتشاف؟ انتهى؟ تصنيف اتكتم؟ هدوء
+// المستخدم؟ سقف؟ منافسة؟) وبعدين يبعت push واحد لكل مجموعة
+// بدل push لكل حدث. في وضع الملخص كل غير الحرج المستحق بيندمج
+// في push ملخص واحد. هو المرسل الوحيد للـpush الخارجي: مفيش
+// إرسال جوه أي عملية، فمفيش push قبل الحفظ وفشل الإرسال ما
+// يبوظش عملية نجحت.
 //
 // كل محاولة إرسال لها صف في سجل التسليم بنتيجتها وسببها،
 // والفشل القابل للإعادة بيتحاول تاني بتراجع متدرج وبحد أقصى
@@ -70,13 +72,48 @@ public class NotificationDispatchJob(
         var externalSentToday = await notificationRepository.CountExternalPushSentAsync(
             userId, dayStart, dayEnd);
 
+        // تصنيف اتكتم بعد الجدولة ما بيتبعتش: بيتنزل محفوظ وبادج
+        // هنا قبل أي دمج، عشان ما يدخلش ملخص غيره بالغلط. الحرج
+        // ما بيُكتمش من التصنيفات أصلًا.
+        var dispatchable = new List<Notification>();
+        foreach (var item in due)
+        {
+            var category = NotificationCategories.For(
+                item.Type, item.Priority, item.RecipientRelation);
+            if (user is not null
+                && !item.IsRead
+                && !user.IsNotificationCategoryEnabled(category))
+                item.MarkPushSuppressed(NotificationDecisionReasons.CategoryMuted);
+            else
+                dispatchable.Add(item);
+        }
+
         // وحدات المنافسة: نفس النوع والحالة ملخص واحد، والأهم الأول.
-        var units = due
-            .GroupBy(n => n.GroupKey ?? n.Id.ToString())
-            .Select(g => g.OrderByDescending(n => n.Priority).ThenBy(n => n.CreatedAt).ToList())
-            .OrderByDescending(u => u[0].Priority)
-            .ThenBy(u => u.Min(n => n.CreatedAt))
-            .ToList();
+        // في وضع الملخص كل غير الحرج المستحق وحدة واحدة، فالملخص
+        // push واحد مش push لكل نوع. الحرج لوحده دايمًا.
+        List<List<Notification>> units;
+        if (user?.NotificationDeliveryMode == NotificationDeliveryMode.Summary)
+        {
+            units = dispatchable
+                .Where(n => n.Priority == NotificationPriority.Critical)
+                .Select(n => new List<Notification> { n })
+                .ToList();
+            var summaryUnit = dispatchable
+                .Where(n => n.Priority != NotificationPriority.Critical)
+                .OrderByDescending(n => n.Priority)
+                .ThenBy(n => n.CreatedAt)
+                .ToList();
+            if (summaryUnit.Count > 0) units.Add(summaryUnit);
+        }
+        else
+        {
+            units = dispatchable
+                .GroupBy(n => n.GroupKey ?? n.Id.ToString())
+                .Select(g => g.OrderByDescending(n => n.Priority).ThenBy(n => n.CreatedAt).ToList())
+                .OrderByDescending(u => u[0].Priority)
+                .ThenBy(u => u.Min(n => n.CreatedAt))
+                .ToList();
+        }
 
         var sentThisRun = 0;
         NotificationPriority? sentPriority = null;
@@ -114,6 +151,19 @@ public class NotificationDispatchJob(
                 NowUtc = now,
                 ExpiresAtUtc = representative.ExpiresAtUtc,
                 NotificationsEnabled = user?.NotificationsEnabled ?? false,
+                Category = NotificationCategories.For(
+                    representative.Type, representative.Priority,
+                    representative.RecipientRelation),
+                CategoryEnabled = user?.IsNotificationCategoryEnabled(
+                    NotificationCategories.For(
+                        representative.Type, representative.Priority,
+                        representative.RecipientRelation)) ?? true,
+                QuietStartHour = user?.NotificationQuietStartHour
+                    ?? NotificationDecisionEngine.QuietStartHourCairo,
+                QuietEndHour = user?.NotificationQuietEndHour
+                    ?? NotificationDecisionEngine.QuietEndHourCairo,
+                DeliveryMode = user?.NotificationDeliveryMode
+                    ?? NotificationDeliveryMode.Instant,
                 HasDeviceToken = !string.IsNullOrEmpty(user?.DeviceToken),
                 ExternalPushSentToday = externalSentToday + sentThisRun,
                 GroupCount = live.Count,
@@ -166,12 +216,17 @@ public class NotificationDispatchJob(
     private async Task<bool> TrySendAsync(
         User user, Notification representative, List<Notification> live, DateTime now)
     {
+        // أسباب الرفض كاملة جوه التطبيق بس: النص المحفوظ على
+        // الصف هو الأساس، ولو صف قديم مالوش نص push محفوظ،
+        // البديل الآمن لشاشة القفل بيغطيه.
+        var (safeTitle, safeBody) = LockScreenText(representative);
+        var pushTitle = representative.PushTitle ?? safeTitle;
         var title = live.Count > 1
             ? $"عندك {live.Count} تحديثات جديدة"
-            : representative.PushTitle ?? representative.Title;
+            : pushTitle;
         var body = live.Count > 1
-            ? $"آخرها: {representative.PushTitle ?? representative.Title}. افتح واصل عشان تشوف التفاصيل."
-            : representative.PushBody ?? representative.Message;
+            ? $"آخرها: {pushTitle}. افتح واصل عشان تشوف التفاصيل."
+            : representative.PushBody ?? safeBody;
         var deviceToken = user.DeviceToken!;
 
         FcmSendResult result;
@@ -261,4 +316,19 @@ public class NotificationDispatchJob(
                 outcome, attemptedAtUtc, result.ErrorCode,
                 result.ErrorMessage, result.ProviderMessageId, nextRetryAtUtc));
     }
+
+    private static (string Title, string Body) LockScreenText(Notification notification) =>
+        notification.Type switch
+        {
+            PushNotificationData.DonationRejected => (
+                "تحديث على تبرعك",
+                "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.CaseRejected => (
+                "تحديث على حالتك",
+                "فيه تحديث على حالتك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.IdentityRejected => (
+                "تحديث على تأكيد الهوية",
+                "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
+            _ => (notification.Title, notification.Message)
+        };
 }

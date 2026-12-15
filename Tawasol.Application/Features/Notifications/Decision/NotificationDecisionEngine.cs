@@ -25,6 +25,8 @@ public static class NotificationDecisionReasons
     public const string Noise = "noise";
     public const string Guest = "guest";
     public const string PreferenceOff = "preference_off";
+    public const string CategoryMuted = "category_muted";
+    public const string SummaryMode = "summary_mode";
     public const string NoDeviceToken = "no_device_token";
     public const string AlreadySeen = "already_seen";
     public const string ExpiredOrStale = "expired_or_stale";
@@ -49,6 +51,16 @@ public sealed record NotificationDecisionInput
     public bool AlreadySeen { get; init; }
     public bool IsStale { get; init; }
     public bool NotificationsEnabled { get; init; } = true;
+
+    // تفضيلات الحساب: تصنيف الحدث وهل هو مكتوم، ساعات هدوء
+    // المستخدم بتوقيت القاهرة (بداية = نهاية يعني الهدوء مقفول)،
+    // وفوري ولا ملخص. الافتراضيات هي سلوك قبل التفضيلات بالظبط.
+    public NotificationCategory Category { get; init; } = NotificationCategory.Personal;
+    public bool CategoryEnabled { get; init; } = true;
+    public int QuietStartHour { get; init; } = NotificationDecisionEngine.QuietStartHourCairo;
+    public int QuietEndHour { get; init; } = NotificationDecisionEngine.QuietEndHourCairo;
+    public NotificationDeliveryMode DeliveryMode { get; init; } = NotificationDeliveryMode.Instant;
+
     public bool HasDeviceToken { get; init; } = true;
     public bool IsExplicitFollower { get; init; }
 
@@ -98,6 +110,10 @@ public static class NotificationDecisionEngine
     public static readonly TimeSpan GroupWindow = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan CompetitionWindow = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan OperationalGroupDelay = TimeSpan.FromMinutes(30);
+
+    // ملخص مرتين في اليوم بتوقيت القاهرة: الصبح بعد الهدوء
+    // الافتراضي، وبالليل قبل ما اليوم يقفل.
+    public static readonly int[] SummaryHoursCairo = { 9, 20 };
     public const int OperationalQueueThreshold = 3;
 
     private static readonly Lazy<TimeZoneInfo> Cairo = new(() =>
@@ -165,10 +181,16 @@ public static class NotificationDecisionEngine
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.Guest, supersede: supersedeExisting);
         if (!input.NotificationsEnabled)
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.PreferenceOff, supersede: supersedeExisting);
+
+        // تصنيف مكتوم: محفوظ وبادج بس. الحرج مستثنى حتى لو وصل
+        // مكتوم من أي متصل: ما بيُكتمش إلا بالسويتش العام فوق.
+        if (!input.CategoryEnabled && input.Category != NotificationCategory.Critical)
+            return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.CategoryMuted, supersede: supersedeExisting);
+
         if (!input.HasDeviceToken)
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.NoDeviceToken, supersede: supersedeExisting);
 
-        // الحرج بس يكسر الهدوء والسقف والمنافسة والتجميع.
+        // الحرج بس يكسر الهدوء والسقف والمنافسة والتجميع والملخص.
         if (input.Priority == NotificationPriority.Critical)
             return Make(NotificationDecisionOutcome.PushNow, NotificationDecisionReasons.Critical, supersede: supersedeExisting);
 
@@ -183,6 +205,23 @@ public static class NotificationDecisionEngine
         if (competing && input.Priority <= NotificationPriority.Operational)
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.Competition, supersede: supersedeExisting);
 
+        // وضع الملخص: الشخصي والتذكيرات والعامة للمتابع الصريح
+        // يستنوا ميعاد الملخص الجاي ويوصلوا مجمعين، إلا لو
+        // صلاحيتهم بتخلص قبل الملخص: تذكير ميعاده بيعدي ما
+        // يستناش ملخص يوصل بعد فواته. طوابير المراجعة مجمعة
+        // أصلًا بقواعدها، والاجتماعي لغير المتابع بيضل صامت.
+        if (input.DeliveryMode == NotificationDeliveryMode.Summary
+            && input.Category != NotificationCategory.ReviewQueue
+            && (input.Priority >= NotificationPriority.Personal
+                || (input.Priority == NotificationPriority.Social
+                    && input.IsExplicitFollower)))
+        {
+            var summaryAt = NextSummaryUtc(now, input.QuietStartHour, input.QuietEndHour);
+            if (!input.ExpiresAtUtc.HasValue || AsUtc(input.ExpiresAtUtc.Value) > summaryAt)
+                return Make(NotificationDecisionOutcome.Grouped, NotificationDecisionReasons.SummaryMode,
+                    summaryAt, supersedeExisting);
+        }
+
         // سقف الـ10 على الـpush الخارجي بس: الصامت ما بيتحسبش هنا.
         if (input.ExternalPushSentToday >= DailyExternalPushCap)
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.DailyCap, supersede: supersedeExisting);
@@ -192,7 +231,7 @@ public static class NotificationDecisionEngine
             if (!input.IsExplicitFollower)
                 return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.SocialSilent, supersede: supersedeExisting);
             return Make(NotificationDecisionOutcome.Grouped, NotificationDecisionReasons.GroupedSameTypeAndCase,
-                AdjustForQuiet(now + GroupWindow), supersedeExisting);
+                AdjustForQuiet(now + GroupWindow, input.QuietStartHour, input.QuietEndHour), supersedeExisting);
         }
 
         // تشغيلي للدور: محفوظ وبادج، وpush مجمع لو الطابور كبر
@@ -203,7 +242,7 @@ public static class NotificationDecisionEngine
                 ? now.AddMinutes(1)
                 : now + OperationalGroupDelay;
             return Make(NotificationDecisionOutcome.Grouped, NotificationDecisionReasons.OperationalQueue,
-                AdjustForQuiet(due), supersedeExisting);
+                AdjustForQuiet(due, input.QuietStartHour, input.QuietEndHour), supersedeExisting);
         }
 
         // تجميع نفس النوع والحالة في نافذة قصيرة بدل push لكل واحد.
@@ -213,16 +252,17 @@ public static class NotificationDecisionEngine
             return Make(NotificationDecisionOutcome.Grouped, NotificationDecisionReasons.GroupedSameTypeAndCase,
                 AdjustForQuiet(input.PendingSameGroupScheduledForUtc.HasValue
                     ? AsUtc(input.PendingSameGroupScheduledForUtc.Value)
-                    : now + GroupWindow), supersedeExisting);
+                    : now + GroupWindow, input.QuietStartHour, input.QuietEndHour), supersedeExisting);
         if (!supersedeExisting && input.RecentSameGroupPushAtUtc.HasValue
             && now - AsUtc(input.RecentSameGroupPushAtUtc.Value) < GroupWindow)
             return Make(NotificationDecisionOutcome.Grouped, NotificationDecisionReasons.GroupedSameTypeAndCase,
-                AdjustForQuiet(AsUtc(input.RecentSameGroupPushAtUtc.Value) + GroupWindow), supersedeExisting);
+                AdjustForQuiet(AsUtc(input.RecentSameGroupPushAtUtc.Value) + GroupWindow, input.QuietStartHour, input.QuietEndHour), supersedeExisting);
 
-        // هدوء 00:00-08:00 القاهرة: غير الحرج يستنى ل8.
-        if (IsQuiet(now))
+        // هدوء المستخدم (الافتراضي 00:00-08:00 القاهرة): غير
+        // الحرج يستنى لنهاية الهدوء.
+        if (IsQuiet(now, input.QuietStartHour, input.QuietEndHour))
             return Make(NotificationDecisionOutcome.Deferred, NotificationDecisionReasons.QuietHours,
-                QuietEndUtc(now), supersedeExisting);
+                QuietEndUtc(now, input.QuietStartHour, input.QuietEndHour), supersedeExisting);
 
         return Make(NotificationDecisionOutcome.PushNow, NotificationDecisionReasons.Immediate, supersede: supersedeExisting);
     }
@@ -245,6 +285,10 @@ public static class NotificationDecisionEngine
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.Guest);
         if (!input.NotificationsEnabled)
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.PreferenceOff);
+        // الكتم اتفعّل بعد الجدولة: الموزّع بيحترمه عند الاستحقاق
+        // بدل ما يبعت وعد المستخدم كسره بنفسه.
+        if (!input.CategoryEnabled && input.Category != NotificationCategory.Critical)
+            return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.CategoryMuted);
         if (!input.HasDeviceToken)
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.NoDeviceToken);
         if (input.Priority == NotificationPriority.Critical)
@@ -256,37 +300,79 @@ public static class NotificationDecisionEngine
         // والملخص الواحد بيتحسب push خارجي واحد في السقف.
         if (input.CompetingHigherPriorityDue)
             return Make(NotificationDecisionOutcome.Deferred, NotificationDecisionReasons.Competition,
-                AdjustForQuiet(now + CompetitionWindow));
+                AdjustForQuiet(now + CompetitionWindow, input.QuietStartHour, input.QuietEndHour));
         if (input.ExternalPushSentToday >= DailyExternalPushCap)
             return Make(NotificationDecisionOutcome.SavedOnly, NotificationDecisionReasons.DailyCap);
-        if (IsQuiet(now))
+        if (IsQuiet(now, input.QuietStartHour, input.QuietEndHour))
             return Make(NotificationDecisionOutcome.Deferred, NotificationDecisionReasons.QuietHours,
-                QuietEndUtc(now));
+                QuietEndUtc(now, input.QuietStartHour, input.QuietEndHour));
 
         return Make(NotificationDecisionOutcome.PushNow,
             input.GroupCount > 1 ? NotificationDecisionReasons.DueSummary : NotificationDecisionReasons.Due);
     }
 
-    public static bool IsQuiet(DateTime nowUtc)
+    public static bool IsQuiet(DateTime nowUtc) =>
+        IsQuiet(nowUtc, QuietStartHourCairo, QuietEndHourCairo);
+
+    // هدوء المستخدم: ممكن يعدي نص الليل (22 ل7) أو يبقى جوه
+    // اليوم (13 ل15)، وبداية = نهاية معناها مقفول خالص.
+    public static bool IsQuiet(DateTime nowUtc, int quietStartHour, int quietEndHour)
     {
-        var cairo = TimeZoneInfo.ConvertTimeFromUtc(AsUtc(nowUtc), Cairo.Value);
-        return cairo.Hour >= QuietStartHourCairo && cairo.Hour < QuietEndHourCairo;
+        if (quietStartHour == quietEndHour) return false;
+        var hour = TimeZoneInfo.ConvertTimeFromUtc(AsUtc(nowUtc), Cairo.Value).Hour;
+        return quietStartHour < quietEndHour
+            ? hour >= quietStartHour && hour < quietEndHour
+            : hour >= quietStartHour || hour < quietEndHour;
     }
 
-    // أقرب 08:00 بتوقيت القاهرة بعد لحظة هادية.
-    public static DateTime QuietEndUtc(DateTime nowUtc)
+    public static DateTime QuietEndUtc(DateTime nowUtc) =>
+        QuietEndUtc(nowUtc, QuietStartHourCairo, QuietEndHourCairo);
+
+    // نهاية الهدوء اللي اللحظة دي جواه، بتوقيت القاهرة.
+    public static DateTime QuietEndUtc(DateTime nowUtc, int quietStartHour, int quietEndHour)
     {
         var cairo = TimeZoneInfo.ConvertTimeFromUtc(AsUtc(nowUtc), Cairo.Value);
-        var endCairo = cairo.Date.AddHours(QuietEndHourCairo);
-        if (cairo.Hour >= QuietEndHourCairo) endCairo = endCairo.AddDays(1);
+        var endCairo = cairo.Date.AddHours(quietEndHour);
+        // هدوء بيعدي نص الليل ولسه في جزئه اللي قبل نص الليل:
+        // النهاية بكرة الصبح مش النهاردة.
+        if (quietStartHour > quietEndHour && cairo.Hour >= quietStartHour)
+            endCairo = endCairo.AddDays(1);
+        else if (quietStartHour < quietEndHour && cairo.Hour >= quietEndHour)
+            endCairo = endCairo.AddDays(1);
         return TimeZoneInfo.ConvertTimeToUtc(
             DateTime.SpecifyKind(endCairo, DateTimeKind.Unspecified), Cairo.Value);
     }
 
-    public static DateTime AdjustForQuiet(DateTime whenUtc)
+    public static DateTime AdjustForQuiet(DateTime whenUtc) =>
+        AdjustForQuiet(whenUtc, QuietStartHourCairo, QuietEndHourCairo);
+
+    public static DateTime AdjustForQuiet(DateTime whenUtc, int quietStartHour, int quietEndHour)
     {
         var when = AsUtc(whenUtc);
-        return IsQuiet(when) ? QuietEndUtc(when) : when;
+        return IsQuiet(when, quietStartHour, quietEndHour)
+            ? QuietEndUtc(when, quietStartHour, quietEndHour)
+            : when;
+    }
+
+    // ميعاد الملخص الجاي (9 أو 20 قاهرة) بعد اللحظة دي، ولو
+    // الميعاد جوه هدوء المستخدم بيتحرك لنهاية الهدوء.
+    public static DateTime NextSummaryUtc(DateTime nowUtc, int quietStartHour, int quietEndHour)
+    {
+        var cairo = TimeZoneInfo.ConvertTimeFromUtc(AsUtc(nowUtc), Cairo.Value);
+        foreach (var hour in SummaryHoursCairo)
+        {
+            var slotCairo = cairo.Date.AddHours(hour);
+            if (slotCairo > cairo)
+                return AdjustForQuiet(
+                    TimeZoneInfo.ConvertTimeToUtc(
+                        DateTime.SpecifyKind(slotCairo, DateTimeKind.Unspecified), Cairo.Value),
+                    quietStartHour, quietEndHour);
+        }
+        var tomorrowCairo = cairo.Date.AddDays(1).AddHours(SummaryHoursCairo[0]);
+        return AdjustForQuiet(
+            TimeZoneInfo.ConvertTimeToUtc(
+                DateTime.SpecifyKind(tomorrowCairo, DateTimeKind.Unspecified), Cairo.Value),
+            quietStartHour, quietEndHour);
     }
 
     // حدود يوم القاهرة بـUTC، عشان سقف الـ10 يتصفر مع يوم المستخدم.

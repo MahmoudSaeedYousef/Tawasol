@@ -20,8 +20,9 @@ public sealed record NotificationEventContext(
     bool NotificationsEnabled = true,
     bool IsExplicitFollower = false,
     // نص الـpush الخارجي الآمن لشاشة القفل لو بيختلف عن نص
-    // الإشعار المحفوظ (سبب الرفض جوه التطبيق بس). بيتحفظ على
-    // صف الـoutbox مع القرار، والعامل الخلفي بيبعت بيه.
+    // الإشعار المحفوظ: سبب الرفض كامل جوه التطبيق، واللي
+    // بيطلع بره عام من غير سبب ولا مبلغ. بيتحفظ على صف
+    // الـoutbox مع القرار، والعامل الخلفي بيبعت بيه.
     string? PushTitle = null,
     string? PushBody = null);
 

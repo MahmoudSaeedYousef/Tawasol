@@ -94,7 +94,10 @@ public class VerifyDonationCommandHandler(
             // دايماً، والصدقة على حالة لخزنة الحالات، وصدقة من غير حالة لخزنة
             // الصدقة، والتشغيل لخزنة التشغيل. الاختيار في الدومين مش هنا.
             var category = donation.RequiredWallet();
-            var wallet = await walletRepository.GetByCategoryAsync(category, ct);
+            // قفل صف الخزنة قبل الإيداع: ترتيب الأقفال ثابت في المسار ده
+            // (تبرع ثم حالة ثم خزنة ثم مستخدم النقاط) فمفيش deadlock،
+            // واعتمادان لنفس الخزنة ما بيضيعش واحد منهم من الرصيد.
+            var wallet = await walletRepository.GetByCategoryForUpdateAsync(category, ct);
             
             if (wallet == null)
             {

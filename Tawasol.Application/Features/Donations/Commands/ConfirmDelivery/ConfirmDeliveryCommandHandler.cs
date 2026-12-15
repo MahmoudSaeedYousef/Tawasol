@@ -124,6 +124,18 @@ public class ConfirmDeliveryCommandHandler(
 
             var allocations = allocation.Allocations;
 
+            // قفل صفوف كل المستخدمين اللي رصيدهم هيتعدل في العملية دي
+            // (عداد الباحث ونقاط المتبرعين) بترتيب Id ثابت: تسليمان
+            // متزامنان على بندين مختلفين لنفس المستخدمين ما بيقفلوش
+            // الصفوف بترتيب معكوس، فمفيش deadlock ومفيش تحديث بيضيع.
+            var lockedUsers = new Dictionary<Guid, User?>();
+            var userIdsToLock = allocations.Select(a => a.Pledge.DonorId)
+                .Append(request.ConfirmedByUserId)
+                .Distinct()
+                .OrderBy(id => id);
+            foreach (var userId in userIdsToLock)
+                lockedUsers[userId] = await userRepository.GetByIdForUpdateAsync(userId, ct);
+
             // حفظ صورة إثبات التسليم ميدانياً
             var proofUrl = await fileService.SaveFileAsync(request.DeliveryPhoto.Stream, request.DeliveryPhoto.FileName, "deliveries", ct);
 
@@ -162,7 +174,7 @@ public class ConfirmDeliveryCommandHandler(
             caseItemRepository.Update(item);
 
             // تحديث سجل الباحث الميداني والعدادات الخاصة به
-            var researcher = await userRepository.GetByIdAsync(request.ConfirmedByUserId, ct);
+            var researcher = lockedUsers.GetValueOrDefault(request.ConfirmedByUserId);
             if (researcher != null)
             {
                 researcher.IncrementVerifiedDeliveries();
@@ -187,7 +199,7 @@ public class ConfirmDeliveryCommandHandler(
             {
                 var pledge = allocated.Pledge;
                 var take = allocated.Quantity;
-                var donor = await userRepository.GetByIdAsync(pledge.DonorId, ct);
+                var donor = lockedUsers.GetValueOrDefault(pledge.DonorId);
                 if (donor == null) continue;
 
                 // 10 نقاط عن كل وحدة تم تسليمها — من الخدمة الموحدة، والحركة

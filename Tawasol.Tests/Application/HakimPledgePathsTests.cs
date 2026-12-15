@@ -43,7 +43,7 @@ public class HakimPledgePathsTests
         cases.Setup(r => r.GetByIdForUpdateAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
 
         var wallets = new Mock<IWalletRepository>();
-        wallets.Setup(r => r.GetByCategoryAsync(It.IsAny<WalletCategory>(), It.IsAny<CancellationToken>()))
+        wallets.Setup(r => r.GetByCategoryForUpdateAsync(It.IsAny<WalletCategory>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Wallet(WalletCategory.CasesFund));
 
         return new VerifyDonationCommandHandler(

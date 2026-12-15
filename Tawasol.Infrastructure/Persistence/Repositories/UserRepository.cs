@@ -12,6 +12,13 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
     {
         return await userManager.FindByIdAsync(id.ToString());
     }
+    public async Task<User?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default)
+    {
+        return await context.Users
+            .FromSqlInterpolated($"SELECT * FROM [AspNetUsers] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}")
+            .FirstOrDefaultAsync(ct);
+    }
+
     public async Task<List<User>> GetAllAsync(CancellationToken ct = default)
     {
         return await context.Users.ToListAsync(cancellationToken: ct);

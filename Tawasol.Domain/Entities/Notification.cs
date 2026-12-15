@@ -29,6 +29,21 @@ public class Notification
     public DateTime? ExpiresAtUtc { get; private set; }
     public string? DecisionReason { get; private set; }
 
+    // الـoutbox: صف الإشعار نفسه هو صف الـoutbox. القرار وحالة
+    // الإرسال ونص الـpush الخارجي (الآمن لشاشة القفل، وممكن
+    // يختلف عن نص المحفوظ اللي فيه سبب الرفض) وآخر نتيجة
+    // تسليم كلها على الصف، وبتتحفظ مع العملية الأصلية في نفس
+    // الترانزاكشن. الإرسال الفعلي من عامل خلفي بعد الحفظ بس،
+    // فمفيش push عن عملية ما اتحفظتش، وفشل الإرسال ما يبوظش
+    // عملية نجحت. كل محاولة لها صف في سجل التسليم كمان.
+    public string? PushTitle { get; private set; }
+    public string? PushBody { get; private set; }
+    public int PushAttemptCount { get; private set; }
+    public DateTime? LastPushAttemptAtUtc { get; private set; }
+    public string? LastPushErrorCode { get; private set; }
+    public string? LastPushError { get; private set; }
+    public string? PushProviderMessageId { get; private set; }
+
     private Notification() { }
 
     public Notification(Guid userId, string title, string message, Guid? caseId = null)
@@ -68,7 +83,9 @@ public class Notification
         DateTime? expiresAtUtc,
         NotificationPushState pushState,
         DateTime? pushScheduledForUtc,
-        string decisionReason)
+        string decisionReason,
+        string? pushTitle = null,
+        string? pushBody = null)
     {
         Type = type;
         Priority = priority;
@@ -79,7 +96,82 @@ public class Notification
         PushState = pushState;
         PushScheduledForUtc = pushScheduledForUtc;
         DecisionReason = decisionReason;
+        PushTitle = pushTitle;
+        PushBody = pushBody;
+
+        // قرار جديد = دورة تسليم جديدة (صف طابور مراجعة بيتعاد
+        // استخدامه مثلًا): عدّاد المحاولات بيبدأ من الصفر،
+        // والمحاولات القديمة فضلت في سجل التسليم للقياس.
+        PushAttemptCount = 0;
+        LastPushAttemptAtUtc = null;
+        LastPushErrorCode = null;
+        LastPushError = null;
+        PushProviderMessageId = null;
+        PushSentAtUtc = null;
     }
+
+    // تحديث نص الـpush المستني في الـoutbox من غير قرار جديد:
+    // صف طابور المراجعة العددي بيتحدّث مكانه، فاللي هيتبعت
+    // لازم يكون آخر عدد مش العدد وقت الجدولة.
+    public void UpdatePushText(string pushTitle, string pushBody)
+    {
+        PushTitle = pushTitle;
+        PushBody = pushBody;
+    }
+
+    // محاولة إرسال نجحت: الحالة والوقت ومعرّف المزوّد على
+    // الصف، وده بس اللي بيتحسب push خارجي في سقف الـ10.
+    public void RecordPushSucceeded(DateTime attemptedAtUtc, string? providerMessageId)
+    {
+        PushAttemptCount++;
+        LastPushAttemptAtUtc = attemptedAtUtc;
+        LastPushErrorCode = null;
+        LastPushError = null;
+        PushProviderMessageId = Truncate(providerMessageId, 200);
+        MarkPushSent(attemptedAtUtc);
+    }
+
+    // محاولة فشلت ولسه فيه إعادة: الصف يفضل مجدول لميعاد
+    // الإعادة، والسبب متسجل على الصف وفي سجل المحاولات.
+    public void RecordPushFailedWillRetry(
+        DateTime attemptedAtUtc, string? errorCode, string? error, DateTime nextRetryAtUtc)
+    {
+        PushAttemptCount++;
+        LastPushAttemptAtUtc = attemptedAtUtc;
+        LastPushErrorCode = Truncate(errorCode, 64);
+        LastPushError = Truncate(error, 500);
+        PushState = NotificationPushState.Scheduled;
+        PushScheduledForUtc = nextRetryAtUtc;
+        DecisionReason = "delivery_retry";
+    }
+
+    // فشل نهائي: استنفدنا الإعادة أو الخطأ ما بيقبلش إعادة
+    // (توكن ميت). المحفوظ والبادج زي ما هم، والـpush بيقف
+    // هنا بدل ما يفضل يتحاول للأبد.
+    public void RecordPushFailedFinal(
+        DateTime attemptedAtUtc, string? errorCode, string? error)
+    {
+        PushAttemptCount++;
+        LastPushAttemptAtUtc = attemptedAtUtc;
+        LastPushErrorCode = Truncate(errorCode, 64);
+        LastPushError = Truncate(error, 500);
+        PushState = NotificationPushState.Failed;
+        PushScheduledForUtc = null;
+        DecisionReason = "delivery_failed";
+    }
+
+    // إشعار اتغطى بملخص وفشل الملخص نهائيًا: بياخد نفس حالة
+    // الفشل من غير محاولة لوحده، فمفيش صف بيضيع في النص.
+    public void MarkPushFailed(string decisionReason)
+    {
+        PushState = NotificationPushState.Failed;
+        PushScheduledForUtc = null;
+        DecisionReason = decisionReason;
+    }
+
+    private static string? Truncate(string? value, int max) =>
+        string.IsNullOrWhiteSpace(value) ? null
+        : value.Length <= max ? value : value[..max];
 
     public void MarkPushSent(DateTime sentAtUtc)
     {

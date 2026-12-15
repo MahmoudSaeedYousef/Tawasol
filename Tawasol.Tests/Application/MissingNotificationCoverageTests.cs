@@ -35,20 +35,6 @@ public class MissingNotificationCoverageTests
         return (repo, saved);
     }
 
-    private static (Mock<IFcmService> Fcm, List<(string Title, string Body, Dictionary<string, string>? Data)> Pushes)
-        CapturingFcm()
-    {
-        var pushes = new List<(string, string, Dictionary<string, string>?)>();
-        var fcm = new Mock<IFcmService>();
-        fcm.Setup(f => f.SendNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<Dictionary<string, string>?>()))
-            .Callback<string, string, string, Dictionary<string, string>?>(
-                (_, title, body, data) => pushes.Add((title, body, data)))
-            .Returns(Task.CompletedTask);
-        return (fcm, pushes);
-    }
-
     private static (Mock<ISmartNotificationService> Smart, List<NotificationEventContext> Contexts)
         CapturingSmart()
     {
@@ -77,11 +63,11 @@ public class MissingNotificationCoverageTests
         users.Setup(r => r.GetByIdAsync(donor.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(donor);
         var (notifications, saved) = CapturingNotifications();
-        var (fcm, pushes) = CapturingFcm();
+        var (smart, contexts) = CapturingSmart();
 
         var handler = new RejectDonationCommandHandler(
             donations.Object, Mock.Of<ICaseRepository>(), users.Object,
-            notifications.Object, fcm.Object, Mock.Of<IUnitOfWork>(),
+            notifications.Object, smart.Object, Mock.Of<IUnitOfWork>(),
             Mock.Of<ICaseUpdateService>());
 
         var result = await handler.Handle(
@@ -92,11 +78,12 @@ public class MissingNotificationCoverageTests
         Assert.Equal(donor.Id, notification.UserId);
         Assert.Contains("إيصال التحويل مش واضح", notification.Message);
 
-        var push = Assert.Single(pushes);
-        Assert.DoesNotContain("إيصال التحويل مش واضح", push.Title + push.Body);
-        Assert.DoesNotContain("500", push.Title + push.Body);
-        Assert.Equal("donation_rejected", push.Data!["type"]);
-        Assert.Equal("notifications", push.Data["target"]);
+        // الـpush بيتحط في الـoutbox بنص عام آمن لشاشة القفل،
+        // والعامل الخلفي بيبعته بعد الحفظ.
+        var context = Assert.Single(contexts);
+        Assert.Equal("donation_rejected", context.Type);
+        Assert.DoesNotContain("إيصال التحويل مش واضح", context.PushTitle + context.PushBody);
+        Assert.DoesNotContain("500", context.PushTitle + context.PushBody);
     }
 
     [Fact]
@@ -107,11 +94,11 @@ public class MissingNotificationCoverageTests
         donations.Setup(r => r.GetByIdForUpdateAsync(donation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(donation);
         var (notifications, saved) = CapturingNotifications();
-        var (fcm, pushes) = CapturingFcm();
+        var (smart, contexts) = CapturingSmart();
 
         var handler = new RejectDonationCommandHandler(
             donations.Object, Mock.Of<ICaseRepository>(), Mock.Of<IUserRepository>(),
-            notifications.Object, fcm.Object, Mock.Of<IUnitOfWork>(),
+            notifications.Object, smart.Object, Mock.Of<IUnitOfWork>(),
             Mock.Of<ICaseUpdateService>());
 
         var result = await handler.Handle(
@@ -119,7 +106,7 @@ public class MissingNotificationCoverageTests
 
         Assert.True(result.IsSuccess);
         Assert.Empty(saved);
-        Assert.Empty(pushes);
+        Assert.Empty(contexts);
     }
 
     [Fact]
@@ -179,11 +166,11 @@ public class MissingNotificationCoverageTests
         cases.Setup(r => r.GetAwaitingIdentityByCreatorAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Case>());
         var (notifications, saved) = CapturingNotifications();
-        var (fcm, pushes) = CapturingFcm();
+        var (smart, contexts) = CapturingSmart();
 
         var handler = new ReviewIdentityCommandHandler(
             users.Object, cases.Object, Mock.Of<IPendingFileDeletionRepository>(),
-            Mock.Of<IFileCleanupService>(), notifications.Object, fcm.Object,
+            Mock.Of<IFileCleanupService>(), notifications.Object, smart.Object,
             Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>(),
             Mock.Of<ILogger<ReviewIdentityCommandHandler>>());
 
@@ -194,12 +181,12 @@ public class MissingNotificationCoverageTests
         Assert.True(result.IsSuccess);
         var notification = Assert.Single(saved);
         Assert.Equal(user.Id, notification.UserId);
-        var push = Assert.Single(pushes);
-        Assert.Equal(approve ? "identity_approved" : "identity_rejected", push.Data!["type"]);
+        var context = Assert.Single(contexts);
+        Assert.Equal(approve ? "identity_approved" : "identity_rejected", context.Type);
         if (!approve)
         {
             Assert.Contains("الصورة مش واضحة", notification.Message);
-            Assert.DoesNotContain("الصورة مش واضحة", push.Title + push.Body);
+            Assert.DoesNotContain("الصورة مش واضحة", context.PushTitle + context.PushBody);
         }
     }
 
@@ -211,7 +198,6 @@ public class MissingNotificationCoverageTests
         public bool DualRole { get; set; }
         private readonly Dictionary<string, Notification> _existingByTitle = new();
         public List<Notification> Saved { get; } = new();
-        public List<(string Title, string Body)> Pushes { get; } = new();
         public FakeTimeProvider Time { get; } =
             new(new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc)); // 12:00 القاهرة
 
@@ -259,17 +245,9 @@ public class MissingNotificationCoverageTests
                 })
                 .Returns(Task.CompletedTask);
 
-            var fcm = new Mock<IFcmService>();
-            fcm.Setup(f => f.SendNotificationAsync(
-                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                    It.IsAny<Dictionary<string, string>?>()))
-                .Callback<string, string, string, Dictionary<string, string>?>(
-                    (_, title, body, _) => Pushes.Add((title, body)))
-                .Returns(Task.CompletedTask);
-
             return new ReviewQueueNotifier(
                 users.Object, notifications.Object, donations.Object, pledges.Object,
-                cases.Object, fcm.Object, Mock.Of<ICaseUpdateService>(),
+                cases.Object, Mock.Of<ICaseUpdateService>(),
                 Mock.Of<IUnitOfWork>(), new ReviewQueuePushState(), Time,
                 Mock.Of<ILogger<ReviewQueueNotifier>>());
         }
@@ -286,25 +264,27 @@ public class MissingNotificationCoverageTests
         var harness = new QueueHarness { PendingDonations = Donations(2) };
         var notifier = harness.Build();
 
-        // حدثين بس: محفوظ وبادج فورًا، وpush لسه لا
+        // حدثين بس: محفوظ وبادج فورًا، وpush لسه ما اتجدولش
         await notifier.RefreshHakimQueueAsync();
         var saved = Assert.Single(harness.Saved);
         Assert.Contains("2 تبرعات مالية بانتظار المراجعة", saved.Message);
-        Assert.Empty(harness.Pushes);
+        Assert.NotEqual(NotificationPushState.Scheduled, saved.PushState);
 
-        // الطابور وصل الحد: نفس الصف بيتحدّث عدديًا وpush مجمّع واحد
+        // الطابور وصل الحد: نفس الصف بيتحدّث عدديًا وpush مجمّع
+        // واحد بيتحط في الـoutbox للعامل الخلفي
         harness.PendingDonations = Donations(5);
         await notifier.RefreshHakimQueueAsync();
         Assert.Single(harness.Saved);
         Assert.Contains("5 تبرعات مالية بانتظار المراجعة", saved.Message);
-        var push = Assert.Single(harness.Pushes);
-        Assert.Contains("5 تبرعات", push.Body);
+        Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
+        Assert.Contains("5 تبرعات", saved.PushBody);
 
-        // حدث كمان جوه الـcooldown: العدد بيتحدّث من غير push تاني
+        // حدث كمان جوه الـcooldown: العدد بيتحدّث في المحفوظ
+        // وفي نص الـpush المستني، من غير جدولة تانية
         harness.PendingDonations = Donations(6);
         await notifier.RefreshHakimQueueAsync();
         Assert.Contains("6 تبرعات مالية بانتظار المراجعة", saved.Message);
-        Assert.Single(harness.Pushes);
+        Assert.Contains("6 تبرعات", saved.PushBody);
     }
 
     [Fact]
@@ -315,13 +295,13 @@ public class MissingNotificationCoverageTests
         var notifier = harness.Build();
 
         await notifier.RefreshHakimQueueAsync();
-        Assert.Single(harness.Saved);
-        Assert.Empty(harness.Pushes);
+        var saved = Assert.Single(harness.Saved);
+        Assert.NotEqual(NotificationPushState.Scheduled, saved.PushState);
 
-        // الصبح بعد الهدوء الجوب بيوصّل المستحق من غير حدث جديد
+        // الصبح بعد الهدوء الجوب بيجدول المستحق من غير حدث جديد
         harness.Time.UtcNow = new DateTime(2026, 12, 16, 6, 30, 0, DateTimeKind.Utc); // 08:30 القاهرة
         await notifier.RefreshHakimQueueAsync();
-        Assert.Single(harness.Pushes);
+        Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
     }
 
     [Fact]
@@ -348,9 +328,9 @@ public class MissingNotificationCoverageTests
         Assert.Equal(ReviewQueueNotifier.HakimQueueTitle, saved.Title);
         Assert.Contains("5 تبرعات مالية بانتظار المراجعة", saved.Message);
         Assert.Contains("3 طلبات بحث بانتظار الباحث", saved.Message);
-        var push = Assert.Single(harness.Pushes);
-        Assert.Contains("5 تبرعات", push.Body);
-        Assert.Contains("3 طلبات بحث", push.Body);
+        Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
+        Assert.Contains("5 تبرعات", saved.PushBody);
+        Assert.Contains("3 طلبات بحث", saved.PushBody);
     }
 
     [Fact]
@@ -366,11 +346,12 @@ public class MissingNotificationCoverageTests
             harness.PendingDonations = Donations(2 + i % 3); // 2 ثم 3 ثم 4...
             await notifier.RefreshHakimQueueAsync();
         }
-        Assert.Empty(harness.Pushes);
+        var saved = Assert.Single(harness.Saved);
+        Assert.NotEqual(NotificationPushState.Scheduled, saved.PushState);
 
         harness.PendingDonations = Donations(5);
         await notifier.RefreshHakimQueueAsync();
-        Assert.Single(harness.Pushes);
+        Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
     }
 
     [Fact]
@@ -424,6 +405,6 @@ public class MissingNotificationCoverageTests
         var saved = Assert.Single(harness.Saved);
         Assert.Equal(ReviewQueueNotifier.ResearcherQueueTitle, saved.Title);
         Assert.Contains("1 طلبات بحث بانتظار الباحث", saved.Message);
-        Assert.Empty(harness.Pushes);
+        Assert.NotEqual(NotificationPushState.Scheduled, saved.PushState);
     }
 }

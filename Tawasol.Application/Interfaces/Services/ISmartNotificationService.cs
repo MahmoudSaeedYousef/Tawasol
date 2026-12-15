@@ -18,12 +18,20 @@ public sealed record NotificationEventContext(
     bool AlreadySeen = false,
     bool IsStale = false,
     bool NotificationsEnabled = true,
-    bool IsExplicitFollower = false);
+    bool IsExplicitFollower = false,
+    // نص الـpush الخارجي الآمن لشاشة القفل لو بيختلف عن نص
+    // الإشعار المحفوظ (سبب الرفض جوه التطبيق بس). بيتحفظ على
+    // صف الـoutbox مع القرار، والعامل الخلفي بيبعت بيه.
+    string? PushTitle = null,
+    string? PushBody = null);
 
 /// <summary>
 /// البوابة الوحيدة قبل أي push: كل مسارات الإرسال الحالية بتعدي
-/// من هنا، والمحرك يقرر القناة والتوقيت قبل ما أي حاجة تتبعت.
-/// الإشعار المحفوظ الصامت بيفضل موجود دايمًا وبرا سقف الـpush.
+/// من هنا، والمحرك يقرر القناة والتوقيت وبيتسجل القرار على صف
+/// الإشعار نفسه (الـoutbox) مع العملية الأصلية في نفس
+/// الترانزاكشن. مفيش إرسال هنا: العامل الخلفي بيبعت بعد الحفظ
+/// بس. الإشعار المحفوظ الصامت بيفضل موجود دايمًا وبرا سقف
+/// الـpush.
 /// </summary>
 public interface ISmartNotificationService
 {

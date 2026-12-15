@@ -1,8 +1,10 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -14,7 +16,7 @@ public class RejectDonationCommandHandler(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
     IReviewQueueNotifier? reviewQueueNotifier = null)
@@ -77,45 +79,50 @@ public class RejectDonationCommandHandler(
                     donorNotification = new Notification(
                         donor.Id, "تم رفض تبرعك", reason, donation.CaseId);
                     await notificationRepository.AddAsync(donorNotification, ct);
+
+                    // قرار المحرك بيتسجل على صف الـoutbox جوه نفس
+                    // الترانزاكشن، ونص الـpush عام من غير سبب ولا
+                    // مبلغ. الإرسال من العامل الخلفي بعد الـcommit
+                    // بس، فمفيش push عن رفض ما اتحفظش.
+                    await smartNotifications.NotifyAsync(
+                        donorNotification, donor.DeviceToken,
+                        new NotificationEventContext(
+                            PushNotificationData.DonationRejected,
+                            NotificationRecipientRelation.Donor,
+                            NotificationPriority.Personal,
+                            EventKey: $"donation_rejected:{donation.Id}",
+                            NotificationsEnabled: donor.NotificationsEnabled,
+                            PushTitle: "تحديث على تبرعك",
+                            PushBody: "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
+                        ct);
                 }
             }
 
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
 
-            // الـpush والبث بعد الـcommit بس، وفشلهم ما يرجعش رفض اتحفظ:
-            // الإشعار المحفوظ موجود وهيبان أول ما المتبرع يفتح التطبيق.
-            if (donorNotification is not null && donor is not null)
+            // البث بعد الـcommit بس، وفشله ما يرجعش رفض اتحفظ:
+            // الإشعار المحفوظ موجود وهيبان أول ما المتبرع يفتح التطبيق،
+            // والـpush في الـoutbox هيتبعت من العامل الخلفي.
+            try
             {
-                try
-                {
-                    if (!string.IsNullOrEmpty(donor.DeviceToken))
-                    {
-                        await fcmService.SendNotificationAsync(
-                            donor.DeviceToken,
-                            "تحديث على تبرعك",
-                            "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق.",
-                            PushNotificationData.For(
-                                donorNotification, PushNotificationData.DonationRejected));
-                    }
-
+                if (donorNotification is not null)
                     await caseUpdateService.NotifyNotificationCreatedAsync(
                         donorNotification.UserId, donorNotification.Id,
                         donorNotification.Title, donorNotification.Message);
-                }
-                catch
-                {
-                    // الإشعار المحفوظ هو الأصل، والتنبيه طرفي
-                }
+
+                // الطابور نقص واحد: العدد المجمّع عند الحكيم يتحدّث على طول
+                if (reviewQueueNotifier is not null)
+                    await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
+
+                // المبلغ بيتبعت مع الحدث عشان الشريط الطاير يكتب «تعهدك بـ500 اترفض»
+                await caseUpdateService.NotifyDonationRejectedAsync(
+                    donation.CaseId, donation.Id, donation.RejectionReason, donation.DonorId, donation.Amount ?? 0);
             }
-
-            // الطابور نقص واحد: العدد المجمّع عند الحكيم يتحدّث على طول
-            if (reviewQueueNotifier is not null)
-                await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
-
-            // المبلغ بيتبعت مع الحدث عشان الشريط الطاير يكتب «تعهدك بـ500 اترفض»
-            await caseUpdateService.NotifyDonationRejectedAsync(
-                donation.CaseId, donation.Id, donation.RejectionReason, donation.DonorId, donation.Amount ?? 0);
+            catch
+            {
+                // الإشعار المحفوظ هو الأصل، والبث طرفي
+            }
 
             return Result<bool>.Success(true, "تم رفض التعهد، والمبلغ رجع للمتبقي.");
         }

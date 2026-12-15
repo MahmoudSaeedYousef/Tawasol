@@ -12,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Case> Cases => Set<Case>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<NotificationDeliveryAttempt> NotificationDeliveryAttempts => Set<NotificationDeliveryAttempt>();
     public DbSet<VerificationReport> VerificationReports => Set<VerificationReport>();
     public DbSet<Donation> Donations => Set<Donation>();
     public DbSet<Wallet> Wallets => Set<Wallet>();

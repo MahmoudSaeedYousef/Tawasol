@@ -88,6 +88,9 @@ public static class DependencyInjection
         services.AddScoped<IPendingFileDeletionRepository, PendingFileDeletionRepository>();
         services.AddScoped<IPointsTransactionRepository, PointsTransactionRepository>();
 
+        // طرق التحويل اللي بتظهر في «كيف يعمل واصل»: بتتعدّل من لوحة الإدارة
+        services.AddScoped<ITransferMethodRepository, TransferMethodRepository>();
+
         // مكان واحد لإضافة النقاط وتسجيل حركتها
         services.AddScoped<IPointsService, PointsService>();
 

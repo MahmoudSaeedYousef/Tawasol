@@ -3,11 +3,14 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
+using Tawasol.Application.Features.Admin.Commands.SaveTransferMethod;
+using Tawasol.Application.Features.Admin.Commands.SetTransferMethodEnabled;
 using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
 using Tawasol.Application.Features.Admin.Commands.SetUserActive;
 using Tawasol.Application.Features.Admin.Commands.UpdateUser;
 using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
 using Tawasol.Application.Common.Security;
+using Tawasol.Application.Features.Admin.Queries.GetAllTransferMethods;
 using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
 using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
 using Tawasol.Application.Features.Admin.Queries.GetUsers;
@@ -20,6 +23,9 @@ public record DeliveryLocationVerificationRequest(bool Enabled);
 public record UpdateUserRequest(string FullName, string PhoneNumber, string? Role);
 // سبب التعطيل اختياري: بيتحفظ مع وقت التعطيل وبيظهر في قايمة المستخدمين
 public record SetUserActiveRequest(bool IsActive, string? Reason = null);
+// طرق التحويل: نفس الحقول اللي بتتعدّل من لوحة الحكيم
+public record SaveTransferMethodRequest(string Kind, string Number, string? RecipientName, int DisplayOrder);
+public record SetTransferMethodEnabledRequest(bool IsEnabled);
 
 public static class AdminEndpoints
 {
@@ -126,6 +132,44 @@ public static class AdminEndpoints
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("SetUserActive");
+
+        // طرق التحويل: القايمة الكاملة (المقفول والمفتوح) عشان اللوحة تقدر تشغّل
+        // وتوقف وتعدّل الرقم والاسم والترتيب من غير ديبلوي.
+        app.MapGet("/api/admin/settings/transfer-methods", [Authorize(Roles = "Hakim")] async (ISender mediator) =>
+        {
+            var result = await mediator.Send(new GetAllTransferMethodsQuery());
+            return Results.Ok(result);
+        })
+        .WithName("GetAllTransferMethods");
+
+        app.MapPost("/api/admin/settings/transfer-methods", [Authorize(Roles = "Hakim")] async (
+            [FromBody] SaveTransferMethodRequest body, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new SaveTransferMethodCommand(
+                null, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("CreateTransferMethod");
+
+        app.MapPut("/api/admin/settings/transfer-methods/{id:guid}", [Authorize(Roles = "Hakim")] async (
+            Guid id, [FromBody] SaveTransferMethodRequest body, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new SaveTransferMethodCommand(
+                id, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("UpdateTransferMethod");
+
+        app.MapPatch("/api/admin/settings/transfer-methods/{id:guid}/enabled", [Authorize(Roles = "Hakim")] async (
+            Guid id, [FromBody] SetTransferMethodEnabledRequest body, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new SetTransferMethodEnabledCommand(id, body.IsEnabled, actorId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("SetTransferMethodEnabled");
 
         // group.MapGet("/village-stats", async (ISender mediator) =>
         // {

@@ -425,6 +425,7 @@ app.MapUserEndpoints();
 app.MapAdminEndpoints();
 app.MapFileEndpoints();
 app.MapSettingsEndpoints();
+app.MapPublicAppSettingEndpoints();
 app.MapNotificationEndpoints();
 app.MapCaseShareEndpoints();
 app.MapCaseShareImageEndpoints();

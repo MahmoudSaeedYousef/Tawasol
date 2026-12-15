@@ -22,6 +22,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CaseEvent> CaseEvents => Set<CaseEvent>();
     public DbSet<PendingFileDeletion> PendingFileDeletions => Set<PendingFileDeletion>();
     public DbSet<PointsTransaction> PointsTransactions => Set<PointsTransaction>();
+    public DbSet<TransferMethod> TransferMethods => Set<TransferMethod>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

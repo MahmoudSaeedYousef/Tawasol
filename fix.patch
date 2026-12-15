@@ -1,293 +1,1912 @@
-Patch: B-07v2-inkind-track-and-code-generation
+Patch: B-09v2-app-settings-and-public-names
 Type: backend
-Base: e108d9e2ba1f33b8d179a3246734879290a33cc6
-Apply after: B-06v2 (وبعد B-05 — الهاندلر ده B-05 عدّلته). بديل B-07: نفس المحتوى، والهانكات اللي قريبة من آخر الملفات اتبنت على النسخة اللي آخرة الملف فيها سطر واحد جديد بس
+Base: 331a126 (pre-test)
+Apply after: B-08v3
 
-diff --git a/Tawasol.Application/Common/Donations/DonationReferenceCodeFactory.cs b/Tawasol.Application/Common/Donations/DonationReferenceCodeFactory.cs
-index 6b5862f..22a7d2b 100644
---- a/Tawasol.Application/Common/Donations/DonationReferenceCodeFactory.cs
-+++ b/Tawasol.Application/Common/Donations/DonationReferenceCodeFactory.cs
-@@ -26,4 +26,28 @@ public static class DonationReferenceCodeFactory
- 
-         throw new DomainException("مقدرناش نولّد كود مرجعي فريد للتبرع. جرب تاني.");
-     }
+diff --git a/Tawasol.API/Endpoints/PublicAppSettingEndpoints.cs b/Tawasol.API/Endpoints/PublicAppSettingEndpoints.cs
+new file mode 100644
+index 0000000..6cb09cf
+--- /dev/null
++++ b/Tawasol.API/Endpoints/PublicAppSettingEndpoints.cs
+@@ -0,0 +1,43 @@
++using System.Security.Claims;
++using MediatR;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Mvc;
++using Tawasol.Application.Features.Admin.Commands.UpdateAppSetting;
++using Tawasol.Application.Features.Admin.Queries.GetAppSettings;
++using Tawasol.Application.Features.Settings.Queries.GetPublicSettings;
 +
-+    // نفس التوليد للتعهد العيني، بس الفرادة بتتفحص في الجدولين: الكود واحد
-+    // للنوعين، فلو اتكرر بين تبرع مالي وتعهد عيني، «تابع تبرعك» هيلاقي واحد
-+    // بس منهم ويسيب التاني.
-+    public static async Task<string> NextInKindAsync(
-+        IDonationRepository donationRepository,
-+        IInKindDonationRepository inKindDonationRepository,
-+        CancellationToken ct = default)
++namespace Tawasol.API.Endpoints;
++
++public record UpdatePublicAppSettingRequest(string Value, string? DisplayValue = null);
++
++public static class PublicAppSettingEndpoints
++{
++    public static void MapPublicAppSettingEndpoints(this IEndpointRouteBuilder app)
 +    {
-+        for (var i = 0; i < Attempts; i++)
++        app.MapGet("/api/settings/public", async (ISender mediator, CancellationToken ct) =>
++            Results.Ok(await mediator.Send(new GetPublicSettingsQuery(), ct)))
++            .AllowAnonymous()
++            .RequireRateLimiting("public-read")
++            .WithName("GetPublicSettings");
++
++        var admin = app.MapGroup("/api/admin/settings/app")
++            .RequireAuthorization(new AuthorizeAttribute { Roles = "Hakim" });
++
++        admin.MapGet("", async (string? group, ISender mediator, CancellationToken ct) =>
++            Results.Ok(await mediator.Send(new GetAppSettingsQuery(group), ct)))
++            .WithName("GetAppSettings");
++
++        admin.MapPut("/{key}", async (
++            string key, [FromBody] UpdatePublicAppSettingRequest body,
++            ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
 +        {
-+            var code = GuestReferenceCode.Generate();
++            if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
++                return Results.Forbid();
 +
-+            if (await donationRepository.ReferenceCodeExistsAsync(code, ct))
-+                continue;
++            var result = await mediator.Send(
++                new UpdateAppSettingCommand(key, body.Value, body.DisplayValue, actorId), ct);
++            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
++        })
++        .WithName("UpdateAppSetting");
++    }
++}
+diff --git a/Tawasol.API/Program.cs b/Tawasol.API/Program.cs
+index 6b1685b..395e136 100644
+--- a/Tawasol.API/Program.cs
++++ b/Tawasol.API/Program.cs
+@@ -425,6 +425,7 @@ app.MapUserEndpoints();
+ app.MapAdminEndpoints();
+ app.MapFileEndpoints();
+ app.MapSettingsEndpoints();
++app.MapPublicAppSettingEndpoints();
+ app.MapNotificationEndpoints();
+ app.MapCaseShareEndpoints();
+ app.MapCaseShareImageEndpoints();
+diff --git a/Tawasol.Application/Common/Settings/PublicSettingsDefaults.cs b/Tawasol.Application/Common/Settings/PublicSettingsDefaults.cs
+new file mode 100644
+index 0000000..a4cedea
+--- /dev/null
++++ b/Tawasol.Application/Common/Settings/PublicSettingsDefaults.cs
+@@ -0,0 +1,12 @@
++namespace Tawasol.Application.Common.Settings;
 +
-+            if (await inKindDonationRepository.ReferenceCodeExistsAsync(code, ct))
-+                continue;
++// القيم الافتراضية للإعدادات العامة: نفس القيم اللي كانت مكتوبة في التطبيق
++// (support_contact.dart والـarb) قبل ما تتحول لإعدادات. بتتستخدم لو الصف مش
++// موجود في الداتابيز، عشان الصفحة ما تفرغش أبداً.
++public static class PublicSettingsDefaults
++{
++    public const string SupportWhatsAppNumber = "201033187700";
++    public const string SupportWhatsAppDisplay = "01033187700";
++    public const string VillageName = "زاوية البقلي";
++    public const string CommitteeName = "لجنة زكاة زاوية البقلي";
++}
+diff --git a/Tawasol.Application/DTOs/Settings/AppSettingDto.cs b/Tawasol.Application/DTOs/Settings/AppSettingDto.cs
+new file mode 100644
+index 0000000..8a13eae
+--- /dev/null
++++ b/Tawasol.Application/DTOs/Settings/AppSettingDto.cs
+@@ -0,0 +1,12 @@
++namespace Tawasol.Application.DTOs.Settings;
 +
-+            return code;
++// إعداد زي ما لوحة الحكيم بتشوفه: القيمة والنوع والمجموعة والوصف، ومين عدّله
++// وامتى.
++public record AppSettingDto(
++    string Key,
++    string Value,
++    string Type,
++    string Group,
++    string? Description,
++    DateTime UpdatedAt,
++    Guid? UpdatedBy);
+diff --git a/Tawasol.Application/DTOs/Settings/PublicSettingsDto.cs b/Tawasol.Application/DTOs/Settings/PublicSettingsDto.cs
+new file mode 100644
+index 0000000..ceef204
+--- /dev/null
++++ b/Tawasol.Application/DTOs/Settings/PublicSettingsDto.cs
+@@ -0,0 +1,9 @@
++namespace Tawasol.Application.DTOs.Settings;
++
++// الإعدادات العامة اللي التطبيق بيقراها: التواصل والأسماء.
++// مفيش فيها أي حاجة خاصة بمستخدم، فبتتقدم بلا auth.
++public record PublicSettingsDto(
++    string SupportWhatsAppNumber,
++    string SupportWhatsAppDisplay,
++    string VillageName,
++    string CommitteeName);
+diff --git a/Tawasol.Application/Features/Admin/Commands/UpdateAppSetting/UpdateAppSettingCommand.cs b/Tawasol.Application/Features/Admin/Commands/UpdateAppSetting/UpdateAppSettingCommand.cs
+new file mode 100644
+index 0000000..d62ba19
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Commands/UpdateAppSetting/UpdateAppSettingCommand.cs
+@@ -0,0 +1,13 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Settings;
++
++namespace Tawasol.Application.Features.Admin.Commands.UpdateAppSetting;
++
++// تعديل قيمة إعداد موجود. المفاتيح بتيجي من الكود، فمفيش إنشاء مفتاح جديد من
++// اللوحة: المفتاح اللي مش معروف بيرجع «مش موجود».
++public record UpdateAppSettingCommand(
++    string Key,
++    string Value,
++    string? DisplayValue,
++    Guid ActorId) : IRequest<Result<AppSettingDto>>;
+diff --git a/Tawasol.Application/Features/Admin/Commands/UpdateAppSetting/UpdateAppSettingCommandHandler.cs b/Tawasol.Application/Features/Admin/Commands/UpdateAppSetting/UpdateAppSettingCommandHandler.cs
+new file mode 100644
+index 0000000..463ac9e
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Commands/UpdateAppSetting/UpdateAppSettingCommandHandler.cs
+@@ -0,0 +1,55 @@
++using System.Text.RegularExpressions;
++using MediatR;
++using Microsoft.Extensions.Logging;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.DTOs.Settings;
++using Tawasol.Application.Interfaces.Services;
++
++namespace Tawasol.Application.Features.Admin.Commands.UpdateAppSetting;
++
++public class UpdateAppSettingCommandHandler(
++    ISettingsService settingsService,
++    ILogger<UpdateAppSettingCommandHandler> logger)
++    : IRequestHandler<UpdateAppSettingCommand, Result<AppSettingDto>>
++{
++    public async Task<Result<AppSettingDto>> Handle(UpdateAppSettingCommand request, CancellationToken ct)
++    {
++        var value = request.Value?.Trim() ?? string.Empty;
++        string? display = null;
++        switch (request.Key)
++        {
++            case AppSettingKeys.SupportWhatsAppNumber:
++                display = request.DisplayValue?.Trim();
++                if (!Regex.IsMatch(value, @"\A[1-9][0-9]{7,14}\z") || !MatchesDisplay(value, display))
++                    return Result<AppSettingDto>.Failure("اكتب رقم واتساب بالصيغة الدولية من غير +، ورقم عرض مطابق له.");
++                break;
++            case AppSettingKeys.VillageName:
++            case AppSettingKeys.CommitteeName:
++                if (value.Length is < 1 or > 160 || value.Any(char.IsControl) || request.DisplayValue != null)
++                    return Result<AppSettingDto>.Failure("اكتب اسم من حرف واحد لـ160 حرف على سطر واحد.");
++                break;
++            default:
++                return Result<AppSettingDto>.Failure("المفتاح مش متاح للتعديل من هنا.");
 +        }
 +
-+        throw new DomainException("مقدرناش نولّد كود مرجعي فريد للتعهد. جرب تاني.");
-+    }
- }
-diff --git a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-index 0763af6..15703c0 100644
---- a/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Commands/PledgeInKindDonation/PledgeInKindDonationCommandHandler.cs
-@@ -1,4 +1,5 @@
- using MediatR;
-+using Tawasol.Application.Common.Donations;
- using Tawasol.Application.Common.Models;
- using Tawasol.Application.Interfaces.Services;
- using Tawasol.Domain.Entities;
-@@ -11,6 +12,8 @@ namespace Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
- public class PledgeInKindDonationCommandHandler(
-     ICaseRepository caseRepository,
-     IInKindDonationRepository inKindDonationRepository,
-+    // فحص فرادة الكود المرجعي محتاج الجدولين، فبناخد ريبو التبرعات كمان
-+    IDonationRepository donationRepository,
-     IUserRepository userRepository,
-     IUnitOfWork unitOfWork,
-     ICaseUpdateService caseUpdateService)
-@@ -48,13 +51,19 @@ public class PledgeInKindDonationCommandHandler(
-             return Result<Guid>.Failure(
-                 $"الكمية المطلوبة ({request.Quantity}) أكبر من الكمية المتاحة للتعهد ({availableToPledge}).");
- 
-+        // كود مرجعي للتعهد: المتعهد بيرجع بيه للمنصة يتابع تعهده في «تابع تبرعك»،
-+        // زي كود التبرع المالي بالظبط.
-+        var referenceCode = await DonationReferenceCodeFactory.NextInKindAsync(
-+            donationRepository, inKindDonationRepository, ct);
++        var setting = await settingsService.UpdateExistingAsync(request.Key, value, display, request.ActorId, ct);
++        if (setting is null)
++            return Result<AppSettingDto>.Failure("صف الإعداد مش موجود. اتأكد إن الميجريشن اتنفّذت.");
 +
-         var donation = new InKindDonation(
-             request.DonorId,
-             request.CaseItemId,
-             request.Condition,
-             request.Quantity,
-             request.EvidencePhotoUrl,
--            request.IsAnonymous
-+            request.IsAnonymous,
-+            referenceCode
-         );
- 
-         await inKindDonationRepository.AddAsync(donation, ct);
-diff --git a/Tawasol.Application/Features/Donations/Queries/TrackDonationByCode/TrackDonationByCodeQueryHandler.cs b/Tawasol.Application/Features/Donations/Queries/TrackDonationByCode/TrackDonationByCodeQueryHandler.cs
-index c47c94f..8b3eb16 100644
---- a/Tawasol.Application/Features/Donations/Queries/TrackDonationByCode/TrackDonationByCodeQueryHandler.cs
-+++ b/Tawasol.Application/Features/Donations/Queries/TrackDonationByCode/TrackDonationByCodeQueryHandler.cs
-@@ -1,12 +1,15 @@
- using MediatR;
- using Tawasol.Application.Common.Models;
- using Tawasol.Application.DTOs.Donations;
-+using Tawasol.Domain.Enums;
- using Tawasol.Domain.Interfaces.Repositories;
- using Tawasol.Domain.ValueObjects;
- 
- namespace Tawasol.Application.Features.Donations.Queries.TrackDonationByCode;
- 
--public class TrackDonationByCodeQueryHandler(IDonationRepository donationRepository)
-+public class TrackDonationByCodeQueryHandler(
-+    IDonationRepository donationRepository,
-+    IInKindDonationRepository inKindDonationRepository)
-     : IRequestHandler<TrackDonationByCodeQuery, Result<DonationTrackingDto>>
- {
-     // أكواد ثابتة، عشان الـendpoint يرد 400 و404 برسايل واضحة
-@@ -25,12 +28,27 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
- 
-         var code = GuestReferenceCode.Normalize(request.Code!);
- 
-+        // التبرعات المالية (وكمان تبرعات الضيف) في جدول Donations
-         var row = await donationRepository.GetByReferenceCodeAsync(code, ct);
- 
--        if (row is null)
-+        if (row is not null)
-+            return Result<DonationTrackingDto>.Success(BuildFinancial(row, code));
++        logger.LogInformation("Public app setting changed. Key: {Key}, ChangedByUserId: {UserId}, ChangedAtUtc: {ChangedAtUtc}",
++            setting.Key, request.ActorId, setting.UpdatedAt);
 +
-+        // التعهدات العينية في جدول تاني، فبندور فيها بعد ما المالي يخيب.
-+        // نفس الكود مش بيتكرر بين الجدولين (التوليد بيفحص الاتنين، والـbackfill
-+        // كمان)، فالترتيب هنا مش بيخفي حاجة.
-+        var inKindRow = await inKindDonationRepository.GetByReferenceCodeAsync(code, ct);
-+
-+        if (inKindRow is null)
-             return Result<DonationTrackingDto>.Failure(
-                 CodeNotFound, "مفيش تبرع بالكود ده. راجع الكود وجرب تاني.");
- 
-+        return Result<DonationTrackingDto>.Success(BuildInKind(inKindRow, code));
++        return Result<AppSettingDto>.Success(new AppSettingDto(setting.Key, setting.Value,
++            setting.Type, setting.Group, setting.Description, setting.UpdatedAt, setting.UpdatedBy));
 +    }
 +
-+    // التبرع المالي: مبلغ وغرض وإيصال ومهلة تأكيد تحويل.
-+    private static DonationTrackingDto BuildFinancial(GuestDonationRow row, string code)
++    // رقم العرض واللينك لازم يوصلوا لنفس الرقم. نقبل العرض الدولي أو المحلي في مصر.
++    private static bool MatchesDisplay(string number, string? display)
 +    {
-         var donation = row.Donation;
-         var nowUtc = DateTime.UtcNow;
- 
-@@ -39,14 +57,13 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
-             ? donation.HoursLeftToConfirm(nowUtc)
-             : (int?)null;
- 
--        var dto = new DonationTrackingDto(
-+        return new DonationTrackingDto(
-             donation.ReferenceCode ?? code,
-             donation.Id,
-             donation.Status.ToString(),
-             donation.Type.ToString(),
-             donation.Amount ?? 0,
--            // التعهد العيني ليه جدول وكود لوحده (B-06)، فالحقلين دول بيتأكدوا
--            // لما المسار العيني يتضاف؛ التبرع المالي مالوش كمية ولا بند.
-+            // التبرع المالي مالوش كمية ولا بند
-             null,
-             null,
-             donation.DonationPurpose.ToString(),
-@@ -61,7 +78,34 @@ public class TrackDonationByCodeQueryHandler(IDonationRepository donationReposit
-             // زر «ارفع الإيصال» بيظهر بنفس شرط السيرفر بالظبط: مالي، لسه
-             // مستني المراجعة، ومفيش إيصال مرفوع
-             donation.CanAttachReceiptByCode);
++        if (display is null || !Regex.IsMatch(display, @"\A\+?[0-9][0-9 -]{6,28}[0-9]\z")) return false;
++        var compact = display.Replace(" ", "").Replace("-", "");
++        if (compact.StartsWith('+')) return compact[1..] == number;
++        return compact == number || (number.StartsWith("20") && compact == "0" + number[2..]);
 +    }
- 
--        return Result<DonationTrackingDto>.Success(dto);
-+    // التعهد العيني: كمية واسم بند، ومفيش مبلغ ولا غرض ولا إيصال تحويل.
-+    // مهلته مهلة قبول الحكيم (٤٨ ساعة)، وبتتعرض وهو مستني قرار بس.
-+    private static DonationTrackingDto BuildInKind(InKindDonationRow row, string code)
-+    {
-+        var pledge = row.Donation;
-+        var nowUtc = DateTime.UtcNow;
++}
+diff --git a/Tawasol.Application/Features/Admin/Queries/GetAppSettings/GetAppSettingsQuery.cs b/Tawasol.Application/Features/Admin/Queries/GetAppSettings/GetAppSettingsQuery.cs
+new file mode 100644
+index 0000000..d062b5a
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Queries/GetAppSettings/GetAppSettingsQuery.cs
+@@ -0,0 +1,8 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Settings;
 +
-+        return new DonationTrackingDto(
-+            pledge.ReferenceCode ?? code,
-+            pledge.Id,
-+            pledge.Status.ToString(),
-+            nameof(DonationType.InKind),
-+            0,
-+            pledge.Quantity,
-+            row.ItemName,
-+            // الغرض للتبرع المالي بس، والكمية واسم البند هما اللي بيتعرضوا هنا
-+            string.Empty,
-+            row.CaseId,
-+            row.CaseTitle,
-+            pledge.CaseItemId,
-+            pledge.CreatedAt,
-+            // التعهد العيني مالوش إيصال تحويل، إثباته صورة بترفع بعد القبول
-+            false,
-+            pledge.RejectionReasonForDonor,
-+            pledge.PendingConfirmationDeadline,
-+            pledge.PendingHoursLeftToConfirm(nowUtc),
-+            false);
-     }
- }
-diff --git a/Tawasol.Domain/Entities/InKindDonation.cs b/Tawasol.Domain/Entities/InKindDonation.cs
-index 929de16..26f3022 100644
---- a/Tawasol.Domain/Entities/InKindDonation.cs
-+++ b/Tawasol.Domain/Entities/InKindDonation.cs
-@@ -1,5 +1,6 @@
- using Tawasol.Domain.Enums;
- using Tawasol.Domain.Exceptions;
-+using Tawasol.Domain.ValueObjects;
- 
++namespace Tawasol.Application.Features.Admin.Queries.GetAppSettings;
++
++// إعدادات التشغيل للمراجعة من لوحة الحكيم، كلها أو مجموعة واحدة.
++public record GetAppSettingsQuery(string? Group) : IRequest<Result<List<AppSettingDto>>>;
+diff --git a/Tawasol.Application/Features/Admin/Queries/GetAppSettings/GetAppSettingsQueryHandler.cs b/Tawasol.Application/Features/Admin/Queries/GetAppSettings/GetAppSettingsQueryHandler.cs
+new file mode 100644
+index 0000000..d73a96e
+--- /dev/null
++++ b/Tawasol.Application/Features/Admin/Queries/GetAppSettings/GetAppSettingsQueryHandler.cs
+@@ -0,0 +1,24 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Settings;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Application.Common.Settings;
++
++namespace Tawasol.Application.Features.Admin.Queries.GetAppSettings;
++
++public class GetAppSettingsQueryHandler(ISettingsService settingsService)
++    : IRequestHandler<GetAppSettingsQuery, Result<List<AppSettingDto>>>
++{
++    public async Task<Result<List<AppSettingDto>>> Handle(GetAppSettingsQuery request, CancellationToken ct)
++    {
++        var settings = await settingsService.GetByKeysAsync(AppSettingKeys.PublicContactAndIdentityKeys(), ct);
++
++        var result = settings
++            .Where(s => string.IsNullOrEmpty(request.Group) || s.Group == request.Group)
++            .Select(s => new AppSettingDto(
++                s.Key, s.Value, s.Type, s.Group, s.Description, s.UpdatedAt, s.UpdatedBy))
++            .ToList();
++
++        return Result<List<AppSettingDto>>.Success(result, "تم جلب الإعدادات");
++    }
++}
+diff --git a/Tawasol.Application/Features/Settings/Queries/GetPublicSettings/GetPublicSettingsQuery.cs b/Tawasol.Application/Features/Settings/Queries/GetPublicSettings/GetPublicSettingsQuery.cs
+new file mode 100644
+index 0000000..824c94f
+--- /dev/null
++++ b/Tawasol.Application/Features/Settings/Queries/GetPublicSettings/GetPublicSettingsQuery.cs
+@@ -0,0 +1,8 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.DTOs.Settings;
++
++namespace Tawasol.Application.Features.Settings.Queries.GetPublicSettings;
++
++// التواصل والأسماء اللي التطبيق بيقراها. بلا auth: مفيش فيها أي بيانات مستخدم.
++public record GetPublicSettingsQuery : IRequest<Result<PublicSettingsDto>>;
+diff --git a/Tawasol.Application/Features/Settings/Queries/GetPublicSettings/GetPublicSettingsQueryHandler.cs b/Tawasol.Application/Features/Settings/Queries/GetPublicSettings/GetPublicSettingsQueryHandler.cs
+new file mode 100644
+index 0000000..8692683
+--- /dev/null
++++ b/Tawasol.Application/Features/Settings/Queries/GetPublicSettings/GetPublicSettingsQueryHandler.cs
+@@ -0,0 +1,30 @@
++using MediatR;
++using Tawasol.Application.Common.Models;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.DTOs.Settings;
++using Tawasol.Application.Interfaces.Services;
++
++namespace Tawasol.Application.Features.Settings.Queries.GetPublicSettings;
++
++public class GetPublicSettingsQueryHandler(ISettingsService settingsService)
++    : IRequestHandler<GetPublicSettingsQuery, Result<PublicSettingsDto>>
++{
++    public async Task<Result<PublicSettingsDto>> Handle(GetPublicSettingsQuery request, CancellationToken ct)
++    {
++        var rows = await settingsService.GetByKeysAsync(AppSettingKeys.PublicContactAndIdentityKeys(), ct);
++        var values = rows.ToDictionary(s => s.Key, s => s.Value);
++        string Read(string key, string fallback) =>
++            values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : fallback;
++
++        var number = Read(AppSettingKeys.SupportWhatsAppNumber, PublicSettingsDefaults.SupportWhatsAppNumber);
++        var displayFallback = number == PublicSettingsDefaults.SupportWhatsAppNumber
++            ? PublicSettingsDefaults.SupportWhatsAppDisplay : number;
++        var dto = new PublicSettingsDto(
++            number,
++            Read(AppSettingKeys.SupportWhatsAppDisplay, displayFallback),
++            Read(AppSettingKeys.VillageName, PublicSettingsDefaults.VillageName),
++            Read(AppSettingKeys.CommitteeName, PublicSettingsDefaults.CommitteeName));
++
++        return Result<PublicSettingsDto>.Success(dto, "تم جلب الإعدادات");
++    }
++}
+diff --git a/Tawasol.Domain/Entities/AppSetting.cs b/Tawasol.Domain/Entities/AppSetting.cs
+index 5cbeb9f..04c1e34 100644
+--- a/Tawasol.Domain/Entities/AppSetting.cs
++++ b/Tawasol.Domain/Entities/AppSetting.cs
+@@ -1,19 +1,40 @@
  namespace Tawasol.Domain.Entities;
  
-@@ -80,9 +81,13 @@ public class InKindDonation
+-// إعداد محفوظ في الداتابيز، يتغيّر من لوحة الإدارة من غير ديبلوي
++// إعداد محفوظ في الداتابيز، يتغيّر من لوحة الإدارة من غير ديبلوي.
++// الجدول ده هو المكان الوحيد لإعدادات التشغيل: مفتاح/قيمة + نوع + مجموعة + وصف،
++// ومين عدّله وامتى.
+ public class AppSetting
+ {
+     public string Key { get; private set; } = string.Empty;
+     public string Value { get; private set; } = string.Empty;
++
++    // نوع القيمة: bool أو string. بيحدد إزاي الشاشة تعرضها وإزاي تتقرأ.
++    public string Type { get; private set; } = AppSettingTypes.String;
++
++    // المجموعة اللي الإعداد بيظهر تحتها في شاشة الإعدادات (تواصل / أسماء / تشغيل …)
++    public string Group { get; private set; } = AppSettingGroups.General;
++
++    // وصف قصير يظهر جنب الإعداد للي بيغيّره
++    public string? Description { get; private set; }
++
+     public DateTime UpdatedAt { get; private set; }
+     public Guid? UpdatedBy { get; private set; }
  
-     private InKindDonation() { }
+     private AppSetting() { }
  
--    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null, bool isAnonymous = false)
-+    public InKindDonation(Guid donorId, Guid caseItemId, ItemCondition itemCondition,int quantity, string? evidencePhotoUrl = null, bool isAnonymous = false,
-+        string? referenceCode = null)
+-    public AppSetting(string key, string value, Guid? updatedBy = null)
++    public AppSetting(
++        string key,
++        string value,
++        Guid? updatedBy = null,
++        string type = AppSettingTypes.String,
++        string group = AppSettingGroups.General,
++        string? description = null)
      {
-         Id = Guid.NewGuid();
-+        // كل تعهد عيني بياخد كود مرجعي زي التبرع المالي. اللي بيولّده بيتأكد
-+        // من فرادته الأول (في الجدولين)، ولو مفيش بنولّد هنا كخط أخير.
-+        ReferenceCode = GuestReferenceCode.Normalize(referenceCode ?? GuestReferenceCode.Generate());
-         DonorId = donorId;
-         CaseItemId = caseItemId;
-         ItemCondition = itemCondition;
-diff --git a/Tawasol.Domain/Interfaces/Repositories/IInKindDonationRepository.cs b/Tawasol.Domain/Interfaces/Repositories/IInKindDonationRepository.cs
-index 44a3a3b..65c7c95 100644
---- a/Tawasol.Domain/Interfaces/Repositories/IInKindDonationRepository.cs
-+++ b/Tawasol.Domain/Interfaces/Repositories/IInKindDonationRepository.cs
-@@ -12,6 +12,13 @@ public interface IInKindDonationRepository
-     Task Update(InKindDonation donation, CancellationToken ct = default);
-     Task<IEnumerable<InKindDonation>> GetByDonorIdWithCasesAsync(Guid donorId, CancellationToken ct);
- 
-+    // الكود المرجعي للتعهد العيني: فحص فرادة استباقي قبل الحفظ (الفهرس الفريد
-+    // في الداتابيز هو الحكم النهائي)، والبحث بالكود لشاشة «تابع تبرعك».
-+    Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default);
-+
-+    Task<Tawasol.Domain.ValueObjects.InKindDonationRow?> GetByReferenceCodeAsync(
-+        string referenceCode, CancellationToken ct = default);
-+
-     // حذف نهائي لمجموعة تعهدات عينية (بيتستخدم عند حذف الحالة مع بنودها)
-     void DeleteRange(IEnumerable<InKindDonation> donations);
- 
-diff --git a/Tawasol.Domain/ValueObjects/InKindDonationRow.cs b/Tawasol.Domain/ValueObjects/InKindDonationRow.cs
+         Key = key;
+         Value = value;
++        Type = type;
++        Group = group;
++        Description = description;
+         UpdatedBy = updatedBy;
+         UpdatedAt = DateTime.UtcNow;
+     }
+diff --git a/Tawasol.Domain/Entities/AppSettingGroups.cs b/Tawasol.Domain/Entities/AppSettingGroups.cs
 new file mode 100644
-index 0000000..057f99a
+index 0000000..b83fb06
 --- /dev/null
-+++ b/Tawasol.Domain/ValueObjects/InKindDonationRow.cs
-@@ -0,0 +1,11 @@
-+using Tawasol.Domain.Entities;
++++ b/Tawasol.Domain/Entities/AppSettingGroups.cs
+@@ -0,0 +1,7 @@
++namespace Tawasol.Domain.Entities;
 +
-+namespace Tawasol.Domain.ValueObjects;
++public static class AppSettingGroups
++{
++    public const string Operations = "operations";
++    public const string General = "general";
++}
+diff --git a/Tawasol.Domain/Entities/AppSettingTypes.cs b/Tawasol.Domain/Entities/AppSettingTypes.cs
+new file mode 100644
+index 0000000..9f03f2c
+--- /dev/null
++++ b/Tawasol.Domain/Entities/AppSettingTypes.cs
+@@ -0,0 +1,7 @@
++namespace Tawasol.Domain.Entities;
 +
-+// سطر «تابع تبرعك» للتعهد العيني: التعهد نفسه، ومعاه اسم البند والحالة اللي
-+// البند تابع لها — عشان الرد يتبني من قراءة واحدة.
-+public record InKindDonationRow(
-+    InKindDonation Donation,
-+    string? ItemName,
-+    Guid? CaseId,
-+    string? CaseTitle);
-diff --git a/Tawasol.Infrastructure/Persistence/Repositories/InKindDonationRepository.cs b/Tawasol.Infrastructure/Persistence/Repositories/InKindDonationRepository.cs
-index d5ce22f..4145f75 100644
---- a/Tawasol.Infrastructure/Persistence/Repositories/InKindDonationRepository.cs
-+++ b/Tawasol.Infrastructure/Persistence/Repositories/InKindDonationRepository.cs
-@@ -75,6 +75,46 @@ public class InKindDonationRepository : IInKindDonationRepository
++public static class AppSettingTypes
++{
++    public const string String = "string";
++    public const string Bool = "bool";
++}
+diff --git a/Tawasol.Infrastructure/Migrations/20261215110000_ExtendAppSettingsAndSeedPublicSettings.Designer.cs b/Tawasol.Infrastructure/Migrations/20261215110000_ExtendAppSettingsAndSeedPublicSettings.Designer.cs
+new file mode 100644
+index 0000000..3f5d06c
+--- /dev/null
++++ b/Tawasol.Infrastructure/Migrations/20261215110000_ExtendAppSettingsAndSeedPublicSettings.Designer.cs
+@@ -0,0 +1,1212 @@
++﻿// <auto-generated />
++using System;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Metadata;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
++using Tawasol.Infrastructure.Persistence;
++
++#nullable disable
++
++namespace Tawasol.Infrastructure.Migrations
++{
++    [DbContext(typeof(AppDbContext))]
++    [Migration("20261215110000_ExtendAppSettingsAndSeedPublicSettings")]
++    partial class ExtendAppSettingsAndSeedPublicSettings
++    {
++        /// <inheritdoc />
++        protected override void BuildTargetModel(ModelBuilder modelBuilder)
++        {
++#pragma warning disable 612, 618
++            modelBuilder
++                .HasAnnotation("ProductVersion", "10.0.7")
++                .HasAnnotation("Relational:MaxIdentifierLength", 128);
++
++            SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("ConcurrencyStamp")
++                        .IsConcurrencyToken()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Name")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("NormalizedName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("NormalizedName")
++                        .IsUnique()
++                        .HasDatabaseName("RoleNameIndex")
++                        .HasFilter("[NormalizedName] IS NOT NULL");
++
++                    b.ToTable("AspNetRoles", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("int");
++
++                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
++
++                    b.Property<string>("ClaimType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ClaimValue")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("RoleId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("RoleId");
++
++                    b.ToTable("AspNetRoleClaims", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("int");
++
++                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
++
++                    b.Property<string>("ClaimType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ClaimValue")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("AspNetUserClaims", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++                {
++                    b.Property<string>("LoginProvider")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("ProviderKey")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("ProviderDisplayName")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("LoginProvider", "ProviderKey");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("AspNetUserLogins", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++                {
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("RoleId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("UserId", "RoleId");
++
++                    b.HasIndex("RoleId");
++
++                    b.ToTable("AspNetUserRoles", (string)null);
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++                {
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("LoginProvider")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("Name")
++                        .HasColumnType("nvarchar(450)");
++
++                    b.Property<string>("Value")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.HasKey("UserId", "LoginProvider", "Name");
++
++                    b.ToTable("AspNetUserTokens", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.AppSetting", b =>
++                {
++                    b.Property<string>("Key")
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<string>("Description")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("Group")
++                        .IsRequired()
++                        .HasMaxLength(50)
++                        .HasColumnType("nvarchar(50)");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("nvarchar(20)");
++
++                    b.Property<DateTime>("UpdatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("UpdatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Value")
++                        .IsRequired()
++                        .HasMaxLength(2000)
++                        .HasColumnType("nvarchar(2000)");
++
++                    b.HasKey("Key");
++
++                    b.HasIndex("Group");
++
++                    b.ToTable("AppSettings", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ApprovedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("ApprovedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("CaseType")
++                        .HasMaxLength(50)
++                        .HasColumnType("int");
++
++                    b.Property<DateTime?>("ClosedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("ClosedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("CollectedAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("CompletionNote")
++                        .HasMaxLength(2000)
++                        .HasColumnType("nvarchar(2000)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid>("CreatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("Deadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ExtraDetails")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("FulfilledAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Governorate")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<bool>("HideContact")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("HideName")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("IsAwaitingIdentity")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("IsPublished")
++                        .HasColumnType("bit");
++
++                    b.Property<decimal>("PledgedAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<int?>("Priority")
++                        .HasColumnType("int");
++
++                    b.Property<DateTime?>("RejectedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("RejectedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Status")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("nvarchar(30)");
++
++                    b.Property<decimal>("TargetAmount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("Title")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<string>("Village")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CreatedBy");
++
++                    b.HasIndex("Status", "CreatedAt");
++
++                    b.ToTable("Cases");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseAttachment", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("FileName")
++                        .IsRequired()
++                        .HasMaxLength(255)
++                        .HasColumnType("nvarchar(255)");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("FileType")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<bool>("IsDefault")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("OriginalFileName")
++                        .HasMaxLength(255)
++                        .HasColumnType("nvarchar(255)");
++
++                    b.Property<string>("OriginalFilePath")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("OriginalFileType")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<int>("SortOrder")
++                        .HasColumnType("int");
++
++                    b.Property<DateTime>("UploadDate")
++                        .HasColumnType("datetime2");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("CaseAttachment");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseEvent", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("ActorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("ActorRole")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Data")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid?>("EntityId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("EntityType")
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<string>("EventType")
++                        .IsRequired()
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<string>("FromStatus")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.Property<DateTime>("OccurredAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Summary")
++                        .IsRequired()
++                        .HasMaxLength(512)
++                        .HasColumnType("nvarchar(512)");
++
++                    b.Property<string>("ToStatus")
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("ActorId");
++
++                    b.HasIndex("CaseId", "OccurredAt");
++
++                    b.ToTable("CaseEvents", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseItem", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<int>("FulfilledAmount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<int>("PledgedAmount")
++                        .HasColumnType("int");
++
++                    b.Property<int>("Status")
++                        .HasColumnType("int");
++
++                    b.Property<int>("TargetAmount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("CaseItems");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Donation", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal?>("Amount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("CaseItemId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ConfirmDeadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("DonationPurpose")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("DonorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime?>("ExtendedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime?>("FinalReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("GuestDeviceHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<string>("GuestFingerprint")
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<bool>("IsAnonymous")
++                        .HasColumnType("bit");
++
++                    b.Property<bool>("IsGuestDonation")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("ProofPictureUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ReceiptContentType")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReceiptUploadedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("ReceiptUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("ReferenceCode")
++                        .HasMaxLength(8)
++                        .HasColumnType("nvarchar(8)");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Status")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid?>("WalletId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.HasIndex("DonorId");
++
++                    b.HasIndex("ReferenceCode")
++                        .IsUnique()
++                        .HasFilter("[ReferenceCode] IS NOT NULL");
++
++                    b.HasIndex("GuestDeviceHash", "CreatedAt");
++
++                    b.HasIndex("GuestFingerprint", "CreatedAt");
++
++                    b.ToTable("Donations");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.InKindDonation", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseItemId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("DeliveryPhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("DonorId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("EvidencePhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("FinalReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("IsAnonymous")
++                        .HasColumnType("bit");
++
++                    b.Property<int>("ItemCondition")
++                        .HasColumnType("int");
++
++                    b.Property<bool>("LocationVerificationSkipped")
++                        .HasColumnType("bit");
++
++                    b.Property<DateTime?>("ProofDeadline")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("ProofPhotoUrl")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ProofSubmittedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Quantity")
++                        .HasColumnType("int");
++
++                    b.Property<string>("ReferenceCode")
++                        .HasMaxLength(8)
++                        .HasColumnType("nvarchar(8)");
++
++                    b.Property<string>("RejectionReason")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("ReminderSentAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Status")
++                        .HasColumnType("int");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseItemId", "Status");
++
++                    b.HasIndex("ReferenceCode")
++                        .IsUnique()
++                        .HasFilter("[ReferenceCode] IS NOT NULL");
++
++                    b.ToTable("InKindDonations");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("IsRead")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("Message")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Title")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("nvarchar(200)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("Notifications");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.PendingFileDeletion", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("Attempts")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("LastError")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CreatedAt");
++
++                    b.ToTable("PendingFileDeletions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.PointsTransaction", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<int>("Points")
++                        .HasColumnType("int");
++
++                    b.Property<int>("Reason")
++                        .HasColumnType("int");
++
++                    b.Property<Guid?>("ReferenceId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int?>("ReferenceType")
++                        .HasColumnType("int");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("UserId", "CreatedAt");
++
++                    b.ToTable("PointsTransactions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.RefreshToken", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime>("ExpiresAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<DateTime?>("RevokedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("TokenHash")
++                        .IsRequired()
++                        .HasMaxLength(64)
++                        .HasColumnType("nvarchar(64)");
++
++                    b.Property<Guid>("UserId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("TokenHash")
++                        .IsUnique();
++
++                    b.HasIndex("UserId");
++
++                    b.ToTable("RefreshTokens");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Transaction", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("Amount")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("Description")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<int>("Type")
++                        .HasColumnType("int");
++
++                    b.Property<Guid>("WalletId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("WalletId");
++
++                    b.ToTable("Transactions");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.TransferMethod", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("DisplayOrder")
++                        .HasColumnType("int");
++
++                    b.Property<bool>("IsEnabled")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("Kind")
++                        .IsRequired()
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.Property<string>("Number")
++                        .IsRequired()
++                        .HasMaxLength(32)
++                        .HasColumnType("nvarchar(32)");
++
++                    b.Property<string>("RecipientName")
++                        .HasMaxLength(120)
++                        .HasColumnType("nvarchar(120)");
++
++                    b.Property<DateTime>("UpdatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("UpdatedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("IsEnabled", "DisplayOrder");
++
++                    b.ToTable("TransferMethods");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.User", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<int>("AccessFailedCount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("ConcurrencyStamp")
++                        .IsConcurrencyToken()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("DeviceToken")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("Email")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<bool>("EmailConfirmed")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("FullName")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("nvarchar(150)");
++
++                    b.Property<string>("Governorate")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<string>("IdentityImageContentType")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.Property<string>("IdentityImageUrl")
++                        .HasMaxLength(300)
++                        .HasColumnType("nvarchar(300)");
++
++                    b.Property<string>("IdentityRejectedReason")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<DateTime?>("IdentityReviewedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<Guid?>("IdentityReviewedBy")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("IdentityStatus")
++                        .IsRequired()
++                        .ValueGeneratedOnAdd()
++                        .HasMaxLength(20)
++                        .HasColumnType("nvarchar(20)")
++                        .HasDefaultValue("NotSubmitted");
++
++                    b.Property<DateTime?>("IdentitySubmittedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("bit");
++
++                    b.Property<DateTime?>("LastActiveAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<bool>("LockoutEnabled")
++                        .HasColumnType("bit");
++
++                    b.Property<DateTimeOffset?>("LockoutEnd")
++                        .HasColumnType("datetimeoffset");
++
++                    b.Property<string>("NormalizedEmail")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("NormalizedUserName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<string>("PasswordHash")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<string>("PhoneNumber")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("nvarchar(20)");
++
++                    b.Property<bool>("PhoneNumberConfirmed")
++                        .HasColumnType("bit");
++
++                    b.Property<int>("Points")
++                        .HasColumnType("int");
++
++                    b.Property<string>("SecurityStamp")
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<DateTime?>("SuspendedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("SuspensionReason")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<bool>("TwoFactorEnabled")
++                        .HasColumnType("bit");
++
++                    b.Property<string>("UserName")
++                        .HasMaxLength(256)
++                        .HasColumnType("nvarchar(256)");
++
++                    b.Property<int>("VerifiedDeliveriesCount")
++                        .HasColumnType("int");
++
++                    b.Property<string>("Village")
++                        .HasMaxLength(100)
++                        .HasColumnType("nvarchar(100)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("IdentityStatus");
++
++                    b.HasIndex("NormalizedEmail")
++                        .HasDatabaseName("EmailIndex");
++
++                    b.HasIndex("NormalizedUserName")
++                        .IsUnique()
++                        .HasDatabaseName("UserNameIndex")
++                        .HasFilter("[NormalizedUserName] IS NOT NULL");
++
++                    b.HasIndex("PhoneNumber")
++                        .IsUnique();
++
++                    b.ToTable("AspNetUsers", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<Guid>("CaseId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<DateTime>("CreatedAt")
++                        .HasColumnType("datetime2");
++
++                    b.Property<string>("FieldNotes")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<bool>("IsUrgent")
++                        .HasColumnType("bit");
++
++                    b.Property<Guid>("ResearcherId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("CaseId");
++
++                    b.ToTable("VerificationReports");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReportAttachment", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<string>("FilePath")
++                        .IsRequired()
++                        .HasColumnType("nvarchar(max)");
++
++                    b.Property<Guid>("VerificationReportId")
++                        .HasColumnType("uniqueidentifier");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("VerificationReportId");
++
++                    b.ToTable("VerificationReportsAttachments", (string)null);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Wallet", b =>
++                {
++                    b.Property<Guid>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("uniqueidentifier");
++
++                    b.Property<decimal>("Balance")
++                        .HasColumnType("decimal(18,2)");
++
++                    b.Property<string>("Category")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("nvarchar(30)");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("Category")
++                        .IsUnique();
++
++                    b.ToTable("Wallets");
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++                {
++                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                        .WithMany()
++                        .HasForeignKey("RoleId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++                {
++                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                        .WithMany()
++                        .HasForeignKey("RoleId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("CreatedBy")
++                        .OnDelete(DeleteBehavior.Restrict)
++                        .IsRequired();
++
++                    b.OwnsOne("Tawasol.Domain.ValueObjects.Location", "Location", b1 =>
++                        {
++                            b1.Property<Guid>("CaseId")
++                                .HasColumnType("uniqueidentifier");
++
++                            b1.Property<double>("Latitude")
++                                .HasColumnType("float")
++                                .HasColumnName("Location_Latitude");
++
++                            b1.Property<double>("Longitude")
++                                .HasColumnType("float")
++                                .HasColumnName("Location_Longitude");
++
++                            b1.HasKey("CaseId");
++
++                            b1.ToTable("Cases");
++
++                            b1.WithOwner()
++                                .HasForeignKey("CaseId");
++                        });
++
++                    b.Navigation("Location");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseAttachment", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Attachments")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseEvent", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany()
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.CaseItem", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Items")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Donation", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("Donations")
++                        .HasForeignKey("CaseId");
++
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("DonorId")
++                        .OnDelete(DeleteBehavior.Restrict);
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.RefreshToken", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.User", null)
++                        .WithMany()
++                        .HasForeignKey("UserId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Transaction", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Wallet", "Wallet")
++                        .WithMany()
++                        .HasForeignKey("WalletId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Wallet");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.Case", null)
++                        .WithMany("VerificationReports")
++                        .HasForeignKey("CaseId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReportAttachment", b =>
++                {
++                    b.HasOne("Tawasol.Domain.Entities.VerificationReport", null)
++                        .WithMany("Attachments")
++                        .HasForeignKey("VerificationReportId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.Case", b =>
++                {
++                    b.Navigation("Attachments");
++
++                    b.Navigation("Donations");
++
++                    b.Navigation("Items");
++
++                    b.Navigation("VerificationReports");
++                });
++
++            modelBuilder.Entity("Tawasol.Domain.Entities.VerificationReport", b =>
++                {
++                    b.Navigation("Attachments");
++                });
++#pragma warning restore 612, 618
++        }
++    }
++}
+diff --git a/Tawasol.Infrastructure/Migrations/20261215110000_ExtendAppSettingsAndSeedPublicSettings.cs b/Tawasol.Infrastructure/Migrations/20261215110000_ExtendAppSettingsAndSeedPublicSettings.cs
+new file mode 100644
+index 0000000..082e7a6
+--- /dev/null
++++ b/Tawasol.Infrastructure/Migrations/20261215110000_ExtendAppSettingsAndSeedPublicSettings.cs
+@@ -0,0 +1,115 @@
++using System;
++using Microsoft.EntityFrameworkCore.Migrations;
++
++#nullable disable
++
++namespace Tawasol.Infrastructure.Migrations
++{
++    /// <inheritdoc />
++    public partial class ExtendAppSettingsAndSeedPublicSettings : Migration
++    {
++        /// <inheritdoc />
++        protected override void Up(MigrationBuilder migrationBuilder)
++        {
++            // الجدول كان مفتاح/قيمة بس. الشاشة محتاجة تعرف نوع القيمة ومجموعتها
++            // ووصفها، عشان تعرضها في مكانها الصح من غير ما تعرف المفاتيح.
++            migrationBuilder.AddColumn<string>(
++                name: "Description",
++                table: "AppSettings",
++                type: "nvarchar(500)",
++                maxLength: 500,
++                nullable: true);
++
++            migrationBuilder.AddColumn<string>(
++                name: "Group",
++                table: "AppSettings",
++                type: "nvarchar(50)",
++                maxLength: 50,
++                nullable: false,
++                defaultValue: "general");
++
++            migrationBuilder.AddColumn<string>(
++                name: "Type",
++                table: "AppSettings",
++                type: "nvarchar(20)",
++                maxLength: 20,
++                nullable: false,
++                defaultValue: "string");
++
++            migrationBuilder.CreateIndex(
++                name: "IX_AppSettings_Group",
++                table: "AppSettings",
++                column: "Group");
++
++            // الصف الموجود (فحص موقع التسليم) بياخد مجموعته ونوعه ووصفه
++            migrationBuilder.Sql(@"UPDATE [AppSettings]
++SET [Group] = N'operations',
++    [Type] = N'bool',
++    [Description] = N'قفل/فتح فحص موقع التسليم عند تأكيد التسليم'
++WHERE [Key] = N'Delivery:LocationVerification:Enabled';");
++
++            // البذر: نفس القيم اللي كانت مكتوبة في التطبيق بالظبط
++            // (support_contact.dart والـarb)، عشان ما يتغيرش أي نص بعد النشر.
++            var seededAt = new DateTime(2026, 12, 15, 11, 0, 0, DateTimeKind.Utc);
++
++            migrationBuilder.InsertData(
++                table: "AppSettings",
++                columns: new[] { "Key", "Value", "Type", "Group", "Description", "UpdatedAt", "UpdatedBy" },
++                values: new object[]
++                {
++                    "support.whatsappNumber", "201033187700", "string", "contact",
++                    "رقم واتساب الدعم بالصيغة الدولية من غير +", seededAt, null
++                });
++
++            migrationBuilder.InsertData(
++                table: "AppSettings",
++                columns: new[] { "Key", "Value", "Type", "Group", "Description", "UpdatedAt", "UpdatedBy" },
++                values: new object[]
++                {
++                    "support.whatsappDisplay", "01033187700", "string", "contact",
++                    "الرقم اللي بيتعرض للمستخدم في الواجهة", seededAt, null
++                });
++
++            migrationBuilder.InsertData(
++                table: "AppSettings",
++                columns: new[] { "Key", "Value", "Type", "Group", "Description", "UpdatedAt", "UpdatedBy" },
++                values: new object[]
++                {
++                    "village.name", "زاوية البقلي", "string", "identity",
++                    "اسم القرية زي ما بيتكتب في النصوص", seededAt, null
++                });
++
++            migrationBuilder.InsertData(
++                table: "AppSettings",
++                columns: new[] { "Key", "Value", "Type", "Group", "Description", "UpdatedAt", "UpdatedBy" },
++                values: new object[]
++                {
++                    "committee.name", "لجنة زكاة زاوية البقلي", "string", "identity",
++                    "اسم اللجنة الكامل زي ما بيتكتب في النصوص", seededAt, null
++                });
++        }
++
++        /// <inheritdoc />
++        protected override void Down(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.Sql(@"DELETE FROM [AppSettings]
++WHERE [Key] IN (N'support.whatsappNumber', N'support.whatsappDisplay', N'village.name', N'committee.name');");
++
++            migrationBuilder.DropIndex(
++                name: "IX_AppSettings_Group",
++                table: "AppSettings");
++
++            migrationBuilder.DropColumn(
++                name: "Description",
++                table: "AppSettings");
++
++            migrationBuilder.DropColumn(
++                name: "Group",
++                table: "AppSettings");
++
++            migrationBuilder.DropColumn(
++                name: "Type",
++                table: "AppSettings");
++        }
++    }
++}
+diff --git a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
+index aaf0089..a37d09d 100644
+--- a/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
++++ b/Tawasol.Infrastructure/Migrations/AppDbContextModelSnapshot.cs
+@@ -159,6 +159,20 @@ namespace Tawasol.Infrastructure.Migrations
+                         .HasMaxLength(200)
+                         .HasColumnType("nvarchar(200)");
+ 
++                    b.Property<string>("Description")
++                        .HasMaxLength(500)
++                        .HasColumnType("nvarchar(500)");
++
++                    b.Property<string>("Group")
++                        .IsRequired()
++                        .HasMaxLength(50)
++                        .HasColumnType("nvarchar(50)");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("nvarchar(20)");
++
+                     b.Property<DateTime>("UpdatedAt")
+                         .HasColumnType("datetime2");
+ 
+@@ -172,6 +186,8 @@ namespace Tawasol.Infrastructure.Migrations
+ 
+                     b.HasKey("Key");
+ 
++                    b.HasIndex("Group");
++
+                     b.ToTable("AppSettings", (string)null);
+                 });
+ 
+diff --git a/Tawasol.Infrastructure/Services/SettingsService.cs b/Tawasol.Infrastructure/Services/SettingsService.cs
+index bb81d40..10e7304 100644
+--- a/Tawasol.Infrastructure/Services/SettingsService.cs
++++ b/Tawasol.Infrastructure/Services/SettingsService.cs
+@@ -1,5 +1,6 @@
+ using Microsoft.EntityFrameworkCore;
+ using Tawasol.Application.Interfaces.Services;
++using Tawasol.Application.Common.Settings;
+ using Tawasol.Domain.Entities;
+ using Tawasol.Infrastructure.Persistence;
+ 
+@@ -14,6 +15,32 @@ public class SettingsService : ISettingsService
+         _context = context;
      }
  
- 
-+    public Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default)
++    public async Task<IReadOnlyList<AppSetting>> GetByKeysAsync(
++        string[] keys, CancellationToken ct = default)
 +    {
-+        return _context.InKindDonations.AnyAsync(x => x.ReferenceCode == referenceCode, ct);
++        return await _context.AppSettings.AsNoTracking()
++            .Where(s => keys.Contains(s.Key))
++            .OrderBy(s => s.Group).ThenBy(s => s.Key)
++            .ToListAsync(ct);
 +    }
 +
-+    public async Task<Tawasol.Domain.ValueObjects.InKindDonationRow?> GetByReferenceCodeAsync(
-+        string referenceCode, CancellationToken ct = default)
++    public async Task<AppSetting?> UpdateExistingAsync(
++        string key, string value, string? displayValue, Guid actorId, CancellationToken ct = default)
 +    {
-+        if (string.IsNullOrWhiteSpace(referenceCode))
-+            return null;
++        var displayKey = AppSettingKeys.SupportWhatsAppDisplay;
++        var rows = await _context.AppSettings
++            .Where(s => s.Key == key || (displayValue != null && s.Key == displayKey))
++            .ToListAsync(ct);
++        var setting = rows.SingleOrDefault(s => s.Key == key);
++        var display = rows.SingleOrDefault(s => s.Key == displayKey);
++        if (setting is null || (displayValue != null && display is null)) return null;
 +
-+        // اسم البند والحالة بيتقروا مع التعهد في نفس الاستعلام، عشان شاشة
-+        // «تابع تبرعك» ترد بقراءة واحدة من غير Include.
-+        var row = await _context.InKindDonations
-+            .AsNoTracking()
-+            .Where(x => x.ReferenceCode == referenceCode)
-+            .Select(x => new
-+            {
-+                Donation = x,
-+                ItemName = _context.CaseItems
-+                    .Where(i => i.Id == x.CaseItemId)
-+                    .Select(i => i.Name)
-+                    .FirstOrDefault(),
-+                CaseId = _context.CaseItems
-+                    .Where(i => i.Id == x.CaseItemId)
-+                    .Select(i => (Guid?)i.CaseId)
-+                    .FirstOrDefault(),
-+                CaseTitle = (from i in _context.CaseItems
-+                             join c in _context.Cases on i.CaseId equals c.Id
-+                             where i.Id == x.CaseItemId
-+                             select c.Title).FirstOrDefault()
-+            })
-+            .FirstOrDefaultAsync(ct);
-+
-+        return row is null
-+            ? null
-+            : new Tawasol.Domain.ValueObjects.InKindDonationRow(
-+                row.Donation, row.ItemName, row.CaseId, row.CaseTitle);
++        setting.Update(value, actorId);
++        if (displayValue != null) display!.Update(displayValue, actorId);
++        await _context.SaveChangesAsync(ct);
++        return setting;
 +    }
 +
-     public void DeleteRange(IEnumerable<InKindDonation> donations)
+     public async Task<bool> GetBoolAsync(string key, bool fallback, CancellationToken ct = default)
      {
-         if (donations == null) throw new ArgumentNullException(nameof(donations));
+         var setting = await _context.AppSettings
+@@ -32,7 +59,8 @@ public class SettingsService : ISettingsService
+ 
+         if (setting == null)
+         {
+-            await _context.AppSettings.AddAsync(new AppSetting(key, text, updatedBy), ct);
++            await _context.AppSettings.AddAsync(
++                new AppSetting(key, text, updatedBy, AppSettingTypes.Bool, AppSettingGroups.Operations), ct);
+         }
+         else
+         {
+diff --git a/Tawasol.Tests/Application/PublicAppSettingsTests.cs b/Tawasol.Tests/Application/PublicAppSettingsTests.cs
+new file mode 100644
+index 0000000..7c18a32
+--- /dev/null
++++ b/Tawasol.Tests/Application/PublicAppSettingsTests.cs
+@@ -0,0 +1,64 @@
++using Microsoft.Extensions.Logging.Abstractions;
++using Moq;
++using Tawasol.Application.Common.Settings;
++using Tawasol.Application.Features.Admin.Commands.UpdateAppSetting;
++using Tawasol.Application.Features.Settings.Queries.GetPublicSettings;
++using Tawasol.Application.Interfaces.Services;
++using Tawasol.Domain.Entities;
++using Xunit;
++
++namespace Tawasol.Tests.Application;
++
++public class PublicAppSettingsTests
++{
++    [Theory]
++    [InlineData(AppSettingKeys.DeliveryLocationVerificationEnabled, "false", null)]
++    [InlineData(AppSettingKeys.SupportWhatsAppDisplay, "01000000000", null)]
++    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "+201033187700", "01033187700")]
++    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "201033187700", "01000000000")]
++    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "201033187700", null)]
++    public async Task Rejects_out_of_scope_keys_and_mismatched_phone_pairs(
++        string key, string value, string? display)
++    {
++        var settings = new Mock<ISettingsService>(MockBehavior.Strict);
++        var handler = new UpdateAppSettingCommandHandler(settings.Object,
++            NullLogger<UpdateAppSettingCommandHandler>.Instance);
++        var result = await handler.Handle(new(key, value, display, Guid.NewGuid()), default);
++        Assert.False(result.IsSuccess);
++    }
++
++    [Fact]
++    public async Task Passes_both_phone_formats_to_one_write_with_the_actor()
++    {
++        var settings = new Mock<ISettingsService>(MockBehavior.Strict);
++        var actor = Guid.NewGuid();
++        var key = AppSettingKeys.SupportWhatsAppNumber;
++        var number = PublicSettingsDefaults.SupportWhatsAppNumber;
++        var display = PublicSettingsDefaults.SupportWhatsAppDisplay;
++        settings.Setup(s => s.UpdateExistingAsync(key, number, display, actor, default))
++            .ReturnsAsync(new AppSetting(key, number, actor));
++        var handler = new UpdateAppSettingCommandHandler(settings.Object,
++            NullLogger<UpdateAppSettingCommandHandler>.Instance);
++        var result = await handler.Handle(new(key, number, display, actor), default);
++        Assert.True(result.IsSuccess);
++        Assert.Equal(actor, result.Data!.UpdatedBy);
++        settings.Verify(s => s.UpdateExistingAsync(key, number, display, actor, default), Times.Once);
++    }
++
++    [Fact]
++    public async Task Public_query_requests_only_four_keys_and_uses_existing_defaults()
++    {
++        var settings = new Mock<ISettingsService>(MockBehavior.Strict);
++        var keys = AppSettingKeys.PublicContactAndIdentityKeys();
++        Assert.Equal(4, keys.Length);
++        Assert.DoesNotContain(AppSettingKeys.DeliveryLocationVerificationEnabled, keys);
++        settings.Setup(s => s.GetByKeysAsync(It.Is<string[]>(k => k.SequenceEqual(keys)), default))
++            .ReturnsAsync(Array.Empty<AppSetting>());
++        var result = await new GetPublicSettingsQueryHandler(settings.Object).Handle(new(), default);
++        Assert.True(result.IsSuccess);
++        Assert.Equal(PublicSettingsDefaults.SupportWhatsAppNumber, result.Data!.SupportWhatsAppNumber);
++        Assert.Equal(PublicSettingsDefaults.SupportWhatsAppDisplay, result.Data.SupportWhatsAppDisplay);
++        Assert.Equal(PublicSettingsDefaults.VillageName, result.Data.VillageName);
++        Assert.Equal(PublicSettingsDefaults.CommitteeName, result.Data.CommitteeName);
++    }
++}
+diff --git a/Tawasol.Application/Common/Settings/AppSettingKeys.cs b/Tawasol.Application/Common/Settings/AppSettingKeys.cs
+index afdb560..5e6e3a6 100644
+--- a/Tawasol.Application/Common/Settings/AppSettingKeys.cs
++++ b/Tawasol.Application/Common/Settings/AppSettingKeys.cs
+@@ -4,2 +4,14 @@ public static class AppSettingKeys
+ {
++    // التواصل: رقم واتساب الدعم زي ما بيتخزن (بصيغة دولية من غير +)، والصيغة
++    // اللي بتتعرض للمستخدم في الواجهة.
++    public const string SupportWhatsAppNumber = "support.whatsappNumber";
++    public const string SupportWhatsAppDisplay = "support.whatsappDisplay";
++
++    // الأسماء: القرية واللجنة. النصوص اللي بتتكرر في التطبيق بتتبني من الاتنين دول.
++    public const string VillageName = "village.name";
++    public const string CommitteeName = "committee.name";
++
++    public static string[] PublicContactAndIdentityKeys() =>
++        [SupportWhatsAppNumber, SupportWhatsAppDisplay, VillageName, CommitteeName];
++
+     // قفل/فتح فحص موقع التسليم من صفحة إعدادات المدير
+diff --git a/Tawasol.Application/Interfaces/Services/ISettingsService.cs b/Tawasol.Application/Interfaces/Services/ISettingsService.cs
+index d78b1f6..37f9804 100644
+--- a/Tawasol.Application/Interfaces/Services/ISettingsService.cs
++++ b/Tawasol.Application/Interfaces/Services/ISettingsService.cs
+@@ -1 +1,3 @@
++using Tawasol.Domain.Entities;
++
+ namespace Tawasol.Application.Interfaces.Services;
+@@ -4,2 +6,7 @@ public interface ISettingsService
+ {
++    Task<IReadOnlyList<AppSetting>> GetByKeysAsync(string[] keys, CancellationToken ct = default);
++
++    Task<AppSetting?> UpdateExistingAsync(
++        string key, string value, string? displayValue, Guid actorId, CancellationToken ct = default);
++
+     Task<bool> GetBoolAsync(string key, bool fallback, CancellationToken ct = default);
+diff --git a/Tawasol.Infrastructure/Persistence/Configurations/AppSettingConfiguration.cs b/Tawasol.Infrastructure/Persistence/Configurations/AppSettingConfiguration.cs
+index 1b7aabb..ab096a5 100644
+--- a/Tawasol.Infrastructure/Persistence/Configurations/AppSettingConfiguration.cs
++++ b/Tawasol.Infrastructure/Persistence/Configurations/AppSettingConfiguration.cs
+@@ -10,2 +10,11 @@ public class AppSettingConfiguration : IEntityTypeConfiguration<AppSetting>
+     {
++        // نوع القيمة ومجموعتها ووصفها: الشاشة بتعرض الإعداد في مكانه وبالشكل
++        // المناسب من غير ما تعرف مفاتيحه.
++        builder.Property(x => x.Type).IsRequired().HasMaxLength(20);
++        builder.Property(x => x.Group).IsRequired().HasMaxLength(50);
++        builder.Property(x => x.Description).HasMaxLength(500);
++
++        // القراءة دايمًا بتيجي بالمجموعة أو بالمفتاح، والفهرس بيرتب الشاشة
++        builder.HasIndex(x => x.Group);
++
+         builder.ToTable("AppSettings");

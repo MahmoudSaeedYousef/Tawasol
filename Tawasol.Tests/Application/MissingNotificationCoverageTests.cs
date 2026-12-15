@@ -187,7 +187,7 @@ public class MissingNotificationCoverageTests
         Assert.Equal(user.Id, notification.UserId);
         var context = Assert.Single(contexts);
         Assert.Equal(approve ? "identity_approved" : "identity_rejected", context.Type);
-        Assert.Equal(NotificationRecipientRelation.CaseOwner, context.Relation);
+        Assert.Equal(NotificationRecipientRelation.AccountOwner, context.Relation);
         Assert.Equal(NotificationPriority.Personal, context.Priority);
         if (!approve)
         {
@@ -418,7 +418,7 @@ public class MissingNotificationCoverageTests
         var notification = Assert.Single(saved);
         Assert.Contains("حالتك", notification.Message);
         var context = Assert.Single(contexts);
-        Assert.Equal(NotificationRecipientRelation.CaseOwner, context.Relation);
+        Assert.Equal(NotificationRecipientRelation.AccountOwner, context.Relation);
     }
 
     [Fact]

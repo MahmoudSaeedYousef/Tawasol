@@ -767,8 +767,6 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasIndex("PushState", "PushScheduledForUtc");
 
-                    b.HasIndex("UserId");
-
                     b.HasIndex("UserId", "EventKey");
 
                     b.HasIndex("UserId", "GroupKey");

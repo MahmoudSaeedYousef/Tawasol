@@ -1,7 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Tawasol.Domain.Entities;
 using Tawasol.Infrastructure.Persistence;
 using Xunit;
@@ -9,8 +6,9 @@ using Xunit;
 namespace Tawasol.Tests.Persistence;
 
 // السيرفر وقف عند الإقلاع لأن الموديل اختلف عن الـsnapshot
-// (PendingModelChangesWarning في MigrateAsync) بسبب دقة PledgedAmount
-// الناقصة في الإعدادات. الاختبار ده بيمنع رجوع أي اختلاف من النوع ده.
+// (PendingModelChangesWarning في MigrateAsync): دقة PledgedAmount
+// الناقصة في الإعدادات، وفهرس IX_Notifications_UserId الزيادة في
+// الـsnapshot. الاختبار ده بيمنع رجوع أي اختلاف من النوع ده.
 public class ModelSnapshotSyncTests
 {
     private static AppDbContext NewContext() =>
@@ -37,23 +35,6 @@ public class ModelSnapshotSyncTests
     {
         using var context = NewContext();
 
-        var snapshotModel = context.GetService<IModelRuntimeInitializer>()
-            .Initialize(((IMutableModel)context.GetService<IMigrationsAssembly>()
-                .ModelSnapshot!.Model).FinalizeModel());
-        var designTimeModel = context.GetService<IDesignTimeModel>().Model;
-        var differences = context.GetService<IMigrationsModelDiffer>()
-            .GetDifferences(
-                snapshotModel.GetRelationalModel(),
-                designTimeModel.GetRelationalModel());
-
-        Assert.True(
-            differences.Count == 0,
-            string.Join("\n", differences.Select(d =>
-                d.GetType().Name + ": " + string.Join(", ",
-                    d.GetType().GetProperties()
-                        .Where(pr => pr.GetIndexParameters().Length == 0)
-                        .Select(pr => pr.Name + "=" + (pr.GetValue(d) is System.Collections.IEnumerable e && pr.GetValue(d) is not string
-                            ? string.Join("|", e.Cast<object>())
-                            : pr.GetValue(d)))))));
+        Assert.False(context.Database.HasPendingModelChanges());
     }
 }

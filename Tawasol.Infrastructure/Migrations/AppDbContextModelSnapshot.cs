@@ -576,8 +576,6 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasIndex("GuestFingerprint", "CreatedAt");
 
-                    b.HasIndex("IsSurplus", "Status");
-
                     b.HasIndex("SurplusIntendedCaseId");
 
                     b.ToTable("Donations");

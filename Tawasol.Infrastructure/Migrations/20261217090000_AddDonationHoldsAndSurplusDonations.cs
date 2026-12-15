@@ -81,11 +81,6 @@ namespace Tawasol.Infrastructure.Migrations
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_Donations_IsSurplus_Status",
-                table: "Donations",
-                columns: new[] { "IsSurplus", "Status" });
-
-            migrationBuilder.CreateIndex(
                 name: "IX_Donations_SurplusIntendedCaseId",
                 table: "Donations",
                 column: "SurplusIntendedCaseId");
@@ -142,10 +137,6 @@ namespace Tawasol.Infrastructure.Migrations
         {
             migrationBuilder.DropTable(
                 name: "DonationHolds");
-
-            migrationBuilder.DropIndex(
-                name: "IX_Donations_IsSurplus_Status",
-                table: "Donations");
 
             migrationBuilder.DropIndex(
                 name: "IX_Donations_SurplusIntendedCaseId",

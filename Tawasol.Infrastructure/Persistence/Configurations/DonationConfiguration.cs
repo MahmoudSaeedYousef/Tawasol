@@ -41,7 +41,8 @@ public class DonationConfiguration : IEntityTypeConfiguration<Donation>
         builder.Property(x => x.SurplusReason)
             .HasMaxLength(64);
 
-        builder.HasIndex(x => new { x.IsSurplus, x.Status });
+        // من غير فهرس على Status: فهرس عليه بيغيّر نوع عموده
+        // لـnvarchar(450) في موديل EF، وقائمة المعلّقة بتتقرأ كلها أصلاً.
         builder.HasIndex(x => x.SurplusIntendedCaseId);
     }
 }

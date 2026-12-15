@@ -55,7 +55,10 @@ public class GetPendingDonationsQueryHandler(
                 IsExpired = donation.IsExpired(DateTime.UtcNow),
                 ExtendedAt = donation.ExtendedAt,
                 TransferMethodId = donation.TransferMethodId,
-                TransferMethodKind = donation.TransferMethodKind
+                TransferMethodKind = donation.TransferMethodKind,
+                TransferMethodNumber = donation.TransferMethodNumber,
+                TransferMethodRecipientName = donation.TransferMethodRecipientName,
+                TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction
             });
         }
 

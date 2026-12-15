@@ -47,6 +47,8 @@ public class SaveTransferMethodCommandHandler(
         }
 
         TransferMethod method;
+        TransferMethodState? before = null;
+        string action;
 
         if (request.Id is { } id && id != Guid.Empty)
         {
@@ -58,14 +60,22 @@ public class SaveTransferMethodCommandHandler(
                     "مش موجود");
             }
 
+            // لقطة قبل التعديل، عشان السجل يقول إيه اللي اتغيّر بالظبط
+            before = TransferMethodState.Capture(existing);
+            action = TransferMethodChangeActions.Updated;
             existing.Update(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId, noteInstruction);
             method = existing;
         }
         else
         {
+            action = TransferMethodChangeActions.Created;
             method = new TransferMethod(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId, noteInstruction);
             await repository.AddAsync(method, ct);
         }
+
+        // سجل التغيير في نفس الحفظ: مفيش تعديل في أرقام التحويل من غير أثر
+        await repository.AddChangeLogAsync(
+            new TransferMethodChangeLog(method, action, request.ActorId, before), ct);
 
         await repository.SaveChangesAsync(ct);
         await caseUpdateService.NotifyAppSettingChangedAsync("transferMethods");

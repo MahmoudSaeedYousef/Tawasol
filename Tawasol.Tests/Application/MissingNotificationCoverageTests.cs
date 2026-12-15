@@ -418,7 +418,7 @@ public class MissingNotificationCoverageTests
         var notification = Assert.Single(saved);
         Assert.Contains("حالتك", notification.Message);
         var context = Assert.Single(contexts);
-        Assert.Equal(NotificationRecipientRelation.AccountOwner, context.Relation);
+        Assert.Equal(NotificationRecipientRelation.CaseOwner, context.Relation);
     }
 
     [Fact]

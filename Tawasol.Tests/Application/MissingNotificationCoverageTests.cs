@@ -49,6 +49,20 @@ public class MissingNotificationCoverageTests
         return (fcm, pushes);
     }
 
+    private static (Mock<ISmartNotificationService> Smart, List<NotificationEventContext> Contexts)
+        CapturingSmart()
+    {
+        var contexts = new List<NotificationEventContext>();
+        var smart = new Mock<ISmartNotificationService>();
+        smart.Setup(s => s.NotifyAsync(
+                It.IsAny<Notification>(), It.IsAny<string?>(),
+                It.IsAny<NotificationEventContext>(), It.IsAny<CancellationToken>()))
+            .Callback<Notification, string?, NotificationEventContext, CancellationToken>(
+                (_, _, context, _) => contexts.Add(context))
+            .ReturnsAsync((Tawasol.Application.Features.Notifications.Decision.NotificationDecision)null!);
+        return (smart, contexts);
+    }
+
     [Fact]
     public async Task Rejected_financial_donation_notifies_donor_with_reason_inside_app_only()
     {
@@ -128,10 +142,10 @@ public class MissingNotificationCoverageTests
         users.Setup(r => r.GetByIdAsync(researcher.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(researcher);
         var (notifications, saved) = CapturingNotifications();
-        var (fcm, pushes) = CapturingFcm();
+        var (smart, contexts) = CapturingSmart();
 
         var handler = new ApproveCaseCommandHandler(
-            cases.Object, users.Object, notifications.Object, fcm.Object,
+            cases.Object, users.Object, notifications.Object, smart.Object,
             Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>());
 
         var result = await handler.Handle(
@@ -141,8 +155,12 @@ public class MissingNotificationCoverageTests
         Assert.Equal(2, saved.Count);
         Assert.Contains(saved, n => n.UserId == owner.Id && n.Message.Contains("اتنشرت"));
         Assert.Contains(saved, n => n.UserId == researcher.Id);
-        Assert.Equal(2, pushes.Count);
-        Assert.All(pushes, p => Assert.Equal("case_published", p.Data!["type"]));
+        Assert.Equal(2, contexts.Count);
+        Assert.All(contexts, c => Assert.Equal("case_published", c.Type));
+        Assert.Contains(contexts, c => c.Relation == NotificationRecipientRelation.CaseOwner
+            && c.Priority == NotificationPriority.Personal);
+        Assert.Contains(contexts, c => c.Relation == NotificationRecipientRelation.Researcher
+            && c.Priority == NotificationPriority.Operational);
     }
 
     [Theory]
@@ -373,10 +391,10 @@ public class MissingNotificationCoverageTests
         users.Setup(r => r.GetByIdAsync(owner.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(owner);
         var (notifications, saved) = CapturingNotifications();
-        var (fcm, pushes) = CapturingFcm();
+        var (smart, contexts) = CapturingSmart();
 
         var handler = new ApproveCaseCommandHandler(
-            cases.Object, users.Object, notifications.Object, fcm.Object,
+            cases.Object, users.Object, notifications.Object, smart.Object,
             Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>());
 
         var result = await handler.Handle(
@@ -385,7 +403,8 @@ public class MissingNotificationCoverageTests
         Assert.True(result.IsSuccess);
         var notification = Assert.Single(saved);
         Assert.Contains("حالتك", notification.Message);
-        Assert.Single(pushes);
+        var context = Assert.Single(contexts);
+        Assert.Equal(NotificationRecipientRelation.CaseOwner, context.Relation);
     }
 
     [Fact]

@@ -41,7 +41,10 @@ public class RejectDonationCommandHandler(
 
             try
             {
-                // الرفض مسموح للتبرع المعلّق بس، ومش بيلمس مبلغ الحالة المجمّع
+                // الرفض مسموح للتبرع المعلّق بس، ومش بيلمس مبلغ الحالة المجمّع.
+                // رفض فائض مستني قرار بيتسجل كمصيره، ورفض التعهد اللي
+                // كان قافل حالة بيفتحها تاني تحت زي ما هو.
+                donation.ResolveSurplusByHakim(accepted: false, DateTime.UtcNow);
                 donation.Reject(request.Reason);
             }
             catch (DomainException ex)

@@ -542,6 +542,22 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<Guid?>("SurplusRedirectedToCaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("SurplusRefundRequestedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SurplusResolution")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("None");
+
+                    b.Property<DateTime?>("SurplusResolvedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid?>("TransferMethodId")
                         .HasColumnType("uniqueidentifier");
 

@@ -87,6 +87,17 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
             .FirstOrDefaultAsync(d => d.ReferenceCode == referenceCode, ct);
     }
 
+    public async Task<Donation?> GetByReferenceCodeForUpdateAsync(
+        string referenceCode, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(referenceCode))
+            return null;
+
+        return await context.Donations
+            .FromSqlInterpolated($"SELECT * FROM Donations WITH (UPDLOCK, ROWLOCK) WHERE ReferenceCode = {referenceCode}")
+            .FirstOrDefaultAsync(ct);
+    }
+
     public async Task<List<Tawasol.Domain.ValueObjects.GuestDonationRow>> GetGuestHistoryAsync(
         string? deviceHash, string? fingerprint, int take, CancellationToken ct = default)
     {

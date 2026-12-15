@@ -26,4 +26,11 @@ public record DonationTrackingDto(
     string? RejectionReason,
     DateTime? ConfirmDeadline,
     int? HoursLeftToConfirm,
-    bool CanUploadReceipt);
+    bool CanUploadReceipt,
+    // الفائض بيتتابع بنفس الكود: هل الدفعة فائض مستني قرار،
+    // وسببه ومصيره واختياراته (تحويل لحالة تانية أو استرداد).
+    bool IsSurplus = false,
+    string? SurplusReason = null,
+    string? SurplusResolution = null,
+    string[]? SurplusOptions = null,
+    Guid? SurplusIntendedCaseId = null);

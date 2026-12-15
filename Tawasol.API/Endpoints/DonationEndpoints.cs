@@ -21,6 +21,7 @@ using Tawasol.Application.Features.Donations.Commands.SubmitPledgeProof;
 using Tawasol.Application.Features.Donations.Commands.UploadDonationReceipt;
 using Tawasol.Application.Features.Donations.Commands.UploadDonationReceiptByCode;
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
+using Tawasol.Application.Features.Donations.Surplus;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetGuestDonations;
 using Tawasol.Application.Features.Donations.Queries.GetAdminDonations;
@@ -37,6 +38,11 @@ namespace Tawasol.API.Endpoints;
 
 // جسم إلغاء التعهد: نفس الحقول اللي التطبيق بيبعتها، وصاحب التعهد بيتحدد من التوكن
 public record CancelPledgeRequest(Guid PledgeId, Guid CaseId, Guid CaseItemId, int Quantity);
+
+// حسم الفائض: صاحب الفائض المسجل بالتوكن ومعرّف التبرع، والضيف
+// بكود الدفع، والحكيم بموافقة المتبرع. targetCaseId للتحويل بس.
+public record SurplusRedirectRequest(Guid? DonationId, string? PaymentCode, Guid TargetCaseId);
+public record SurplusRefundRequest(Guid? DonationId, string? PaymentCode);
 
 public static class DonationEndpoints
 {
@@ -592,6 +598,56 @@ public static class DonationEndpoints
         .DisableAntiforgery()
         .WithName("UploadDonationReceipt");
 
+        // ───────── حسم الفائض ─────────
+        // الفائض اتسجل على المنصة بكود دفع لما التأكيد وصل بعد ما
+        // حد دفع قبله والمتبقي ما كفاش، في أي نسبة من الحالة.
+        // المتبرع يختار: تحويل لحالة تانية مشابهة بموافقته، أو
+        // طلب استرداد يتابعه الحكيم بالكود. المسجل بالتوكن،
+        // والضيف بكود الدفع (محدود المعدل زي المتابعة بالكود).
+        group.MapPost("/surplus/redirect", async (
+            [FromBody] SurplusRedirectRequest body, HttpRequest request,
+            ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        {
+            var donorId = Guid.TryParse(
+                user.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed)
+                ? parsed : (Guid?)null;
+            var result = await mediator.Send(new RedirectSurplusDonationCommand(
+                body.DonationId, body.PaymentCode, body.TargetCaseId,
+                donorId, user.IsInRole(CaseAccess.HakimRole),
+                GuestFingerprint.ComputeDevice(
+                    request.Headers["X-Device-Id"].FirstOrDefault())), ct);
+            return SurplusResult(result);
+        })
+        .AllowAnonymous()
+        .RequireRateLimiting("donation-track")
+        .WithName("RedirectSurplusDonation");
+
+        group.MapPost("/surplus/refund-request", async (
+            [FromBody] SurplusRefundRequest body,
+            ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+        {
+            var donorId = Guid.TryParse(
+                user.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed)
+                ? parsed : (Guid?)null;
+            var result = await mediator.Send(new RequestSurplusRefundCommand(
+                body.DonationId, body.PaymentCode,
+                donorId, user.IsInRole(CaseAccess.HakimRole)), ct);
+            return SurplusResult(result);
+        })
+        .AllowAnonymous()
+        .RequireRateLimiting("donation-track")
+        .WithName("RequestSurplusRefund");
+
+        // الحكيم أكّد إن مبلغ الفائض رجع للمتبرع بره التطبيق:
+        // السجل بيقفل وبيخرج من طابور المراجعة، من غير دفع إلكتروني.
+        group.MapPatch("/{id:guid}/surplus/refunded", [Authorize(Roles = "Hakim")]
+            async (Guid id, ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new MarkSurplusRefundedCommand(id), ct);
+            return SurplusResult(result);
+        })
+        .WithName("MarkSurplusRefunded");
+
         group.MapGet("/my-history", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
         {
             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -637,6 +693,26 @@ public static class DonationEndpoints
     // بـTRANSFER_METHOD_INVALID بدل ما يتسجل من غير قناة.
     // مكان الطابور من الفورم: فاضي = تأكيد من غير مكان (مقبول فوق
     // العتبة)، وموجود بس مش Guid صالح = طلب غلط بيترفض.
+    // أكواد حسم الفائض بحالات HTTP واضحة للموبايل
+    private static IResult SurplusResult(Result<SurplusResolutionDto> result)
+    {
+        if (result.IsSuccess)
+            return Results.Ok(result);
+        return result.Errors?.FirstOrDefault() switch
+        {
+            SurplusCommandHandler.NotFound =>
+                Results.Json(result, statusCode: StatusCodes.Status404NotFound),
+            SurplusCommandHandler.Forbidden =>
+                Results.Json(result, statusCode: StatusCodes.Status403Forbidden),
+            SurplusCommandHandler.AlreadyResolved
+                or SurplusCommandHandler.TargetNotOpen
+                or SurplusCommandHandler.AmountExceedsTarget
+                or SurplusCommandHandler.TargetQueueActive =>
+                Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+            _ => Results.Json(result, statusCode: StatusCodes.Status400BadRequest)
+        };
+    }
+
     private static Guid? ParseQueueEntryId(string? raw, out bool invalid)
     {
         invalid = false;

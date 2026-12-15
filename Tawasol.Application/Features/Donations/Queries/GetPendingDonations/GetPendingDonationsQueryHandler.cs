@@ -64,11 +64,16 @@ public class GetPendingDonationsQueryHandler(
                 ExtendedAt = donation.ExtendedAt,
                 TransferMethodId = donation.TransferMethodId,
                 TransferMethodKind = donation.TransferMethodKind,
-                IsSurplus = donation.IsSurplus,
+                IsSurplus = donation.IsSurplusAwaitingDecision,
                 SurplusIntendedCaseId = donation.SurplusIntendedCaseId,
                 SurplusIntendedCaseTitle = surplusCaseTitle,
                 SurplusReason = donation.SurplusReason,
                 PaymentCode = donation.ReferenceCode,
+                SurplusResolution = donation.IsSurplus
+                    ? donation.SurplusResolution.ToString() : null,
+                SurplusRedirectedToCaseId = donation.SurplusRedirectedToCaseId,
+                SurplusRefundRequestedAtUtc = donation.SurplusRefundRequestedAtUtc,
+                SurplusResolvedAtUtc = donation.SurplusResolvedAtUtc,
                 TransferMethodNumber = donation.TransferMethodNumber,
                 TransferMethodRecipientName = donation.TransferMethodRecipientName,
                 TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction

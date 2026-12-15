@@ -18,6 +18,12 @@ namespace Tawasol.Application.Features.Notifications.ReviewQueue;
 /// بيتحدّث مكانه، فالبادج بيتحرك فورًا من غير ما القائمة تتملى صف لكل
 /// تبرع. لو قراه، الحدث الجاي بيفتح صف جديد. ولو الطابور فضي، الصف
 /// بيتعلّم مقروء عشان البادج ما يكدبش.
+///
+/// نفس الشخص ما يوصلهوش نفس الشغل مرتين بصفتين: اللي حكيم وباحث في نفس
+/// الوقت بيوصله إشعار مجمّع واحد بس بالأولوية الأعلى (الحكيم)، وأعداد
+/// طلبات البحث بتندمج في نفس الصف والـpush بدل صف وpush تانيين بصفة
+/// الباحث. وسقف العشرة للـpush الخارجي بس؛ المحفوظ والبادج وإشارة
+/// SignalR الصامتة برّه الحساب خالص.
 /// </summary>
 public class ReviewQueueNotifier(
     IUserRepository userRepository,
@@ -44,8 +50,27 @@ public class ReviewQueueNotifier(
         {
             var snapshot = await BuildHakimSnapshotAsync(ct);
             var hakims = await userRepository.GetByRoleAsync(CaseAccess.HakimRole, ct);
-            await ApplyAsync(hakims, HakimQueueKey, HakimQueueTitle,
+            var researchers = await userRepository.GetByRoleAsync(CaseAccess.ResearcherRole, ct);
+            var researcherIds = researchers.Select(u => u.Id).ToHashSet();
+
+            // حكيم بس: طابور الحكيم. حكيم وباحث: إشعار واحد مدمج بالأولوية
+            // الأعلى، فيه أعداد الطابورين، بدل إشعارين لنفس الشخص.
+            var hakimOnly = hakims.Where(u => !researcherIds.Contains(u.Id)).ToList();
+            var dualRole = hakims.Where(u => researcherIds.Contains(u.Id)).ToList();
+
+            await ApplyAsync(hakimOnly, HakimQueueKey, HakimQueueTitle,
                 PushNotificationData.ReviewQueueHakim, snapshot, ct);
+
+            if (dualRole.Count > 0)
+            {
+                var combined = Combine(snapshot, await BuildResearcherSnapshotAsync(ct));
+                await ApplyAsync(dualRole, HakimQueueKey, HakimQueueTitle,
+                    PushNotificationData.ReviewQueueHakim, combined, ct);
+                // أي صف باحث قديم عندهم بيتمسح من البادج: المدمج هو الوحيد
+                await ApplyAsync(dualRole, ResearcherQueueKey, ResearcherQueueTitle,
+                    PushNotificationData.ReviewQueueResearcher,
+                    ReviewQueueSnapshot.Empty, ct);
+            }
         }
         catch (Exception ex)
         {
@@ -60,14 +85,39 @@ public class ReviewQueueNotifier(
         {
             var snapshot = await BuildResearcherSnapshotAsync(ct);
             var researchers = await userRepository.GetByRoleAsync(CaseAccess.ResearcherRole, ct);
-            await ApplyAsync(researchers, ResearcherQueueKey, ResearcherQueueTitle,
+            var hakims = await userRepository.GetByRoleAsync(CaseAccess.HakimRole, ct);
+            var hakimIds = hakims.Select(u => u.Id).ToHashSet();
+
+            var researcherOnly = researchers.Where(u => !hakimIds.Contains(u.Id)).ToList();
+            var dualRole = researchers.Where(u => hakimIds.Contains(u.Id)).ToList();
+
+            await ApplyAsync(researcherOnly, ResearcherQueueKey, ResearcherQueueTitle,
                 PushNotificationData.ReviewQueueResearcher, snapshot, ct);
+
+            if (dualRole.Count > 0)
+            {
+                // نفس الدمج من الناحية التانية: طلب بحث جديد ما يعملش
+                // إشعار باحث منفصل للي هو حكيم أصلًا، بيحدّث المدمج بس.
+                var combined = Combine(await BuildHakimSnapshotAsync(ct), snapshot);
+                await ApplyAsync(dualRole, HakimQueueKey, HakimQueueTitle,
+                    PushNotificationData.ReviewQueueHakim, combined, ct);
+                await ApplyAsync(dualRole, ResearcherQueueKey, ResearcherQueueTitle,
+                    PushNotificationData.ReviewQueueResearcher,
+                    ReviewQueueSnapshot.Empty, ct);
+            }
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "تعذر تحديث إشعار طابور طلبات البحث");
         }
     }
+
+    // دمج طابورين لشخص واحد بصفتين في لقطة واحدة: الأعداد بتتجمع في
+    // نص عددي واحد وأقدم عنصر هو الأقدم في الاتنين.
+    private static ReviewQueueSnapshot Combine(
+        ReviewQueueSnapshot hakim, ReviewQueueSnapshot researcher) =>
+        new(hakim.Categories.Concat(researcher.Categories).ToList(),
+            Oldest(new[] { hakim.OldestPendingAtUtc, researcher.OldestPendingAtUtc }));
 
     public async Task RefreshAllQueuesAsync(CancellationToken ct = default)
     {
@@ -206,7 +256,9 @@ public class ReviewQueueNotifier(
         if (!ReviewQueuePushPolicy.ShouldPush(snapshot, nowUtc, lastPushAt, lastTotal, pushesToday))
             return;
 
-        // push عددي بس: لا أسماء ولا مبالغ ولا أسباب على شاشة القفل.
+        // push خارجي عددي بس: لا أسماء ولا مبالغ ولا أسباب على شاشة
+        // القفل. وده وحده اللي بيتحسب في سقف العشرة؛ المحفوظ والبادج
+        // وإشارة SignalR اللي فوق صامتين وبرّه الحساب.
         await fcmService.SendNotificationAsync(recipient.DeviceToken, title, message,
             PushNotificationData.For(notification, pushType));
         pushState.RecordPush(recipient.Id, queueKey, snapshot.Total, nowUtc);

@@ -190,7 +190,8 @@ public class MissingNotificationCoverageTests
         public User Hakim { get; } = new("الحكيم", "01000000005");
         public List<Donation> PendingDonations { get; set; } = new();
         public List<Case> ResearchRequests { get; set; } = new();
-        public Notification? Existing { get; set; }
+        public bool DualRole { get; set; }
+        private readonly Dictionary<string, Notification> _existingByTitle = new();
         public List<Notification> Saved { get; } = new();
         public List<(string Title, string Body)> Pushes { get; } = new();
         public FakeTimeProvider Time { get; } =
@@ -203,7 +204,8 @@ public class MissingNotificationCoverageTests
             var users = new Mock<IUserRepository>();
             users.Setup(r => r.GetByRoleAsync("Hakim", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<User> { Hakim });
-            var researcher = new User("باحث", "01000000006");
+            // بصفتين: نفس الشخص حكيم وباحث، مش مستخدمين مختلفين
+            var researcher = DualRole ? Hakim : new User("باحث", "01000000006");
             researcher.UpdateDeviceToken("token-researcher");
             users.Setup(r => r.GetByRoleAsync("Researcher", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<User> { researcher });
@@ -229,9 +231,14 @@ public class MissingNotificationCoverageTests
             var notifications = new Mock<INotificationRepository>();
             notifications.Setup(r => r.GetLatestUnreadByTitleAsync(
                     It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => Existing);
+                .ReturnsAsync((Guid _, string title, CancellationToken _) =>
+                    _existingByTitle.TryGetValue(title, out var existing) ? existing : null);
             notifications.Setup(r => r.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
-                .Callback<Notification, CancellationToken>((n, _) => { Saved.Add(n); Existing = n; })
+                .Callback<Notification, CancellationToken>((n, _) =>
+                {
+                    Saved.Add(n);
+                    _existingByTitle[n.Title] = n;
+                })
                 .Returns(Task.CompletedTask);
 
             var fcm = new Mock<IFcmService>();
@@ -297,6 +304,88 @@ public class MissingNotificationCoverageTests
         harness.Time.UtcNow = new DateTime(2026, 12, 16, 6, 30, 0, DateTimeKind.Utc); // 08:30 القاهرة
         await notifier.RefreshHakimQueueAsync();
         Assert.Single(harness.Pushes);
+    }
+
+    [Fact]
+    public async Task Hakim_and_researcher_in_one_person_gets_one_merged_notification()
+    {
+        // نفس الشخص بصفتين: إشعار مجمّع واحد بالأولوية الأعلى (الحكيم)
+        // فيه أعداد الطابورين، مش صف وpush للحكيم وصف وpush للباحث.
+        var harness = new QueueHarness
+        {
+            DualRole = true,
+            PendingDonations = Donations(5),
+            ResearchRequests = new List<Case>
+            {
+                new("حالة 1", "وصف", null, 1000m, CaseItemType.Monetary, Guid.NewGuid()),
+                new("حالة 2", "وصف", null, 1000m, CaseItemType.Monetary, Guid.NewGuid()),
+                new("حالة 3", "وصف", null, 1000m, CaseItemType.Monetary, Guid.NewGuid()),
+            },
+        };
+        var notifier = harness.Build();
+
+        await notifier.RefreshAllQueuesAsync();
+
+        var saved = Assert.Single(harness.Saved);
+        Assert.Equal(ReviewQueueNotifier.HakimQueueTitle, saved.Title);
+        Assert.Contains("5 تبرعات مالية بانتظار المراجعة", saved.Message);
+        Assert.Contains("3 طلبات بحث بانتظار الباحث", saved.Message);
+        var push = Assert.Single(harness.Pushes);
+        Assert.Contains("5 تبرعات", push.Body);
+        Assert.Contains("3 طلبات بحث", push.Body);
+    }
+
+    [Fact]
+    public async Task Silent_updates_do_not_consume_the_external_push_cap()
+    {
+        // سقف العشرة للـpush الخارجي بس: تحديثات محفوظ وبادج وSignalR
+        // الصامتة، حتى لو عدّت عشرة، ما بتستهلكش منه حاجة.
+        var harness = new QueueHarness { PendingDonations = Donations(2) };
+        var notifier = harness.Build();
+
+        for (var i = 0; i < 12; i++)
+        {
+            harness.PendingDonations = Donations(2 + i % 3); // 2 ثم 3 ثم 4...
+            await notifier.RefreshHakimQueueAsync();
+        }
+        Assert.Empty(harness.Pushes);
+
+        harness.PendingDonations = Donations(5);
+        await notifier.RefreshHakimQueueAsync();
+        Assert.Single(harness.Pushes);
+    }
+
+    [Fact]
+    public async Task Owner_who_also_researched_the_case_gets_one_notification()
+    {
+        // نفس الحدث ما يوصلش مرتين بصفتين: صاحب الحالة وباحثها واحد،
+        // فيوصله إشعار واحد بصفة صاحب الحالة (الأولوية الأعلى).
+        var owner = new User("صاحب وباحث", "01000000007");
+        owner.UpdateDeviceToken("token-owner");
+
+        var @case = new Case("حالة", "وصف", null, 1000m, CaseItemType.Monetary, owner.Id);
+        @case.SubmitResearch(new VerificationReport(@case.Id, owner.Id, "ملاحظات", false));
+
+        var cases = new Mock<ICaseRepository>();
+        cases.Setup(r => r.GetByIdAsync(@case.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(@case);
+        var users = new Mock<IUserRepository>();
+        users.Setup(r => r.GetByIdAsync(owner.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(owner);
+        var (notifications, saved) = CapturingNotifications();
+        var (fcm, pushes) = CapturingFcm();
+
+        var handler = new ApproveCaseCommandHandler(
+            cases.Object, users.Object, notifications.Object, fcm.Object,
+            Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>());
+
+        var result = await handler.Handle(
+            new ApproveCaseCommand(@case.Id, Guid.NewGuid()), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var notification = Assert.Single(saved);
+        Assert.Contains("حالتك", notification.Message);
+        Assert.Single(pushes);
     }
 
     [Fact]

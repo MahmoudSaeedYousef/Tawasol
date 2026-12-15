@@ -1,0 +1,382 @@
+using Tawasol.Application.Interfaces.Services;
+using Tawasol.Domain.ValueObjects;
+
+namespace Tawasol.Application.Features.Notifications.Templates;
+
+/// <summary>نص إشعار جاهز: عنوان وجسم، من غير أي منطق إرسال.</summary>
+public sealed record NotificationText(string Title, string Message);
+
+/// <summary>
+/// قوالب نص الإشعارات المركزية: كل أنواع الإشعارات بتتكتب هنا بس،
+/// بعربي مصري وإنجليزي حسب لغة المستخدم المحفوظة على حسابه، بدل
+/// نصوص مبعثرة عند كل موقع إنشاء.
+///
+/// لكل حدث صياغتين مختلفتين قصدًا:
+/// <list type="bullet">
+/// <item><b>المحفوظة جوه التطبيق</b> (دوال الحدث نفسها): فيها التفاصيل
+/// كاملة — المبلغ، سبب الرفض، اسم الحالة والبند — لأنها ما بتتشافش
+/// غير بعد فتح التطبيق والدخول للحساب.</item>
+/// <item><b>شاشة القفل</b> (<see cref="LockScreen"/>): صياغة عامة آمنة
+/// من نوع الحدث ولغته بس، من غير مبالغ ولا أسباب رفض ولا أسماء حالات
+/// أو أشخاص، والتفاصيل جوه التطبيق. دي الصياغة الوحيدة اللي بتطلع
+/// في الـpush الخارجي، حتى لو النوع مش معروف بترجع لصياغة عامة بدل
+/// ما تسرب نص المحفوظ.</item>
+/// </list>
+///
+/// الاستثناء الوحيد لصياغة القفل العددية: طابورا المراجعة، نصهما
+/// أعداد وفئات عامة بس («٥ تبرعات بانتظار المراجعة») من غير أسماء،
+/// فبيطلع زي ما هو من <see cref="ReviewQueueMessage"/>.
+/// </summary>
+public static class NotificationTemplates
+{
+    private static bool En(string? language) => UserLanguage.IsEnglish(language);
+
+    // ===== صياغة شاشة القفل الآمنة =====
+
+    /// <summary>
+    /// نص الـpush الخارجي لنوع حدث ولغة: عام وآمن دايمًا. مفيش
+    /// باراميترز تفصيلية هنا قصدًا، فمستحيل مبلغ أو سبب أو اسم
+    /// يتسرب لشاشة القفل من الطريق ده.
+    /// </summary>
+    public static NotificationText LockScreen(string? type, string? language)
+    {
+        var en = En(language);
+        return type switch
+        {
+            PushNotificationData.DonationVerified => en
+                ? new("Update on your donation",
+                    "There's an update on your donation. Open Wasel to see the details.")
+                : new("تحديث على تبرعك",
+                    "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.DonationRejected => en
+                ? new("Update on your donation",
+                    "There's an update on your donation. Open Wasel to see the details.")
+                : new("تحديث على تبرعك",
+                    "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.DonationReminder => en
+                ? new("Reminder about your pledge",
+                    "Your pledge is still waiting. Open Wasel to see the details and deadline.")
+                : new("تذكير بتعهدك",
+                    "تعهدك لسه مستني، راجع التفاصيل والميعاد داخل التطبيق."),
+            PushNotificationData.DonationExpired => en
+                ? new("Update on your pledge",
+                    "There's an update on your pledge. Open Wasel to see the details.")
+                : new("تحديث على تعهدك",
+                    "فيه تحديث على تعهدك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.PledgeAccepted => en
+                ? new("Update on your pledge",
+                    "There's an update on your pledge. Open Wasel to see the details.")
+                : new("تحديث على تعهدك",
+                    "فيه تحديث على تعهدك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.PledgeRejected => en
+                ? new("Update on your pledge",
+                    "There's an update on your pledge. Open Wasel to see the details.")
+                : new("تحديث على تعهدك",
+                    "فيه تحديث على تعهدك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.PledgeReminder => en
+                ? new("Reminder about your pledge",
+                    "Your pledge is still waiting. Open Wasel to see the details and deadline.")
+                : new("تذكير بتعهدك",
+                    "تعهدك لسه مستني، راجع التفاصيل والميعاد داخل التطبيق."),
+            PushNotificationData.PledgeExpired => en
+                ? new("Update on your pledge",
+                    "There's an update on your pledge. Open Wasel to see the details.")
+                : new("تحديث على تعهدك",
+                    "فيه تحديث على تعهدك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.DeliveryConfirmed => en
+                ? new("Delivery update",
+                    "There's an update on a delivery you took part in. Open Wasel to see the details.")
+                : new("تحديث على التسليم",
+                    "فيه تحديث على تسليم شاركت فيه، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.CasePublished => en
+                ? new("Case update",
+                    "There's an update on a case. Open Wasel to see the details.")
+                : new("تحديث على حالة",
+                    "فيه تحديث على حالة، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.CaseRejected => en
+                ? new("Update on your case",
+                    "There's an update on your case. Open Wasel to see the details.")
+                : new("تحديث على حالتك",
+                    "فيه تحديث على حالتك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.IdentityApproved => en
+                ? new("Identity verification update",
+                    "There's an update on your identity verification. Open Wasel to see the details.")
+                : new("تحديث على تأكيد الهوية",
+                    "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.IdentityRejected => en
+                ? new("Identity verification update",
+                    "There's an update on your identity verification. Open Wasel to see the details.")
+                : new("تحديث على تأكيد الهوية",
+                    "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.ReviewQueueHakim => en
+                ? new("Hakim review queue",
+                    "Items are waiting for your review. Open Wasel to see them.")
+                : new(HakimQueueTitle,
+                    "فيه حاجات مستنية مراجعتك، راجعها داخل التطبيق."),
+            PushNotificationData.ReviewQueueResearcher => en
+                ? new("Research requests waiting",
+                    "Research requests are waiting for you. Open Wasel to see them.")
+                : new(ResearcherQueueTitle,
+                    "فيه طلبات بحث مستنياك، راجعها داخل التطبيق."),
+            _ => en
+                ? new("New update in Wasel",
+                    "Open Wasel to see the details.")
+                : new("تحديث جديد في واصل",
+                    "افتح واصل عشان تشوف التفاصيل."),
+        };
+    }
+
+    /// <summary>
+    /// ملخص مجمع لعدة إشعارات مؤجلة: العدد بس، من غير عنوان آخر
+    /// إشعار (العنوان ممكن يكون فيه اسم حالة أو سبب).
+    /// </summary>
+    public static NotificationText GroupedSummary(int count, string? language) =>
+        En(language)
+            ? new($"You have {count} new updates",
+                "Open Wasel to see the details.")
+            : new($"عندك {count} تحديثات جديدة",
+                "افتح واصل عشان تشوف التفاصيل.");
+
+    // ===== النصوص المحفوظة جوه التطبيق (بالتفاصيل) =====
+
+    public static NotificationText DonationVerified(
+        string? language, decimal? amount, int points) =>
+        En(language)
+            ? new("Your donation is confirmed! 🎉",
+                $"Thank you! We received your donation of {amount} EGP and added {points} impact points to your account.")
+            : new("تم تأكيد تبرعك بنجاح! 🎉",
+                $"شكراً لك! تم استلام تبرعك بقيمة {amount} جنيه، وإضافة {points} نقطة أثر إلى حسابك.");
+
+    public static NotificationText DonationRejected(
+        string? language, string? rejectionReason) =>
+        En(language)
+            ? new("Your donation was not accepted",
+                string.IsNullOrWhiteSpace(rejectionReason)
+                    ? "Check the donation details in the app."
+                    : $"Reason: {rejectionReason}")
+            : new("تم رفض تبرعك",
+                string.IsNullOrWhiteSpace(rejectionReason)
+                    ? "راجع تفاصيل التبرع داخل التطبيق."
+                    : $"سبب الرفض: {rejectionReason}");
+
+    public static NotificationText PledgeAccepted(
+        string? language, int quantity, string itemName) =>
+        En(language)
+            ? new("Your pledge was accepted",
+                $"Your pledge of ({quantity}) of “{itemName}” was accepted. Thank you, we'll be in touch to arrange delivery.")
+            : new("تم قبول تعهدك",
+                $"تم قبول تعهدك بـ ({quantity}) من «{itemName}». شكراً لك، وهنتواصل معاك لترتيب التسليم.");
+
+    public static NotificationText PledgeRejected(
+        string? language, int quantity, string itemName, string? rejectionReason) =>
+        En(language)
+            ? new("Your pledge was not accepted",
+                $"Your pledge of ({quantity}) of “{itemName}” was not accepted."
+                + (string.IsNullOrWhiteSpace(rejectionReason)
+                    ? " If you'd like to know why, talk to the Wasel team."
+                    : $" Reason: {rejectionReason}"))
+            : new("تم رفض تعهدك",
+                $"تم رفض تعهدك بـ ({quantity}) من «{itemName}»."
+                + (string.IsNullOrWhiteSpace(rejectionReason)
+                    ? " لو حابب تعرف السبب كلّم فريق واصل."
+                    : $" السبب: {rejectionReason}"));
+
+    public static NotificationText DeliveryConfirmed(
+        string? language, int quantity, string itemName, int points) =>
+        En(language)
+            ? new("Delivery confirmed! 🎉",
+                $"Thank you! ({quantity}) of your “{itemName}” donation was delivered to the family. You earned {points} impact points!")
+            : new("تم تأكيد التسليم! 🎉",
+                $"شكراً لك! تم تسليم ({quantity}) من تبرعك لـ '{itemName}' إلى مستحقيها بنجاح. لقد حصلت على {points} نقطة أثر!");
+
+    public static NotificationText CasePublishedForOwner(
+        string? language, string caseTitle) =>
+        En(language)
+            ? new("Your case is published 🎉",
+                $"Your case '{caseTitle}' is published and open for donations.")
+            : new("حالتك اتنشرت 🎉",
+                $"حالتك '{caseTitle}' اتنشرت وبقت متاحة للتبرعات.");
+
+    public static NotificationText CasePublishedForResearcher(
+        string? language, string caseTitle) =>
+        En(language)
+            ? new("The case is published! 🎉",
+                $"The case you researched in the field, '{caseTitle}', is now open for donations.")
+            : new("تم نشر الحالة بنجاح! 🎉",
+                $"الحالة التي قمت ببحثها ميدانياً '{caseTitle}' أصبحت متاحة الآن للتبرعات.");
+
+    public static NotificationText CaseRejected(
+        string? language, string caseTitle, string reason) =>
+        En(language)
+            ? new("Your case was not accepted",
+                $"The case “{caseTitle}” was not accepted. Reason: {reason}")
+            : new("تم رفض حالتك",
+                $"الحالة «{caseTitle}» اترفضت. السبب: {reason}");
+
+    public static NotificationText IdentityApproved(string? language) =>
+        En(language)
+            ? new("Your identity is verified",
+                "Your identity is verified, and you can submit your case now.")
+            : new("تم تأكيد هويتك",
+                "هويتك اتأكدت، وتقدر تبعت حالتك دلوقتي.");
+
+    public static NotificationText IdentityRejected(
+        string? language, string? rejectionReason) =>
+        En(language)
+            ? new("Your ID photo needs a re-upload",
+                string.IsNullOrWhiteSpace(rejectionReason)
+                    ? "Your ID photo wasn't accepted. Please upload a clearer photo."
+                    : $"Your ID photo wasn't accepted. Reason: {rejectionReason} Please upload a clearer photo.")
+            : new("صورة البطاقة محتاجة إعادة رفع",
+                string.IsNullOrWhiteSpace(rejectionReason)
+                    ? "صورة البطاقة ما اتقبلتش، ارفع صورة تانية أوضح."
+                    : $"صورة البطاقة ما اتقبلتش. سبب الرفض: {rejectionReason} ارفع صورة تانية أوضح.");
+
+    /// <summary>
+    /// تذكير تعهد عيني لسه تحت المراجعة: التعهد مستني قبول الحكيم،
+    /// فالنص ما يطلبش تسليم حاجة لسه ما اتقبلتش.
+    /// </summary>
+    public static NotificationText PledgeReminder(
+        string? language, bool isFinal, int quantity, string itemName,
+        string? caseTitle, int hoursLeft) =>
+        En(language)
+            ? new(isFinal
+                    ? "Last reminder: your pledge will expire soon"
+                    : "Reminder: your pledge is still under review",
+                $"Your pledge of ({quantity}) of “{itemName}”"
+                + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" for the case “{caseTitle}”")
+                + $" is still under review, with {hoursLeft} hours left before it expires automatically."
+                + (isFinal
+                    ? " If anything is unclear, talk to the Wasel team."
+                    : " You can cancel the pledge from My Pledges if you can't go ahead."))
+            : new(isFinal
+                    ? "آخر تذكير: تعهدك هيتلغي قريب"
+                    : "تذكير: تعهدك لسه تحت المراجعة",
+                $"تعهدك بـ ({quantity}) من «{itemName}»"
+                + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" على حالة «{caseTitle}»")
+                + $" لسه تحت المراجعة، وفاضل {hoursLeft} ساعة وبعدها هيتلغي تلقائياً."
+                + (isFinal
+                    ? " لو فيه حاجة مش واضحة كلّم فريق واصل."
+                    : " تقدر تلغي التعهد من شاشة تعهداتي لو مش هتقدر تكمّل."));
+
+    /// <summary>
+    /// انتهاء تعهد عيني ما اتقبلش في المهلة: التعهد كان مستني قبول
+    /// الحكيم أصلًا، فالنص بيشرح من غير لوم للمتعهد على تسليم
+    /// ما اتطلبش منه.
+    /// </summary>
+    public static NotificationText PledgeExpired(
+        string? language, string itemName, int quantity) =>
+        En(language)
+            ? new("Your pledge has expired",
+                $"Your pledge of ({quantity}) of “{itemName}” expired because it wasn't reviewed within 48 hours, so it was cancelled automatically. "
+                + "This isn't on you — if you'd still like to help, you can pledge again from the case page. We hope you're well.")
+            : new("انتهت مهلة تعهدك",
+                $"تعهدك بـ ({quantity}) من «{itemName}» انتهت مهلته من غير ما يتراجع خلال 48 ساعة، فاتلغى تلقائياً. "
+                + "ده مش تقصير منك، ولو لسه حابب تساعد تقدر تتعهد تاني من صفحة الحالة. نرجو أن تكون بخير.");
+
+    public static NotificationText DonationReminder(
+        string? language, bool isFinal, decimal? amount,
+        string? caseTitle, int hoursLeft) =>
+        En(language)
+            ? new(isFinal
+                    ? "Last reminder: your pledge will expire soon"
+                    : "Reminder: your pledge is waiting for transfer confirmation",
+                $"Your pledge of ({amount}) EGP"
+                + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" for the case “{caseTitle}”")
+                + $" is still waiting for the transfer to be confirmed, with {hoursLeft} hours left before it expires automatically."
+                + (isFinal
+                    ? " If you already transferred, send the receipt or talk to the Wasel team."
+                    : " If you can't go ahead, talk to the Wasel team."))
+            : new(isFinal
+                    ? "آخر تذكير: تعهدك هيتلغي قريب"
+                    : "تذكير: تعهدك مستني تأكيد التحويل",
+                $"تعهدك بـ ({amount}) جنيه"
+                + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" على حالة «{caseTitle}»")
+                + $" لسه مستني تأكيد وصول التحويل، وفاضل {hoursLeft} ساعة وبعدها هيتلغي تلقائياً."
+                + (isFinal
+                    ? " لو حوّلت فعلاً ابعت الإيصال أو كلّم فريق واصل."
+                    : " لو مش هتقدر تكمّل كلّم فريق واصل."));
+
+    public static NotificationText DonationExpired(
+        string? language, decimal? amount, string? caseTitle) =>
+        En(language)
+            ? new("Your pledge was cancelled",
+                $"Your pledge of ({amount}) EGP"
+                + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" for the case “{caseTitle}”")
+                + " was cancelled because the transfer wasn't confirmed in time. If you did transfer, talk to the Wasel team.")
+            : new("اتلغى تعهدك",
+                $"تعهدك بـ ({amount}) جنيه"
+                + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" على حالة «{caseTitle}»")
+                + " اتلغى لأن التحويل ماتأكدش خلال المهلة. لو حوّلت فعلاً كلّم فريق واصل.");
+
+    // ===== طابورا المراجعة (عددي آمن لشاشة القفل) =====
+
+    public const string HakimQueueTitle = "طابور مراجعة الحكيم";
+    public const string ResearcherQueueTitle = "طلبات بحث مستنية";
+
+    // مفاتيح فئات الطابور: اللقطة بتحمل المفتاح والعدد بس، والنص
+    // بيتبني هنا بلغة المستلم.
+    public const string QueueFinancialDonations = "financial_donations";
+    public const string QueueInKindPledges = "in_kind_pledges";
+    public const string QueueDeliveryProofs = "delivery_proofs";
+    public const string QueueNewCases = "new_cases";
+    public const string QueueFieldReports = "field_reports";
+    public const string QueueIdentities = "identities";
+    public const string QueueResearchRequests = "research_requests";
+
+    public static string ReviewQueueTitle(bool hakimQueue, string? language) =>
+        En(language)
+            ? hakimQueue ? "Hakim review queue" : "Research requests waiting"
+            : hakimQueue ? HakimQueueTitle : ResearcherQueueTitle;
+
+    /// <summary>
+    /// نص طابور عددي واحد بلغة المستلم: «٥ تبرعات مالية بانتظار
+    /// المراجعة». أعداد وفئات عامة بس، فآمن لشاشة القفل والمحفوظ معًا.
+    /// </summary>
+    public static string ReviewQueueMessage(
+        IEnumerable<(string Category, int Count)> categories, string? language)
+    {
+        var en = En(language);
+        var parts = categories
+            .Where(c => c.Count > 0)
+            .Select(c => $"{c.Count} {QueueCategoryLabel(c.Category, en)}")
+            .ToList();
+
+        if (parts.Count == 0)
+            return en
+                ? "Nothing is waiting for your review right now."
+                : "مفيش حاجة مستنية مراجعتك دلوقتي.";
+
+        return en
+            ? "Waiting for your review: " + string.Join(", ", parts) + "."
+            : "مستني مراجعتك: " + string.Join("، ", parts) + ".";
+    }
+
+    private static string QueueCategoryLabel(string category, bool en) =>
+        category switch
+        {
+            QueueFinancialDonations => en
+                ? "financial donations awaiting review"
+                : "تبرعات مالية بانتظار المراجعة",
+            QueueInKindPledges => en
+                ? "in-kind pledges awaiting review"
+                : "تعهدات عينية بانتظار المراجعة",
+            QueueDeliveryProofs => en
+                ? "delivery proofs awaiting confirmation"
+                : "إثباتات تسليم بانتظار التأكيد",
+            QueueNewCases => en
+                ? "new cases awaiting review"
+                : "حالات جديدة بانتظار المراجعة",
+            QueueFieldReports => en
+                ? "field reports awaiting a decision"
+                : "تقارير ميدانية بانتظار القرار",
+            QueueIdentities => en
+                ? "identities awaiting review"
+                : "هويات بانتظار المراجعة",
+            QueueResearchRequests => en
+                ? "research requests awaiting a researcher"
+                : "طلبات بحث بانتظار الباحث",
+            // فئة مش معروفة: اسمها المفتاحي ما يطلعش للمستخدم.
+            _ => en ? "items awaiting review" : "حاجات بانتظار المراجعة",
+        };
+}

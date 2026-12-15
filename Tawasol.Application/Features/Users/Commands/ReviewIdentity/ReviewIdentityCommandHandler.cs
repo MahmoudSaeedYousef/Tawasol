@@ -4,6 +4,7 @@ using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Users;
 using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -74,13 +75,11 @@ public class ReviewIdentityCommandHandler(
 
         // إشعار صاحب الهوية المحفوظ بيتحفظ مع القرار نفسه: سبب الرفض كامل
         // جوه التطبيق، والـpush على شاشة القفل عام من غير سبب.
-        var notificationTitle = request.Approve ? "تم تأكيد هويتك" : "صورة البطاقة محتاجة إعادة رفع";
-        var notificationMessage = request.Approve
-            ? "هويتك اتأكدت، وتقدر تبعت حالتك دلوقتي."
-            : string.IsNullOrWhiteSpace(user.IdentityRejectedReason)
-                ? "صورة البطاقة ما اتقبلتش، ارفع صورة تانية أوضح."
-                : $"صورة البطاقة ما اتقبلتش. سبب الرفض: {user.IdentityRejectedReason} ارفع صورة تانية أوضح.";
-        var ownerNotification = new Notification(user.Id, notificationTitle, notificationMessage);
+        var text = request.Approve
+            ? NotificationTemplates.IdentityApproved(user.PreferredLanguage)
+            : NotificationTemplates.IdentityRejected(
+                user.PreferredLanguage, user.IdentityRejectedReason);
+        var ownerNotification = new Notification(user.Id, text.Title, text.Message);
         await notificationRepository.AddAsync(ownerNotification, ct);
 
         // قرار المحرك بيتسجل على صف الـoutbox مع قرار الهوية في
@@ -96,8 +95,7 @@ public class ReviewIdentityCommandHandler(
                 NotificationPriority.Personal,
                 EventKey: $"identity_decision:{ownerNotification.Id}",
                 NotificationsEnabled: user.NotificationsEnabled,
-                PushTitle: "تحديث على تأكيد الهوية",
-                PushBody: "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
+                Language: user.PreferredLanguage),
             ct);
 
         await unitOfWork.SaveChangesAsync(ct);

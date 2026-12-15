@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -73,11 +74,10 @@ public class RejectDonationCommandHandler(
                 donor = await userRepository.GetByIdAsync(donation.DonorId.Value, ct);
                 if (donor is not null)
                 {
-                    var reason = string.IsNullOrWhiteSpace(donation.RejectionReason)
-                        ? "راجع تفاصيل التبرع داخل التطبيق."
-                        : $"سبب الرفض: {donation.RejectionReason}";
+                    var text = NotificationTemplates.DonationRejected(
+                        donor.PreferredLanguage, donation.RejectionReason);
                     donorNotification = new Notification(
-                        donor.Id, "تم رفض تبرعك", reason, donation.CaseId);
+                        donor.Id, text.Title, text.Message, donation.CaseId);
                     await notificationRepository.AddAsync(donorNotification, ct);
 
                     // قرار المحرك بيتسجل على صف الـoutbox جوه نفس
@@ -92,8 +92,7 @@ public class RejectDonationCommandHandler(
                             NotificationPriority.Personal,
                             EventKey: $"donation_rejected:{donation.Id}",
                             NotificationsEnabled: donor.NotificationsEnabled,
-                            PushTitle: "تحديث على تبرعك",
-                            PushBody: "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
+                            Language: donor.PreferredLanguage),
                         ct);
                 }
             }

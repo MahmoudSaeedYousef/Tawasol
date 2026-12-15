@@ -9,6 +9,7 @@ using Tawasol.Application.Features.Users.Commands.DeleteUser;
 using Tawasol.Application.Features.Users.Commands.ReviewIdentity;
 using Tawasol.Application.Features.Users.Commands.SubmitIdentity;
 using Tawasol.Application.Features.Users.Commands.UpdateDeviceToken;
+using Tawasol.Application.Features.Users.Commands.UpdatePreferredLanguage;
 using Tawasol.Application.Features.Users.Queries.GetPendingIdentities;
 using Tawasol.Application.Features.Users.Queries.GetUserDeletionPreview;
 using Tawasol.Application.Features.Users.Queries.GetUserProfile;
@@ -137,5 +138,18 @@ public static class UserEndpoints
             return Results.Ok(result);
         })
         .WithName("UpdateDeviceToken");
+
+        // لغة الواجهة على الحساب: الموبايل بيزامنها عند تغيير اللغة
+        // وعند الدخول، ونصوص الإشعارات (المحفوظة وشاشة القفل) بتتكتب
+        // بيها. القيمة بتتطبيع لـ ar أو en والرد هو المحفوظ فعلًا.
+        group.MapPatch("/language", [Authorize] async (UpdatePreferredLanguageRequest request, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new UpdatePreferredLanguageCommand(userId, request.Language));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("UpdatePreferredLanguage");
     }
 }
+
+public record UpdatePreferredLanguageRequest(string? Language);

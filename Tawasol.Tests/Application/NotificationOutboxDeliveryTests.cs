@@ -113,8 +113,10 @@ public class NotificationOutboxDeliveryTests
         Assert.Equal(1, notification.PushAttemptCount);
         Assert.Equal("provider-1", notification.PushProviderMessageId);
         var push = Assert.Single(harness.SentPushes);
-        Assert.Equal("عنوان عام", push.Title);
-        Assert.Equal("نص عام لشاشة القفل", push.Body);
+        // صياغة القالب المركزي بلغة المستلم الحالية بتسبق النص
+        // المحفوظ على الصف، فمفيش تفاصيل بتطلع لشاشة القفل.
+        Assert.Equal("تحديث على تبرعك", push.Title);
+        Assert.Equal("فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق.", push.Body);
         var attempt = Assert.Single(harness.Attempts);
         Assert.Equal(NotificationDeliveryOutcome.Succeeded, attempt.Outcome);
         Assert.Equal(1, attempt.AttemptNumber);

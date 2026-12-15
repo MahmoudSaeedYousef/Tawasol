@@ -1,6 +1,7 @@
 using Coravel.Invocable;
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Features.Notifications.Decision;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -219,14 +220,17 @@ public class NotificationDispatchJob(
         // أسباب الرفض كاملة جوه التطبيق بس: النص المحفوظ على
         // الصف هو الأساس، ولو صف قديم مالوش نص push محفوظ،
         // البديل الآمن لشاشة القفل بيغطيه.
-        var (safeTitle, safeBody) = LockScreenText(representative);
-        var pushTitle = representative.PushTitle ?? safeTitle;
-        var title = live.Count > 1
-            ? $"عندك {live.Count} تحديثات جديدة"
-            : pushTitle;
-        var body = live.Count > 1
-            ? $"آخرها: {pushTitle}. افتح واصل عشان تشوف التفاصيل."
-            : representative.PushBody ?? safeBody;
+        // شاشة القفل آمنة دايمًا وبلغة صاحب الحساب الحالية من
+        // القوالب المركزية: الملخص بالعدد بس، والواحد بصياغة
+        // نوعه العامة. عنوان المحفوظ ونصه ما بيطلعوش بره
+        // التطبيق أبدًا، حتى لو الإشعار اتأجل لهدوء أو ملخص.
+        var lockScreen = live.Count > 1
+            ? NotificationTemplates.GroupedSummary(
+                live.Count, user.PreferredLanguage)
+            : NotificationTemplates.LockScreen(
+                representative.Type, user.PreferredLanguage);
+        var title = lockScreen.Title;
+        var body = lockScreen.Message;
         var deviceToken = user.DeviceToken!;
 
         FcmSendResult result;
@@ -316,19 +320,4 @@ public class NotificationDispatchJob(
                 outcome, attemptedAtUtc, result.ErrorCode,
                 result.ErrorMessage, result.ProviderMessageId, nextRetryAtUtc));
     }
-
-    private static (string Title, string Body) LockScreenText(Notification notification) =>
-        notification.Type switch
-        {
-            PushNotificationData.DonationRejected => (
-                "تحديث على تبرعك",
-                "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
-            PushNotificationData.CaseRejected => (
-                "تحديث على حالتك",
-                "فيه تحديث على حالتك، راجع التفاصيل داخل التطبيق."),
-            PushNotificationData.IdentityRejected => (
-                "تحديث على تأكيد الهوية",
-                "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
-            _ => (notification.Title, notification.Message)
-        };
 }

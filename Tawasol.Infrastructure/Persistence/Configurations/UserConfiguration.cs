@@ -43,6 +43,12 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.Village)
             .HasMaxLength(PlaceName.MaxLength);
 
+        // لغة الواجهة المحفوظة: ar أو en بس (التطبيع في الكيان نفسه)
+        builder.Property(u => u.PreferredLanguage)
+            .HasMaxLength(UserLanguage.MaxLength)
+            .HasDefaultValue(UserLanguage.Arabic)
+            .IsRequired();
+
         builder.Property(u => u.FullName)
             .IsRequired()
             .HasMaxLength(150);

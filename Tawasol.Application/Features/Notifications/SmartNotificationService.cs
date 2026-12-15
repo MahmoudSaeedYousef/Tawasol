@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Features.Notifications.Decision;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -138,11 +139,21 @@ public class SmartNotificationService(
             ? now
             : decision.ScheduledForUtc;
 
+        // شاشة القفل بصياغة عامة آمنة من القوالب المركزية بلغة
+        // المستلم، وبتتحفظ على صف الـoutbox: عنوان ونص المحفوظ
+        // فيهم تفاصيل ما تطلعش بره التطبيق، ونص صريح من المتصل
+        // بيسبق القالب لو موجود.
+        var lockScreen = NotificationTemplates.LockScreen(
+            context.Type,
+            context.Language ?? recipient?.PreferredLanguage);
+
         notification.ApplyDecision(
             context.Type, context.Priority, context.Relation,
             groupKey, eventKey, context.ExpiresAtUtc,
             pushState, scheduledFor, decision.Reason,
-            context.PushTitle, context.PushBody, context.SurfaceKey);
+            context.PushTitle ?? lockScreen.Title,
+            context.PushBody ?? lockScreen.Message,
+            context.SurfaceKey);
 
         // نسخة مكررة بصفة تانية: ما تزودش البادج، الحدث وصل مرة.
         if (decision.Reason == NotificationDecisionReasons.DuplicateSameEventOtherRole)

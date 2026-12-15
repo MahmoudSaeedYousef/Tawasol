@@ -1,4 +1,5 @@
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Xunit;
 
 namespace Tawasol.Tests.Application;
@@ -11,7 +12,7 @@ public class ReviewQueuePushPolicyTests
     private static readonly DateTime NoonCairoUtc = new(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
 
     private static ReviewQueueSnapshot Snapshot(int total, DateTime? oldest = null) =>
-        new(new[] { ("تبرعات مالية بانتظار المراجعة", total) }, oldest);
+        new(new[] { (NotificationTemplates.QueueFinancialDonations, total) }, oldest);
 
     [Fact]
     public void Small_fresh_queue_does_not_push()
@@ -80,9 +81,9 @@ public class ReviewQueuePushPolicyTests
     {
         var snapshot = new ReviewQueueSnapshot(new[]
         {
-            ("تبرعات مالية بانتظار المراجعة", 5),
-            ("هويات بانتظار المراجعة", 2),
-            ("حالات جديدة بانتظار المراجعة", 0),
+            (NotificationTemplates.QueueFinancialDonations, 5),
+            (NotificationTemplates.QueueIdentities, 2),
+            (NotificationTemplates.QueueNewCases, 0),
         }, null);
 
         var message = snapshot.ToNumericMessage();

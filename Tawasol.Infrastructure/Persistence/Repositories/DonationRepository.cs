@@ -138,6 +138,19 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
             .CountAsync(d => d.GuestFingerprint == fingerprint && d.CreatedAt >= sinceUtc, ct);
     }
 
+    public Task<DateTime?> GetGuestDonationCreatedAtAsync(
+        string fingerprint, DateTime sinceUtc, int skip, CancellationToken ct = default)
+    {
+        // نفس شرط العدّ بالحرف (كل السجلات بتتحسب، بما فيها الفائض)،
+        // مرتب من الأقدم عشان اللي هيخرج من النافذة الأول هو الأقدم.
+        return context.Donations
+            .Where(d => d.GuestFingerprint == fingerprint && d.CreatedAt >= sinceUtc)
+            .OrderBy(d => d.CreatedAt)
+            .Skip(skip)
+            .Select(d => (DateTime?)d.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+    }
+
     public Task<decimal> SumPendingByCaseAsync(Guid caseId, CancellationToken ct = default)
     {
         return context.Donations

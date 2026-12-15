@@ -50,6 +50,13 @@ public interface IDonationRepository
     // عدد تبرعات الضيف من نفس البصمة بعد وقت معين (السقف اليومي)
     Task<int> CountGuestDonationsAsync(string fingerprint, DateTime sinceUtc, CancellationToken ct = default);
 
+    // وقت إنشاء سجل تبرع ضيف من نفس البصمة جوه النافذة، مرتب من
+    // الأقدم، بعد تخطي skip سجل. السقف اليومي بيستخدمه عشان يحسب
+    // Retry-After الحقيقي: الانتظار لحد ما أقدم سجل محسوب يخرج من
+    // نافذة الـ٢٤ ساعة. null لو مفيش سجل في المكان ده.
+    Task<DateTime?> GetGuestDonationCreatedAtAsync(
+        string fingerprint, DateTime sinceUtc, int skip, CancellationToken ct = default);
+
     // عدد التعهدات المالية اللي لسه مستنية تأكيد الحكيم على حالة معينة.
     // بيتستخدم لمنع إقفال الحالة وفي طابور المراجعة.
     Task<int> CountPendingByCaseAsync(Guid caseId, CancellationToken ct = default);

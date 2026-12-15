@@ -229,7 +229,10 @@ builder.Services.AddRateLimiter(options =>
         path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase) ? authLoginWindowSeconds
         : path.Equals("/api/auth/register", StringComparison.OrdinalIgnoreCase) ? authRegisterWindowSeconds
         : path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase) ? authRefreshWindowSeconds
-        : rateLimitWindowSeconds;
+        // تبرع الضيف نافذته ساعة: الاحتياطي لازم يبقى نافذة الساعة
+        // مش النافذة العامة (دقيقة)، وإلا الانتظار المعروض يبقى غلط.
+        : GuestDonationRateLimit.FallbackRetryAfterSeconds(
+            path.Value, guestDonationWindowSeconds, rateLimitWindowSeconds);
 
     // دخول: لكل عنوان + رقم هاتف لوحده، فمستخدمين ورا نفس عنوان الشبكة
     // ما يزحموش بعض، وتخمين كلمة سر رقم معين من عنوان واحد بيتوقف.
@@ -290,9 +293,15 @@ builder.Services.AddRateLimiter(options =>
             QueueLimit = 0
         }));
 
-    // تبرع الضيف: لكل عنوان، ومفيش طابور (الطلب الزيادة بياخد 429 على طول)
+    // تبرع الضيف: ٥/ساعة لكل عنوان + جهاز مع بعض (هيدر X-Device-Id،
+    // نفس قناة السقف اليومي)، فأجهزة مختلفة ورا نفس العنوان ما
+    // بتشاركش عدّاد واحد. من غير هيدر الجهاز بيبقى unknown وطلبات
+    // نفس العنوان من غير جهاز بتشارك عدّادها (شوف GuestDonationRateLimit).
+    // مفيش طابور (الطلب الزيادة بياخد 429 على طول ومعاه Retry-After).
     options.AddPolicy("guest-donation", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        GuestDonationRateLimit.PartitionKey(
+            context.Connection.RemoteIpAddress?.ToString(),
+            context.Request.Headers["X-Device-Id"].FirstOrDefault()),
         _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = guestDonationLimit,

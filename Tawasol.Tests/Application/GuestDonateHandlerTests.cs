@@ -46,7 +46,9 @@ public class GuestDonateHandlerTests
         return @case;
     }
 
-    private static Harness Build(Case? existingCase = null, int recentGuestDonations = 0, decimal pendingSum = 0m)
+    private static Harness Build(
+        Case? existingCase = null, int recentGuestDonations = 0, decimal pendingSum = 0m,
+        DateTime? oldestGuestDonationAt = null)
     {
         var donations = new Mock<IDonationRepository>();
         donations
@@ -55,6 +57,10 @@ public class GuestDonateHandlerTests
         donations
             .Setup(r => r.CountGuestDonationsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(recentGuestDonations);
+        donations
+            .Setup(r => r.GetGuestDonationCreatedAtAsync(
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(oldestGuestDonationAt);
         donations
             .Setup(r => r.ReferenceCodeExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
@@ -242,5 +248,23 @@ public class GuestDonateHandlerTests
         Assert.False(result.IsSuccess);
         Assert.Contains(GuestDonateCommandHandler.TooMany, result.Errors!);
         h.Donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task The_daily_cap_refusal_carries_a_real_retry_after()
+    {
+        // أقدم سجل محسوب من ٢٣ ساعة: فاضل حوالي ساعة على خروجه من
+        // نافذة الـ٢٤ ساعة، والرفض لازم يقول الانتظار ده (الـendpoint
+        // بيحوّله لهيدر Retry-After).
+        var h = Build(
+            recentGuestDonations: new DonationOptions().GuestDailyCap,
+            oldestGuestDonationAt: DateTime.UtcNow.AddHours(-23));
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(Guid.Empty, 500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(GuestDonateCommandHandler.TooMany, result.Errors!);
+        Assert.NotNull(result.RetryAfterSeconds);
+        Assert.InRange(result.RetryAfterSeconds!.Value, 3500, 3600);
     }
 }

@@ -3,27 +3,41 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Tawasol.Application.Common.Realtime;
 using Tawasol.Application.Common.Security;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
+using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Infrastructure.Hubs
 {
-    // الاتصال محمي: التوكن بييجي من access_token (Program.cs)، والانضمام للـ role/user تلقائي من التوكن
-    [Authorize]
-    public class CaseHub(ICaseRepository caseRepository) : Hub<ICaseClient>
+    // الاتصال نفسه مفتوح عشان متابع التبرع بالكود (ضيف من غير حساب) يقدر
+    // ينضم لمجموعة تبرعه بالكود المرجعي بس. كل مجموعة تانية محمية:
+    // role/user/authenticated من التوكن، والانضمام لحالة أو إحصائيات
+    // بيتطلب تسجيل دخول. التوكن بييجي من access_token (Program.cs).
+    public class CaseHub(
+        ICaseRepository caseRepository,
+        IDonationRepository donationRepository,
+        IInKindDonationRepository inKindDonationRepository) : Hub<ICaseClient>
     {
+        // محاولات تخمين الكود على نفس الاتصال محدودة، زي rate limit التتبع
+        private const int MaxFailedCodeJoins = 10;
+        private const string FailedCodeJoinsKey = "__failed_code_joins";
+
         public override async Task OnConnectedAsync()
         {
-            if (Guid.TryParse(Context.UserIdentifier, out var userId))
-                await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.User(userId));
+            if (IsAuthenticated)
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Authenticated);
 
-            foreach (var role in Roles())
-                await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Role(role));
+                if (Guid.TryParse(Context.UserIdentifier, out var userId))
+                    await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.User(userId));
+
+                foreach (var role in Roles())
+                    await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Role(role));
+            }
 
             await base.OnConnectedAsync();
         }
@@ -31,6 +45,8 @@ namespace Tawasol.Infrastructure.Hubs
         // الانضمام لمجموعة حالة واحدة: يتحقق من وجود الحالة ومن صلاحية المنادي
         public async Task JoinCase(Guid caseId)
         {
+            RequireAuthenticated();
+
             var @case = await caseRepository.GetByIdAsync(caseId, Context.ConnectionAborted);
             if (@case == null)
                 throw new HubException("Case not found.");
@@ -44,11 +60,67 @@ namespace Tawasol.Infrastructure.Hubs
         public Task LeaveCase(Guid caseId) =>
             Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Case(caseId));
 
-        public Task JoinStats() =>
-            Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
+        public Task JoinStats()
+        {
+            RequireAuthenticated();
+            return Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
+        }
 
         public Task LeaveStats() =>
             Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
+
+        // تتبع تبرع بالكود المرجعي: الكود نفسه هو المفتاح (نفس قاعدة شاشة
+        // التتبع)، فالانضمام مسموح من غير حساب بعد ما السيرفر يتحقق إن
+        // الكود موجود فعلاً. بيرجع معرّف التبرع عشان العميل يطابق الأحداث.
+        public async Task<Guid> JoinDonationByCode(string code)
+        {
+            if (!GuestReferenceCode.IsValid(code))
+                throw FailCodeJoin();
+
+            var normalized = GuestReferenceCode.Normalize(code);
+
+            var financial = await donationRepository.GetByReferenceCodeAsync(
+                normalized, Context.ConnectionAborted);
+            var donationId = financial?.Donation.Id;
+
+            if (donationId is null)
+            {
+                var inKind = await inKindDonationRepository.GetByReferenceCodeAsync(
+                    normalized, Context.ConnectionAborted);
+                donationId = inKind?.Donation.Id;
+            }
+
+            if (donationId is null)
+                throw FailCodeJoin();
+
+            await Groups.AddToGroupAsync(
+                Context.ConnectionId, RealtimeGroups.Donation(donationId.Value));
+            return donationId.Value;
+        }
+
+        public Task LeaveDonation(Guid donationId) =>
+            Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Donation(donationId));
+
+        private bool IsAuthenticated => Context.User?.Identity?.IsAuthenticated == true;
+
+        private void RequireAuthenticated()
+        {
+            if (!IsAuthenticated)
+                throw new HubException("Forbidden.");
+        }
+
+        private HubException FailCodeJoin()
+        {
+            var failed = Context.Items.TryGetValue(FailedCodeJoinsKey, out var value) && value is int count
+                ? count + 1
+                : 1;
+            Context.Items[FailedCodeJoinsKey] = failed;
+
+            if (failed >= MaxFailedCodeJoins)
+                Context.Abort();
+
+            return new HubException("Donation not found.");
+        }
 
         private IEnumerable<string> Roles() =>
             Context.User?.FindAll(ClaimTypes.Role).Select(c => c.Value) ?? Enumerable.Empty<string>();

@@ -7,6 +7,7 @@ namespace Tawasol.Application.Features.Admin.Commands.SetUserActive;
 
 public class SetUserActiveCommandHandler(
     IUserAdminService userAdminService,
+    ICaseUpdateService caseUpdateService,
     ILogger<SetUserActiveCommandHandler> logger)
     : IRequestHandler<SetUserActiveCommand, Result<bool>>,
       IRequestHandler<SuspendUserCommand, Result<bool>>
@@ -29,6 +30,8 @@ public class SetUserActiveCommandHandler(
         {
             logger.LogWarning("{Action} حساب مستخدم: {UserId} بواسطة {ActorId} - السبب: {Reason}",
                 isActive ? "تفعيل" : "تعطيل", userId, actorId, reason ?? "غير مذكور");
+            await caseUpdateService.NotifyUserUpdatedAsync(userId,
+                isActive ? "Activated" : reason is not null ? "Suspended" : "Deactivated");
         }
 
         return result;

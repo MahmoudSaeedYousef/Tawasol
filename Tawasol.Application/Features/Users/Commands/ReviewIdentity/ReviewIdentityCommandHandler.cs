@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Users;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
@@ -11,7 +12,8 @@ namespace Tawasol.Application.Features.Users.Commands.ReviewIdentity;
 public class ReviewIdentityCommandHandler(
     IUserRepository userRepository,
     ICaseRepository caseRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<ReviewIdentityCommand, Result<ReviewIdentityResponseDto>>
 {
     public const string UserNotFound = "USER_NOT_FOUND";
@@ -47,6 +49,9 @@ public class ReviewIdentityCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        await caseUpdateService.NotifyIdentityReviewedAsync(
+            user.Id, user.IdentityStatus.ToString(), request.Approve);
 
         return Result<ReviewIdentityResponseDto>.Success(new ReviewIdentityResponseDto(
             user.Id, user.IdentityStatus.ToString(), user.IdentityRejectedReason));

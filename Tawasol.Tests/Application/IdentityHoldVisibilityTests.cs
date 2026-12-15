@@ -74,7 +74,7 @@ public class IdentityHoldVisibilityTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, cases.Object, unitOfWork.Object);
+        var handler = new ReviewIdentityCommandHandler(users.Object, cases.Object, unitOfWork.Object, Mock.Of<ICaseUpdateService>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, true, null, Guid.NewGuid()), CancellationToken.None);
@@ -105,7 +105,7 @@ public class IdentityHoldVisibilityTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var handler = new ReviewIdentityCommandHandler(users.Object, cases.Object, unitOfWork.Object);
+        var handler = new ReviewIdentityCommandHandler(users.Object, cases.Object, unitOfWork.Object, Mock.Of<ICaseUpdateService>());
 
         var result = await handler.Handle(
             new ReviewIdentityCommand(user.Id, false, "مش واضحة", Guid.NewGuid()), CancellationToken.None);

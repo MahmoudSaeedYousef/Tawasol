@@ -7,6 +7,7 @@ namespace Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
 
 public class ChangeUserRoleCommandHandler(
     IIdentityService identityService,
+    ICaseUpdateService caseUpdateService,
     ILogger<ChangeUserRoleCommandHandler> logger)
     : IRequestHandler<ChangeUserRoleCommand, Result<bool>>
 {
@@ -22,6 +23,7 @@ public class ChangeUserRoleCommandHandler(
         {
             logger.LogWarning("تغيير دور: المستخدم {UserId} صار {Role} بواسطة {ActorId}",
                 request.UserId, request.Role, request.ActorId);
+            await caseUpdateService.NotifyUserUpdatedAsync(request.UserId, "RoleChanged");
         }
 
         return result;

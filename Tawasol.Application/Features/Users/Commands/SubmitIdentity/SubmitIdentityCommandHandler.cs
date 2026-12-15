@@ -15,7 +15,8 @@ namespace Tawasol.Application.Features.Users.Commands.SubmitIdentity;
 public class SubmitIdentityCommandHandler(
     IUserRepository userRepository,
     IFileService fileService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService caseUpdateService)
     : IRequestHandler<SubmitIdentityCommand, Result<SubmitIdentityResponseDto>>
 {
     // مجلد خاص لصور البطاقات، منفصل عن receipts وcases
@@ -73,6 +74,8 @@ public class SubmitIdentityCommandHandler(
 
         if (!string.IsNullOrEmpty(previousImage) && previousImage != saved.Path)
             fileService.DeleteFile(previousImage);
+
+        await caseUpdateService.NotifyIdentitySubmittedAsync(user.Id, user.IdentityStatus.ToString());
 
         return Result<SubmitIdentityResponseDto>.Success(
             new SubmitIdentityResponseDto(user.Id, user.IdentityStatus.ToString()));

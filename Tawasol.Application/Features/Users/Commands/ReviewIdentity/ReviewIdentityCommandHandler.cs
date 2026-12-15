@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Users;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -20,9 +21,12 @@ public class ReviewIdentityCommandHandler(
     ICaseRepository caseRepository,
     IPendingFileDeletionRepository pendingFileDeletionRepository,
     IFileCleanupService fileCleanupService,
+    INotificationRepository notificationRepository,
+    IFcmService fcmService,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
-    ILogger<ReviewIdentityCommandHandler> logger)
+    ILogger<ReviewIdentityCommandHandler> logger,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<ReviewIdentityCommand, Result<ReviewIdentityResponseDto>>
 {
     public const string UserNotFound = "USER_NOT_FOUND";
@@ -67,7 +71,46 @@ public class ReviewIdentityCommandHandler(
                     new[] { new PendingFileDeletion(identityImagePath) }, ct);
         }
 
+        // إشعار صاحب الهوية المحفوظ بيتحفظ مع القرار نفسه: سبب الرفض كامل
+        // جوه التطبيق، والـpush على شاشة القفل عام من غير سبب.
+        var notificationTitle = request.Approve ? "تم تأكيد هويتك" : "صورة البطاقة محتاجة إعادة رفع";
+        var notificationMessage = request.Approve
+            ? "هويتك اتأكدت، وتقدر تبعت حالتك دلوقتي."
+            : string.IsNullOrWhiteSpace(user.IdentityRejectedReason)
+                ? "صورة البطاقة ما اتقبلتش، ارفع صورة تانية أوضح."
+                : $"صورة البطاقة ما اتقبلتش. سبب الرفض: {user.IdentityRejectedReason} ارفع صورة تانية أوضح.";
+        var ownerNotification = new Notification(user.Id, notificationTitle, notificationMessage);
+        await notificationRepository.AddAsync(ownerNotification, ct);
+
         await unitOfWork.SaveChangesAsync(ct);
+
+        // الـpush والبث بعد الحفظ بس، وفشلهم ما يوقعش قرار اتحفظ.
+        try
+        {
+            if (!string.IsNullOrEmpty(user.DeviceToken))
+            {
+                await fcmService.SendNotificationAsync(
+                    user.DeviceToken,
+                    "تحديث على تأكيد الهوية",
+                    "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق.",
+                    PushNotificationData.For(ownerNotification,
+                        request.Approve
+                            ? PushNotificationData.IdentityApproved
+                            : PushNotificationData.IdentityRejected));
+            }
+
+            await caseUpdateService.NotifyNotificationCreatedAsync(
+                ownerNotification.UserId, ownerNotification.Id,
+                ownerNotification.Title, ownerNotification.Message);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "تعذر تنبيه المستخدم {UserId} بقرار الهوية", user.Id);
+        }
+
+        // الهوية خرجت من طابور الحكيم: العدد المجمّع يتحدّث على طول
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
         // بعد الحفظ بس: حذف الملف فعلياً. أي فشل هنا بيسيب الصف في الطابور
         // والجوب بيعيد المحاولة، فالاعتماد نفسه مايقعش بسبب التخزين.

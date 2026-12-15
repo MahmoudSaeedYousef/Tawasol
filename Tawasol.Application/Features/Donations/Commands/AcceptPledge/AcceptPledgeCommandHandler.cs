@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -17,7 +18,8 @@ public class AcceptPledgeCommandHandler(
     INotificationRepository notificationRepository,
     ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
-    ICaseUpdateService caseUpdateService)
+    ICaseUpdateService caseUpdateService,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<AcceptPledgeCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(AcceptPledgeCommand request, CancellationToken ct)
@@ -101,6 +103,10 @@ public class AcceptPledgeCommandHandler(
             await caseUpdateService.NotifyPledgeAcceptedAsync(
                 @case.Id, item.Id, pledge.Id, pledge.DonorId,
                 donor?.FullName, item.Name, pledge.Quantity);
+
+            // التعهد خرج من طابور الحكيم: العدد المجمّع يتحدّث على طول
+            if (reviewQueueNotifier is not null)
+                await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
             return Result<bool>.Success(true, "تم قبول التعهد وحجز الكمية في البند.");
         }

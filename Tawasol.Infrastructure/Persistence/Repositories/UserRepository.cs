@@ -64,6 +64,12 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
         return users.Count;
     }
 
+    public async Task<List<User>> GetByRoleAsync(string role, CancellationToken ct = default)
+    {
+        var users = await userManager.GetUsersInRoleAsync(role);
+        return users.ToList();
+    }
+
     public async Task<List<User>> GetByStatusAsync(Tawasol.Domain.Enums.UserIdentityStatus status, CancellationToken ct = default)
     {
         return await context.Users

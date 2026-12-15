@@ -9,6 +9,10 @@ public interface INotificationRepository
     Task<IEnumerable<Notification>> GetByUserIdAsync(Guid userId, CancellationToken ct = default);
     Task AddAsync(Notification notification, CancellationToken ct = default);
 
+    // أحدث إشعار غير مقروء بعنوان ثابت: صف طابور المراجعة المجمّع اللي
+    // نصه العددي بيتحدّث مكانه بدل صف جديد لكل حدث.
+    Task<Notification?> GetLatestUnreadByTitleAsync(Guid userId, string title, CancellationToken ct = default);
+
     // سياق قرار المحرك لمستلم واحد: اللي لسه مستني ميعاده واللي
     // اتبعت أو اتولد من قريب، عشان المنافسة والتجميع ومنع التكرار
     // عبر الصفات يتحسبوا من الواقع مش من ذاكرة العملية.

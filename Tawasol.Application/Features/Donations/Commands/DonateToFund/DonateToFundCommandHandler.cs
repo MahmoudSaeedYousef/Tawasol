@@ -5,6 +5,7 @@ using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Uploads;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -23,7 +24,8 @@ public class DonateToFundCommandHandler(
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
     ICaseRepository caseRepository,
-    IOptions<DonationOptions> donationOptions)
+    IOptions<DonationOptions> donationOptions,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<DonateToFundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
@@ -106,6 +108,10 @@ public class DonateToFundCommandHandler(
 
             await caseUpdateService.NotifyDonationPendingCreatedAsync(
                 donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
+
+            // طابور مراجعة الحكيم: محفوظ وبادج فورًا، وpush مجمّع عند حد أو وقت
+            if (reviewQueueNotifier is not null)
+                await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
             if (@case is not null && @case.IsAwaitingConfirmation)
             {

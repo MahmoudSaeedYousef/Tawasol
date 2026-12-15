@@ -407,6 +407,7 @@ builder.Services.AddTransient<DonationConfirmationExpiryJob>();
 builder.Services.AddTransient<NotificationDispatchJob>();
 builder.Services.AddTransient<LogCleanupJob>();
 builder.Services.AddTransient<PendingFileCleanupJob>();
+builder.Services.AddTransient<ReviewQueuePushJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
 
 var app = builder.Build();
@@ -513,6 +514,12 @@ app.Services.UseScheduler(scheduler =>
 
     // إعادة محاولة حذف الملفات اللي فشلت بعد حذف صفوفها من الداتابيز
     scheduler.Schedule<PendingFileCleanupJob>()
+             .EveryThirtyMinutes();
+
+    // الـpush المجمّع لطوابير مراجعة الحكيم والباحث: المستحق بمرور الوقت
+    // أو بعد انتهاء ساعات الهدوء، كل نص ساعة. المحفوظ والبادج فوريين
+    // وقت الحدث نفسه، فالجوب ده للتنبيه المؤجل بس.
+    scheduler.Schedule<ReviewQueuePushJob>()
              .EveryThirtyMinutes();
 });
 

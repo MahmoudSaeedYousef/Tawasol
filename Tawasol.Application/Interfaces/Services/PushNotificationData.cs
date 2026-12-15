@@ -32,13 +32,21 @@ public static class PushNotificationData
     public const string PledgeExpired = "pledge_expired";
     public const string DonationReminder = "donation_reminder";
     public const string DonationExpired = "donation_expired";
+    public const string DonationRejected = "donation_rejected";
+    public const string IdentityApproved = "identity_approved";
+    public const string IdentityRejected = "identity_rejected";
+    public const string ReviewQueueHakim = "review_queue_hakim";
+    public const string ReviewQueueResearcher = "review_queue_researcher";
 
     public const string TargetCase = "case";
     public const string TargetNotifications = "notifications";
 
     public static Dictionary<string, string> For(Notification notification, string type)
     {
-        var toCase = type != CaseRejected && notification.CaseId.HasValue;
+        // رفض الحالة ورفض التبرع بيودّوا لقائمة الإشعارات: سبب الرفض
+        // موجود في نص الإشعار المحفوظ هناك، ومش بيطلع على شاشة القفل.
+        var toCase = type != CaseRejected && type != DonationRejected
+            && notification.CaseId.HasValue;
 
         var data = new Dictionary<string, string>
         {

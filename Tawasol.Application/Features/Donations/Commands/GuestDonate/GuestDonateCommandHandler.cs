@@ -8,6 +8,7 @@ using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -26,7 +27,8 @@ public class GuestDonateCommandHandler(
     ICaseUpdateService caseUpdateService,
     IOptions<DonationOptions> options,
     // الهيدر X-Device-Id مصدره الطلب نفسه، والكوماند بيفضل زي ما هو
-    IHttpContextAccessor? httpContextAccessor = null)
+    IHttpContextAccessor? httpContextAccessor = null,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>,
       IRequestHandler<GuestDonateWithReceiptCommand, Result<GuestDonationResponseDto>>
 {
@@ -170,6 +172,10 @@ public class GuestDonateCommandHandler(
             // التحويل (من غير أي بيانات شخصية)
             await caseUpdateService.NotifyDonationPendingCreatedAsync(
                 donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
+
+            // طابور مراجعة الحكيم: محفوظ وبادج فورًا، وpush مجمّع عند حد أو وقت
+            if (reviewQueueNotifier is not null)
+                await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
             return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
                 donation.Id,

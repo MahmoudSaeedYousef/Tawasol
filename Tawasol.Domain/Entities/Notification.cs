@@ -50,6 +50,15 @@ public class Notification
         IsRead = true;
     }
 
+    // إشعار طابور المراجعة المجمّع: صف واحد غير مقروء نصه العددي بيتحدّث
+    // مكانه مع كل حدث، ووقته بيتحرك عشان يفضل فوق القائمة. كده البادج
+    // بيتحرك فورًا من غير صف جديد لكل تبرع أو حالة.
+    public void UpdateMessage(string message)
+    {
+        Message = message;
+        CreatedAt = DateTime.UtcNow;
+    }
+
     public void ApplyDecision(
         string type,
         NotificationPriority priority,

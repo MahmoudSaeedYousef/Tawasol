@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Uploads;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
@@ -11,7 +12,8 @@ namespace Tawasol.Application.Features.Donations.Commands.UploadDonationReceipt;
 public class UploadDonationReceiptCommandHandler(
     IDonationRepository donationRepository,
     IFileService fileService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<UploadDonationReceiptCommand, Result<string>>
 {
     public async Task<Result<string>> Handle(UploadDonationReceiptCommand request, CancellationToken ct)
@@ -55,6 +57,10 @@ public class UploadDonationReceiptCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // الإيصال وصل: التبرع بقى جاهز لمراجعة الحكيم في الطابور المجمّع
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
         return Result<string>.Success(receiptUrl, "تم رفع الإيصال.");
     }

@@ -20,6 +20,20 @@ namespace Tawasol.Tests.Application;
 // ومفتاحين مختلفين = سجلين. من غير مفتاح السلوك القديم زي ما هو.
 public class IdempotencyTests
 {
+
+    // قناة دفع مفعّلة إجبارية في كل تبرع مالي
+    private static readonly TransferMethod Channel = new(
+        TransferMethodKinds.VodafoneCash, "01000000000", "اسم تجريبي", 1);
+
+    private static ITransferMethodRepository ChannelRepository()
+    {
+        var repository = new Mock<ITransferMethodRepository>();
+        repository
+            .Setup(r => r.GetByIdAsync(Channel.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Channel);
+        return repository.Object;
+    }
+
     private static Case PublishedCase()
     {
         var @case = new Case("حالة", "وصف", null, 1000m, CaseItemType.Monetary, Guid.NewGuid());
@@ -43,9 +57,10 @@ public class IdempotencyTests
         var cases = new Mock<ICaseRepository>();
         cases.Setup(r => r.GetByIdForUpdateAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
         var handler = new DonateCommandHandler(donations.Object, cases.Object, Mock.Of<IUnitOfWork>(),
-            Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(), Options.Create(new DonationOptions()));
+            Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(), Options.Create(new DonationOptions()),
+            transferMethodRepository: ChannelRepository());
         var donor = Guid.NewGuid();
-        DonateCommand Cmd(string key) => new(donor, 100m, @case.Id, null, IdempotencyKey: key);
+        DonateCommand Cmd(string key) => new(donor, 100m, @case.Id, null, IdempotencyKey: key, TransferMethodId: Channel.Id);
 
         var first = await handler.Handle(Cmd("k1"), CancellationToken.None);
         var retry = await handler.Handle(Cmd("k1"), CancellationToken.None);
@@ -71,11 +86,12 @@ public class IdempotencyTests
             .ReturnsAsync(false);
         var handler = new GuestDonateCommandHandler(Mock.Of<ICaseRepository>(), donations.Object,
             Mock.Of<IFileService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>(),
-            Options.Create(new DonationOptions()));
+            Options.Create(new DonationOptions()),
+            transferMethodRepository: ChannelRepository());
 
-        var first = await handler.Handle(new GuestDonateCommand(Guid.Empty, 100m, "fp", "k1"), CancellationToken.None);
-        var retry = await handler.Handle(new GuestDonateCommand(Guid.Empty, 100m, "fp", "k1"), CancellationToken.None);
-        var other = await handler.Handle(new GuestDonateCommand(Guid.Empty, 100m, "fp", "k2"), CancellationToken.None);
+        var first = await handler.Handle(new GuestDonateCommand(Guid.Empty, 100m, "fp", "k1", TransferMethodId: Channel.Id), CancellationToken.None);
+        var retry = await handler.Handle(new GuestDonateCommand(Guid.Empty, 100m, "fp", "k1", TransferMethodId: Channel.Id), CancellationToken.None);
+        var other = await handler.Handle(new GuestDonateCommand(Guid.Empty, 100m, "fp", "k2", TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.True(first.IsSuccess && retry.IsSuccess && other.IsSuccess);
         Assert.Equal(first.Data!.Id, retry.Data!.Id);

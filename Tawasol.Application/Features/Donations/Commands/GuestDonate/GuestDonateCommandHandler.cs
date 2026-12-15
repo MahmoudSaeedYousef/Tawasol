@@ -43,6 +43,7 @@ public class GuestDonateCommandHandler(
     public const string AmountExceedsRemaining = "AMOUNT_EXCEEDS_REMAINING";
     public const string ReceiptInvalid = "RECEIPT_INVALID";
     public const string TransferMethodInvalid = TransferMethodSelection.InvalidError;
+    public const string TransferMethodRequired = TransferMethodSelection.RequiredError;
 
     private const int CodeAttempts = 5;
 
@@ -68,6 +69,15 @@ public class GuestDonateCommandHandler(
         CancellationToken ct)
     {
         var settings = options.Value;
+
+        // قناة الدفع إجبارية للضيف زي المسجل: من غير قناة مفعّلة الطلب
+        // بيترفض قبل أي حاجة، حتى قبل رد منع التكرار.
+        var (transferMethod, transferMethodError) = await TransferMethodSelection.ResolveAsync(
+            transferMethodRepository, transferMethodId, ct);
+        if (transferMethodError is not null)
+            return Result<GuestDonationResponseDto>.Failure(
+                transferMethodError, TransferMethodSelection.MessageFor(transferMethodError));
+
         var idempotencyKey = IdempotencyKey.Scope("guest", clientKey);
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
@@ -80,14 +90,6 @@ public class GuestDonateCommandHandler(
                 existing.IsSurplus
                     ? DonationQueueConversion.SurplusMessage(existing.ReferenceCode, existing.SurplusReason)
                     : DonationQueueConversion.TemporaryPendingMessage);
-
-        // قناة الدفع المختارة: لو اتبعتت لازم تكون موجودة ومفعّلة،
-        // ولو ما اتبعتتش وفيه حجز صالح بنورث قناة الحجز.
-        var (transferMethod, transferMethodError) = await TransferMethodSelection.ResolveAsync(
-            transferMethodRepository, transferMethodId, ct);
-        if (transferMethodError is not null)
-            return Result<GuestDonationResponseDto>.Failure(
-                TransferMethodInvalid, TransferMethodSelection.InvalidMessage);
 
         if (amount < settings.GuestMinAmount || amount > settings.GuestMaxAmount)
             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
@@ -211,7 +213,7 @@ public class GuestDonateCommandHandler(
                 amount, isSurplus ? null : @case?.Id, referenceCode, fingerprint,
                 purpose: purpose, guestDeviceHash: deviceHash);
 
-            DonationQueueConversion.ApplyTransferMethod(donation, transferMethod);
+            donation.RecordTransferMethod(transferMethod!);
 
             donation.SetIdempotencyKey(idempotencyKey);
             if (savedReceipt is not null)

@@ -16,8 +16,9 @@ public record DonateToFundCommand(
     DonationPurpose Purpose = DonationPurpose.Sadaqa,
     FileModel? Receipt = null,
     string? IdempotencyKey = null,
-    // قناة الدفع المختارة قبل التحويل: اختيارية للتوافق الخلفي، ولو اتبعتت
-    // لازم تكون موجودة ومفعّلة وبتتسجل على التبرع للحكيم.
+    // قناة الدفع المختارة قبل التحويل: إجبارية، ولازم تكون موجودة ومفعّلة،
+    // ولقطتها الكاملة بتتسجل على التبرع للحكيم.
     Guid? TransferMethodId = null,
+    // مكان الطابور لو شغال، وAlreadyPaid اختيار «أتممت الدفع بالفعل»
     Guid? QueueEntryId = null,
     bool AlreadyPaid = false) : IRequest<Result<Guid>>;

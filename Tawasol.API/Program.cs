@@ -267,6 +267,18 @@ builder.Services.AddRateLimiter(options =>
             QueueLimit = 0
         }));
 
+    // طلب حذف الحساب: محاولات كلمة سر، فحدّه ضيق ولكل حساب لوحده،
+    // فوق قفل المحاولات بتاع Identity نفسه.
+    options.AddPolicy("account-deletion", context => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(5),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
     // قراءة عامة: قايمة الحالات وتفاصيل الحالة وصفحة المشاركة
     options.AddPolicy("public-read", context => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
@@ -421,6 +433,7 @@ builder.Services.AddTransient<LogCleanupJob>();
 builder.Services.AddTransient<PendingFileCleanupJob>();
 builder.Services.AddTransient<ReviewQueuePushJob>();
 builder.Services.AddTransient<DonationQueueExpiryJob>();
+builder.Services.AddTransient<AccountDeletionJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
 
 var app = builder.Build();
@@ -496,6 +509,11 @@ app.UseCors("Default");
 // إلا لو التوكن اتقرأ الأول. وسيط مفاتيح الدخول بيقرأ رقم الهاتف/رمز
 // التجديد من الجسم ويجهّز الهاش قبل ما العدّاد يتحسب.
 app.UseAuthentication();
+
+// إيقاف فوري لحساب طالب حذف: التوكن الحالي ما يعدّيش غير لمسار
+// الحذف والخروج، قبل أي صلاحيات أو حد محاولات.
+app.UseMiddleware<AccountDeletionGuardMiddleware>();
+
 app.UseAuthorization();
 
 app.UseMiddleware<AuthRateLimitKeyMiddleware>();
@@ -543,11 +561,19 @@ app.Services.UseScheduler(scheduler =>
     scheduler.Schedule<DonationQueueExpiryJob>()
              .EverySeconds(15)
              .PreventOverlapping("donation-queue-expiry");
+    // حذف الحسابات المستحقة (30 يوم من الطلب) وصور البطاقات
+    // المرفوضة اللي عدّى 30 يوم على رفضها: كل ساعة، ومرة عند بدء
+    // التشغيل عشان أي ميعاد فات والسيرفر واقف يتنفذ أول ما يرجع.
+    scheduler.Schedule<AccountDeletionJob>()
+             .Hourly()
+             .PreventOverlapping("account-deletion")
+             .RunOnceAtStart();
 });
 
 // 4. Endpoint Mapping
 app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
+app.MapAccountEndpoints();
 app.MapCaseEndpoints();
 app.MapDonationEndpoints();
 app.MapDonationQueueEndpoints();

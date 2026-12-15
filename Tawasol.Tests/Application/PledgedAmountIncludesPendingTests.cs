@@ -25,6 +25,20 @@ public class PledgedAmountIncludesPendingTests
     private static readonly IMapper Mapper = new MapperConfiguration(cfg => cfg.AddProfile<CaseMappingProfile>())
         .CreateMapper();
 
+
+    // قناة دفع مفعّلة إجبارية في كل تبرع مالي
+    private static readonly TransferMethod Channel = new(
+        TransferMethodKinds.VodafoneCash, "01000000000", "اسم تجريبي", 1);
+
+    private static ITransferMethodRepository ChannelRepository()
+    {
+        var repository = new Mock<ITransferMethodRepository>();
+        repository
+            .Setup(r => r.GetByIdAsync(Channel.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Channel);
+        return repository.Object;
+    }
+
     private static Case PublishedCase(decimal target = 60000m)
     {
         var @case = new Case("حالة", "وصف", null, target, CaseItemType.Monetary, Guid.NewGuid());
@@ -124,10 +138,11 @@ public class PledgedAmountIncludesPendingTests
         var handler = new DonateCommandHandler(
             donations.Object, cases.Object, Mock.Of<IUnitOfWork>(),
             Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(),
-            Options.Create(new DonationOptions()));
+            Options.Create(new DonationOptions()),
+            transferMethodRepository: ChannelRepository());
 
         var result = await handler.Handle(
-            new DonateCommand(donorId, 100m, @case.Id, ProofImage: null), CancellationToken.None);
+            new DonateCommand(donorId, 100m, @case.Id, ProofImage: null, TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(300m, @case.PledgedAmount); // العمود اتصلح من التبرعات
@@ -149,10 +164,11 @@ public class PledgedAmountIncludesPendingTests
         var handler = new DonateCommandHandler(
             donations.Object, cases.Object, Mock.Of<IUnitOfWork>(),
             Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(),
-            Options.Create(new DonationOptions()));
+            Options.Create(new DonationOptions()),
+            transferMethodRepository: ChannelRepository());
 
         var result = await handler.Handle(
-            new DonateCommand(Guid.NewGuid(), 200m, @case.Id, ProofImage: null), CancellationToken.None);
+            new DonateCommand(Guid.NewGuid(), 200m, @case.Id, ProofImage: null, TransferMethodId: Channel.Id), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Equal("AMOUNT_EXCEEDS_AVAILABLE", result.Errors!.Single());

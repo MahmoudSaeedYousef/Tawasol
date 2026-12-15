@@ -13,6 +13,10 @@ public class GetPendingIdentitiesQueryHandler(IUserRepository userRepository)
     {
         var users = await userRepository.GetByStatusAsync(UserIdentityStatus.Pending, ct);
 
+        // اللي طالب حذف حسابه خرج من الطابور: صورته هتتمسح مع التنفيذ
+        // ومفيش معنى لمراجعة هوية حساب موقوف بطلب صاحبه.
+        users = users.Where(u => !u.IsDeletionPending && !u.IsDeleted).ToList();
+
         // الأقدم الأول: اللي مستني أطول وقت يتراجع الأول
         var dtos = users
             .OrderBy(u => u.IdentitySubmittedAt ?? DateTime.MinValue)

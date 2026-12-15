@@ -33,7 +33,10 @@ public class UserAdminService(
         if (pageNumber < 1) pageNumber = 1;
         if (pageSize is < 1 or > 100) pageSize = 25;
 
-        IQueryable<User> query = context.Users.AsNoTracking();
+        // شواهد قبور الحسابات المحذوفة مش مستخدمين: ما بتظهرش في قائمة
+        // الحكيم ولا في بحثه، سجلاتها المالية المجهولة بس اللي بتفضل.
+        IQueryable<User> query = context.Users.AsNoTracking()
+            .Where(u => u.DeletedAt == null);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -148,6 +151,9 @@ public class UserAdminService(
     {
         User? user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
         if (user is null) return Result<bool>.Failure("المستخدم غير موجود.");
+        if (user.IsDeleted) return Result<bool>.Failure("الحساب محذوف نهائياً.");
+        if (user.IsDeletionPending)
+            return Result<bool>.Failure("الحساب طالب حذف وموقوف لحد التنفيذ أو إلغاء صاحبه للطلب.");
 
         string phone = NormalizePhone(phoneNumber);
         if (phone.Length == 0) return Result<bool>.Failure("رقم الموبايل مطلوب.");
@@ -223,6 +229,11 @@ public class UserAdminService(
     {
         User? user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
         if (user is null) return Result<bool>.Failure("المستخدم غير موجود.");
+        if (user.IsDeleted) return Result<bool>.Failure("الحساب محذوف نهائياً.");
+        // تفعيل/تعطيل الحكيم ما يلعبش في إيقاف طلب الحذف: صاحبه بس
+        // اللي يلغيه، أو التنفيذ يجهّل الهوية في ميعاده.
+        if (user.IsDeletionPending)
+            return Result<bool>.Failure("الحساب طالب حذف وموقوف لحد التنفيذ أو إلغاء صاحبه للطلب.");
 
         if (!isActive && userId == actorId)
             return Result<bool>.Failure("ما ينفعش تعطّل حسابك انت.");

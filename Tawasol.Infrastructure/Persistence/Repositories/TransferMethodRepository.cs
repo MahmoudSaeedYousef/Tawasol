@@ -35,5 +35,20 @@ public class TransferMethodRepository(AppDbContext context) : ITransferMethodRep
         await context.TransferMethods.AddAsync(method, ct);
     }
 
+    public async Task AddChangeLogAsync(TransferMethodChangeLog log, CancellationToken ct = default)
+    {
+        await context.TransferMethodChangeLogs.AddAsync(log, ct);
+    }
+
+    public async Task<IReadOnlyList<TransferMethodChangeLog>> GetChangeLogsAsync(
+        int take, CancellationToken ct = default)
+    {
+        return await context.TransferMethodChangeLogs
+            .AsNoTracking()
+            .OrderByDescending(l => l.ChangedAt)
+            .Take(take)
+            .ToListAsync(ct);
+    }
+
     public Task SaveChangesAsync(CancellationToken ct = default) => context.SaveChangesAsync(ct);
 }

@@ -80,6 +80,7 @@ public static class DependencyInjection
         services.AddScoped<IFileCleanupService, PendingFileCleanupService>();
         services.AddScoped<IFileAccessService, FileAccessService>();
         services.AddScoped<IIdentityService, IdentityService>();
+        services.AddScoped<IAccountDeletionService, AccountDeletionService>();
         services.AddScoped<IFcmService, FcmService>();
         services.AddSingleton<IPhoneVerificationService, FirebasePhoneVerificationService>();
         services.AddScoped<ICaseUpdateService, CaseUpdateService>();

@@ -55,6 +55,11 @@ public class AdminDonationItemDto
     public string? SurplusReason { get; set; }
     // كود الدفع على المنصة (نفس الكود المرجعي) لمطابقة الفائض
     public string? PaymentCode { get; set; }
+    // لقطة القناة كاملة وقت التبرع: الرقم/اليوزرنيم واسم المستلم وكلمة
+    // الملاحظة زي ما المتبرع شافها، حتى لو الطريقة اتغيرت بعدين.
+    public string? TransferMethodNumber { get; set; }
+    public string? TransferMethodRecipientName { get; set; }
+    public string? TransferMethodNoteInstruction { get; set; }
 }
 
 /// <summary>

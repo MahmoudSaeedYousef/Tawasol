@@ -25,6 +25,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PendingFileDeletion> PendingFileDeletions => Set<PendingFileDeletion>();
     public DbSet<PointsTransaction> PointsTransactions => Set<PointsTransaction>();
     public DbSet<TransferMethod> TransferMethods => Set<TransferMethod>();
+    public DbSet<TransferMethodChangeLog> TransferMethodChangeLogs => Set<TransferMethodChangeLog>();
     public DbSet<HomeBannerState> HomeBannerStates => Set<HomeBannerState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

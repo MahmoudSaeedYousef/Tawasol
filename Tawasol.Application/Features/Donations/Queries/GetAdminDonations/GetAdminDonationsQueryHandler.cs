@@ -142,7 +142,10 @@ public class GetAdminDonationsQueryHandler(
                 SurplusIntendedCaseId = donation.SurplusIntendedCaseId,
                 SurplusIntendedCaseTitle = surplusCaseTitle,
                 SurplusReason = donation.SurplusReason,
-                PaymentCode = donation.ReferenceCode
+                PaymentCode = donation.ReferenceCode,
+                TransferMethodNumber = donation.TransferMethodNumber,
+                TransferMethodRecipientName = donation.TransferMethodRecipientName,
+                TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction
             });
         }
 

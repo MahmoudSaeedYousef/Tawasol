@@ -269,4 +269,22 @@ public class HomeBannerStateSyncTests
         Assert.Null(dtos[2].EventKey);
         Assert.Null(dtos[2].SurfaceKey);
     }
+
+    [Fact]
+    public void ToDto_marks_naive_database_times_as_utc()
+    {
+        // اللي راجع من قاعدة البيانات Kind بتاعه Unspecified، فمن
+        // غير تعليم UTC بيتبعت من غير Z والموبايل يقراه بتوقيت
+        // الجهاز: تأجيل الساعتين يبان منتهي والكارت يرجع فوراً.
+        var state = new HomeBannerState(
+            Guid.NewGuid(), "confirm:p1", HomeBannerStateKind.Snoozed,
+            new DateTime(2026, 12, 16, 10, 0, 0, DateTimeKind.Unspecified),
+            new DateTime(2026, 12, 16, 8, 0, 0, DateTimeKind.Unspecified));
+
+        var dto = HomeBannerStateMapping.ToDto(state);
+
+        Assert.Equal(DateTimeKind.Utc, dto.SnoozedUntilUtc!.Value.Kind);
+        Assert.Equal(DateTimeKind.Utc, dto.UpdatedAtUtc.Kind);
+        Assert.Equal(new DateTime(2026, 12, 16, 10, 0, 0), dto.SnoozedUntilUtc.Value);
+    }
 }

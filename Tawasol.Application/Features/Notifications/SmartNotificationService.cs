@@ -26,7 +26,10 @@ public class SmartNotificationService(
     // اختياري عشان اختبارات البناء اليدوي القديمة، وDI بيحقنه في
     // التشغيل: تفضيلات المستلم بتتقرا من حسابه هنا، مش من المتصل،
     // عشان أي مسار جديد ما يقدرش ينسى فحصها.
-    IUserRepository? userRepository = null) : ISmartNotificationService
+    IUserRepository? userRepository = null,
+    // ساعة قابلة للحقن عشان الاختبارات تثبّت وقت بره الهدوء بدل
+    // وقت التشغيل الحقيقي، وDI بيحقن TimeProvider.System.
+    TimeProvider? timeProvider = null) : ISmartNotificationService
 {
     // نافذة منع تكرار نفس الحدث بصفتين: الوصولين بيحصلوا مع بعض
     // عمليًا، فالساعة كفاية ومش بتمنع حدث جديد شبهه بعدين.
@@ -42,7 +45,7 @@ public class SmartNotificationService(
         NotificationEventContext context,
         CancellationToken ct = default)
     {
-        var now = DateTime.UtcNow;
+        var now = timeProvider?.GetUtcNow().UtcDateTime ?? DateTime.UtcNow;
         var groupKey = NotificationDecisionEngine.GroupKeyFor(context.Type, notification.CaseId);
         var eventKey = context.EventKey ?? groupKey;
 

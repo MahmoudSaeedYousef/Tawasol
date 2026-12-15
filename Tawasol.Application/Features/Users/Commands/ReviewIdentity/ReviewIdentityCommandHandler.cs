@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Users;
+using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -22,13 +23,10 @@ public class ReviewIdentityCommandHandler(
     IPendingFileDeletionRepository pendingFileDeletionRepository,
     IFileCleanupService fileCleanupService,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
     ILogger<ReviewIdentityCommandHandler> logger,
-    // اختياري لاختبارات البناء اليدوي، وDI بيحقنه: الـpush بيعدي
-    // على محرك القرار وتفضيلات صاحب الهوية قبل ما يطلع.
-    ISmartNotificationService? smartNotifications = null,
     IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<ReviewIdentityCommand, Result<ReviewIdentityResponseDto>>
 {
@@ -85,37 +83,28 @@ public class ReviewIdentityCommandHandler(
         var ownerNotification = new Notification(user.Id, notificationTitle, notificationMessage);
         await notificationRepository.AddAsync(ownerNotification, ct);
 
+        // قرار المحرك بيتسجل على صف الـoutbox مع قرار الهوية في
+        // نفس الحفظ، ونص الـpush عام من غير سبب. الإرسال من
+        // العامل الخلفي بعد الحفظ بس.
+        await smartNotifications.NotifyAsync(
+            ownerNotification, user.DeviceToken,
+            new NotificationEventContext(
+                request.Approve
+                    ? PushNotificationData.IdentityApproved
+                    : PushNotificationData.IdentityRejected,
+                NotificationRecipientRelation.AccountOwner,
+                NotificationPriority.Personal,
+                EventKey: $"identity_decision:{ownerNotification.Id}",
+                NotificationsEnabled: user.NotificationsEnabled,
+                PushTitle: "تحديث على تأكيد الهوية",
+                PushBody: "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
+            ct);
+
         await unitOfWork.SaveChangesAsync(ct);
 
-        // الـpush والبث بعد الحفظ بس، وفشلهم ما يوقعش قرار اتحفظ.
+        // البث بعد الحفظ بس، وفشله ما يوقعش قرار اتحفظ.
         try
         {
-            var identityType = request.Approve
-                ? PushNotificationData.IdentityApproved
-                : PushNotificationData.IdentityRejected;
-            if (smartNotifications is not null)
-            {
-                await smartNotifications.NotifyAsync(
-                    ownerNotification, user.DeviceToken,
-                    new NotificationEventContext(
-                        identityType,
-                        NotificationRecipientRelation.CaseOwner,
-                        NotificationPriority.Personal,
-                        EventKey: $"{identityType}:{user.Id}",
-                        NotificationsEnabled: user.NotificationsEnabled,
-                        PushTitle: "تحديث على تأكيد الهوية",
-                        PushBody: "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
-                    ct);
-            }
-            else if (!string.IsNullOrEmpty(user.DeviceToken))
-            {
-                await fcmService.SendNotificationAsync(
-                    user.DeviceToken,
-                    "تحديث على تأكيد الهوية",
-                    "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق.",
-                    PushNotificationData.For(ownerNotification, identityType));
-            }
-
             await caseUpdateService.NotifyNotificationCreatedAsync(
                 ownerNotification.UserId, ownerNotification.Id,
                 ownerNotification.Title, ownerNotification.Message);
@@ -145,8 +134,16 @@ public class ReviewIdentityCommandHandler(
             }
         }
 
-        await caseUpdateService.NotifyIdentityReviewedAsync(
-            user.Id, user.IdentityStatus.ToString(), request.Approve);
+        try
+        {
+            await caseUpdateService.NotifyIdentityReviewedAsync(
+                user.Id, user.IdentityStatus.ToString(), request.Approve);
+        }
+        catch (Exception ex)
+        {
+            // فشل البث ما يبوظش قرار هوية اتحفظ خلاص.
+            logger.LogWarning(ex, "تعذر بث قرار الهوية للمستخدم {UserId}", user.Id);
+        }
 
         return Result<ReviewIdentityResponseDto>.Success(new ReviewIdentityResponseDto(
             user.Id, user.IdentityStatus.ToString(), user.IdentityRejectedReason));

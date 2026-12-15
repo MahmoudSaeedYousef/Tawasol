@@ -26,6 +26,10 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
         builder.Property(n => n.GroupKey).HasMaxLength(160);
         builder.Property(n => n.EventKey).HasMaxLength(160);
         builder.Property(n => n.DecisionReason).HasMaxLength(64);
+        builder.Property(n => n.PushTitle).HasMaxLength(200);
+        builder.Property(n => n.LastPushErrorCode).HasMaxLength(64);
+        builder.Property(n => n.LastPushError).HasMaxLength(500);
+        builder.Property(n => n.PushProviderMessageId).HasMaxLength(200);
 
         // الموزّع بيدور على المستحق، والمحرك على سياق مستلم وحدث.
         builder.HasIndex(n => new { n.PushState, n.PushScheduledForUtc });

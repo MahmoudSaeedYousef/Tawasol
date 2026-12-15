@@ -169,9 +169,8 @@ public class NotificationDecisionEngineTests
     {
         var userId = Guid.NewGuid();
         var repo = new FakeNotificationRepository();
-        var fcm = new FakeFcmService();
         var service = new SmartNotificationService(
-            repo, fcm, new FakeUnitOfWork(), NullLogger<SmartNotificationService>.Instance);
+            repo, new FakeUnitOfWork(), NullLogger<SmartNotificationService>.Instance);
 
         // الأول بصفة تشغيلية: صامت مجمع، مفيش push.
         var silent = new Notification(userId, "اتنشرت", "نص", CaseId);
@@ -180,19 +179,21 @@ public class NotificationDecisionEngineTests
             PushNotificationData.CasePublished, NotificationRecipientRelation.Hakim,
             NotificationPriority.Operational, EventKey: $"case_published:{CaseId}"));
         Assert.Equal(NotificationDecisionOutcome.Grouped, first.Outcome);
-        Assert.Empty(fcm.Sent);
 
-        // نفس الحدث بصفة صاحب الحالة: push واحد، والصامت اتشال.
+        // نفس الحدث بصفة صاحب الحالة: push واحد في الـoutbox، والصامت اتشال.
         var owner = new Notification(userId, "حالتك اتنشرت", "نص", CaseId);
         repo.Items.Add(owner);
         var second = await service.NotifyAsync(owner, "token", new NotificationEventContext(
             PushNotificationData.CasePublished, NotificationRecipientRelation.CaseOwner,
             NotificationPriority.Personal, EventKey: $"case_published:{CaseId}"));
         Assert.Equal(NotificationDecisionOutcome.PushNow, second.Outcome);
-        Assert.Single(fcm.Sent);
         Assert.True(silent.IsRead);
         Assert.Equal(NotificationPushState.Cancelled, silent.PushState);
-        Assert.Equal(NotificationPushState.Sent, owner.PushState);
+        // الـoutbox: مفيش إرسال جوه العملية، الصف مجدول مستحق
+        // والعامل الخلفي بيبعت بعد الحفظ بس.
+        Assert.Equal(NotificationPushState.Scheduled, owner.PushState);
+        Assert.True(owner.PushScheduledForUtc <= DateTime.UtcNow);
+        Assert.Equal(0, owner.PushAttemptCount);
 
         // ولو وصل تالت بصفة عادية بعد الـpush: يتلغي من غير push.
         var third = new Notification(userId, "اتنشرت", "نص", CaseId);
@@ -202,7 +203,6 @@ public class NotificationDecisionEngineTests
             NotificationPriority.Social, EventKey: $"case_published:{CaseId}",
             IsExplicitFollower: true));
         Assert.Equal(NotificationDecisionOutcome.Cancelled, thirdDecision.Outcome);
-        Assert.Single(fcm.Sent);
         Assert.True(third.IsRead);
     }
 
@@ -366,18 +366,19 @@ public class NotificationDecisionEngineTests
                 .Where(n => n.PushState == NotificationPushState.Scheduled
                     && n.PushScheduledForUtc <= nowUtc)
                 .Take(take).ToList());
-    }
 
-    private sealed class FakeFcmService : IFcmService
-    {
-        public List<(string Token, string Title)> Sent { get; } = new();
+        public List<NotificationDeliveryAttempt> Attempts { get; } = new();
 
-        public Task SendNotificationAsync(string deviceToken, string title, string body,
-            Dictionary<string, string>? data = null)
+        public Task AddDeliveryAttemptAsync(
+            NotificationDeliveryAttempt attempt, CancellationToken ct = default)
         {
-            Sent.Add((deviceToken, title));
+            Attempts.Add(attempt);
             return Task.CompletedTask;
         }
+
+        public Task<List<NotificationDeliveryAttempt>> GetDeliveryAttemptsAsync(
+            Guid notificationId, CancellationToken ct = default) =>
+            Task.FromResult(Attempts.Where(a => a.NotificationId == notificationId).ToList());
     }
 
     private sealed class FakeUnitOfWork : IUnitOfWork

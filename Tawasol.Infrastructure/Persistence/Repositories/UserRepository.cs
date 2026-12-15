@@ -77,6 +77,18 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
             .ToListAsync(ct);
     }
 
+    public async Task<int> ClearDeviceTokenFromAllUsersAsync(
+        string deviceToken, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(deviceToken)) return 0;
+        var owners = await context.Users
+            .Where(u => u.DeviceToken == deviceToken)
+            .ToListAsync(ct);
+        foreach (var owner in owners)
+            owner.ClearDeviceToken(deviceToken);
+        return owners.Count;
+    }
+
     public async Task UpdateAsync(User user)
     {
         // 🚀 تشغيل الـ Async الحقيقي وحماية الـ Threads من الـ Block

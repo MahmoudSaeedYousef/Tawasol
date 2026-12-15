@@ -23,6 +23,12 @@ public interface IUserRepository
     Task<List<User>> GetByRoleAsync(string role, CancellationToken ct = default);
     Task<List<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken ct = default);
     Task AddAsync(User user, CancellationToken ct = default);
+
+    // تنظيف توكن جهاز ميت (FCM قال Unregistered) من كل حساب
+    // مسجل عليه: نفس التوكن ممكن يقعد على أكتر من حساب لو
+    // الجهاز اتبدل عليه الحساب، وسيبه بيخلي كل push جاي يفشل.
+    Task<int> ClearDeviceTokenFromAllUsersAsync(
+        string deviceToken, CancellationToken ct = default);
     Task<IList<string>> GetRolesAsync(Guid userId, CancellationToken ct = default);
     Task UpdateAsync(User user); // 🚀 تحويلها لـ Task Async آمن
 }

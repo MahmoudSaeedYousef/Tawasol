@@ -666,12 +666,33 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<bool>("IsRead")
                         .HasColumnType("bit");
 
+                    b.Property<DateTime?>("LastPushAttemptAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LastPushError")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("LastPushErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("Message")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("Priority")
                         .HasColumnType("int");
+
+                    b.Property<int>("PushAttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PushBody")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PushProviderMessageId")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<DateTime?>("PushScheduledForUtc")
                         .HasColumnType("datetime2");
@@ -681,6 +702,10 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<int>("PushState")
                         .HasColumnType("int");
+
+                    b.Property<string>("PushTitle")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<int>("RecipientRelation")
                         .HasColumnType("int");
@@ -710,6 +735,53 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasIndex("UserId", "GroupKey");
 
                     b.ToTable("Notifications");
+                });
+
+            modelBuilder.Entity("Tawasol.Domain.Entities.NotificationDeliveryAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("AttemptedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("NextRetryAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("NotificationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProviderMessageId")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NotificationId", "AttemptNumber");
+
+                    b.HasIndex("Outcome", "AttemptedAtUtc");
+
+                    b.HasIndex("UserId", "AttemptedAtUtc");
+
+                    b.ToTable("NotificationDeliveryAttempts");
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.PendingFileDeletion", b =>
@@ -1234,6 +1306,15 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasOne("Tawasol.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Tawasol.Domain.Entities.NotificationDeliveryAttempt", b =>
+                {
+                    b.HasOne("Tawasol.Domain.Entities.Notification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

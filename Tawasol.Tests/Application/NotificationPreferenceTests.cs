@@ -72,8 +72,9 @@ public class NotificationPreferenceTests
         await db.SaveChangesAsync();
 
         var fcm = new FcmService(CreateConfig(), logger, db);
-        await fcm.SendNotificationAsync("device-token-off", "عنوان", "نص");
+        var result = await fcm.SendNotificationAsync("device-token-off", "عنوان", "نص");
 
+        Assert.Equal(Tawasol.Application.Interfaces.Services.FcmSendOutcome.Skipped, result.Outcome);
         Assert.Contains(logger.Messages, m => m.Contains("notifications are off"));
     }
 
@@ -84,8 +85,9 @@ public class NotificationPreferenceTests
         await using var db = CreateDb();
 
         var fcm = new FcmService(CreateConfig(), logger, db);
-        await fcm.SendNotificationAsync("orphan-token", "عنوان", "نص");
+        var result = await fcm.SendNotificationAsync("orphan-token", "عنوان", "نص");
 
+        Assert.Equal(Tawasol.Application.Interfaces.Services.FcmSendOutcome.Skipped, result.Outcome);
         Assert.Contains(logger.Messages, m => m.Contains("notifications are off"));
     }
 
@@ -102,8 +104,12 @@ public class NotificationPreferenceTests
         await db.SaveChangesAsync();
 
         var fcm = new FcmService(CreateConfig(), logger, db);
-        await fcm.SendNotificationAsync("device-token-on", "عنوان", "نص");
+        var result = await fcm.SendNotificationAsync("device-token-on", "عنوان", "نص");
 
+        // عدّى بوابة التفضيل ووقف عند غياب تهيئة Firebase،
+        // والنتيجة قابلة للقياس بدل صمت.
+        Assert.Equal("firebase_not_configured", result.ErrorCode);
+        Assert.True(result.IsRetryable);
         Assert.DoesNotContain(logger.Messages, m => m.Contains("notifications are off"));
     }
 

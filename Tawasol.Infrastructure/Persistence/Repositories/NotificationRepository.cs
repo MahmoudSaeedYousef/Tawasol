@@ -46,6 +46,21 @@ public class NotificationRepository(AppDbContext context) : BaseRepository<Notif
                 && n.PushSentAtUtc < toUtc, ct);
     }
 
+    public async Task AddDeliveryAttemptAsync(
+        NotificationDeliveryAttempt attempt, CancellationToken ct = default)
+    {
+        await Context.Set<NotificationDeliveryAttempt>().AddAsync(attempt, ct);
+    }
+
+    public async Task<List<NotificationDeliveryAttempt>> GetDeliveryAttemptsAsync(
+        Guid notificationId, CancellationToken ct = default)
+    {
+        return await Context.Set<NotificationDeliveryAttempt>()
+            .Where(a => a.NotificationId == notificationId)
+            .OrderBy(a => a.AttemptNumber)
+            .ToListAsync(ct);
+    }
+
     public async Task<List<Notification>> GetDueScheduledAsync(
         DateTime nowUtc, int take, CancellationToken ct = default)
     {

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Security;
+using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -9,7 +10,9 @@ using Tawasol.Domain.Interfaces.Repositories;
 namespace Tawasol.Application.Features.Notifications.ReviewQueue;
 
 /// <summary>
-/// تنفيذ تغطية طوابير المراجعة. بيتنادى بعد حفظ العملية الأصلية (أو من
+/// تنفيذ تغطية طوابير المراجعة. الـpush المجمّع بيتحط في الـoutbox
+/// على صف الطابور نفسه وبيتبعت من العامل الخلفي بعد الحفظ، فبيتسجل
+/// ويتقاس ويتعاد بحدود زي أي push. بيتنادى بعد حفظ العملية الأصلية (أو من
 /// الجوب الدوري)، وبيعيد حساب الطابور من البيانات نفسها بدل ما يثق في
 /// حدث واحد: كده العدد اللي في الإشعار هو الطابور الحقيقي دايمًا،
 /// والقرارات اللي بتنقّص الطابور بتتصلح في نفس التحديث أو في الجوب.
@@ -31,7 +34,6 @@ public class ReviewQueueNotifier(
     IDonationRepository donationRepository,
     IInKindDonationRepository inKindDonationRepository,
     ICaseRepository caseRepository,
-    IFcmService fcmService,
     ICaseUpdateService caseUpdateService,
     IUnitOfWork unitOfWork,
     ReviewQueuePushState pushState,
@@ -225,6 +227,10 @@ public class ReviewQueueNotifier(
             if (existing is null) return;
             existing.UpdateMessage(message);
             existing.MarkAsRead();
+            // الطابور فضي: أي push مستني في الـoutbox يتلغي،
+            // تنبيه عن شغل خلص إزعاج على الفاضي.
+            if (existing.PushState == NotificationPushState.Scheduled)
+                existing.MarkPushCancelled("queue_empty");
             changed = true;
         }
         else if (existing is null)
@@ -238,6 +244,12 @@ public class ReviewQueueNotifier(
             existing.UpdateMessage(message);
             changed = true;
         }
+
+        // صف مجدول في الـoutbox وعدده اتغير: نص الـpush المستني
+        // يتحدّث لآخر عدد، فاللي يطلع هو الطابور الحقيقي.
+        if (changed && notification is not null
+            && notification.PushState == NotificationPushState.Scheduled)
+            notification.UpdatePushText(title, message);
 
         if (changed)
         {
@@ -265,8 +277,21 @@ public class ReviewQueueNotifier(
         // push خارجي عددي بس: لا أسماء ولا مبالغ ولا أسباب على شاشة
         // القفل. وده وحده اللي بيتحسب في سقف العشرة؛ المحفوظ والبادج
         // وإشارة SignalR اللي فوق صامتين وبرّه الحساب.
-        await fcmService.SendNotificationAsync(recipient.DeviceToken, title, message,
-            PushNotificationData.For(notification, pushType));
+        // الإرسال مش من هنا: الصف بيتحط في الـoutbox مجدول مستحق
+        // دلوقتي، والعامل الخلفي بيبعت بعد الحفظ ويراجع السقف
+        // والهدوء على مستوى كل إشعارات المستخدم ويسجل المحاولة
+        // ويعيد بحدود لو فشلت. ذاكرة السياسة بتتسجل عند الجدولة
+        // عشان الـcooldown يمنع جدولة تانية لنفس الطابور.
+        notification.ApplyDecision(
+            pushType, NotificationPriority.Operational,
+            queueKey == HakimQueueKey
+                ? NotificationRecipientRelation.Hakim
+                : NotificationRecipientRelation.Researcher,
+            NotificationDecisionEngine.GroupKeyFor(pushType, null),
+            $"review_queue:{queueKey}:{recipient.Id}",
+            null, NotificationPushState.Scheduled, nowUtc,
+            "review_queue_due", title, message);
+        await unitOfWork.SaveChangesAsync(ct);
         pushState.RecordPush(recipient.Id, queueKey, snapshot.Total, nowUtc);
     }
 }

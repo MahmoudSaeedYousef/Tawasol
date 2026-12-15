@@ -11,5 +11,8 @@ public enum NotificationRecipientRelation
     Researcher = 3,
     Pledger = 4,
     Donor = 5,
-    CaseOwner = 6
+    CaseOwner = 6,
+
+    // صاحب الحساب نفسه في حدث يخص حسابه (قرار هوية مثلًا).
+    AccountOwner = 7
 }

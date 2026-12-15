@@ -9,13 +9,21 @@ using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.BackgroundJobs;
 
-// موزّع الإشعارات المؤجلة والمجمعة: كل دقيقة بياخد المستحق،
-// يراجع القرار بنفس قواعد المحرك وتفضيلات الحساب الحالية
-// (اتشاف؟ انتهى؟ تصنيف اتكتم؟ هدوء المستخدم؟ سقف؟ منافسة؟)
-// وبعدين يبعت push واحد لكل مجموعة بدل push لكل حدث. في وضع
-// الملخص كل غير الحرج المستحق بيندمج في push ملخص واحد.
-// الملخص الواحد بيتحسب push خارجي واحد في سقف الـ10، والصامت
-// اللي اتغطى بيه برا الحساب.
+// عامل الـoutbox الخلفي والموزّع في نفس الوقت: كل دقيقة بياخد
+// المستحق من صفوف الإشعارات المجدولة (اللي اتحفظت مع عمليتها
+// الأصلية في نفس الترانزاكشن)، يراجع القرار بنفس قواعد المحرك
+// وتفضيلات الحساب الحالية (اتشاف؟ انتهى؟ تصنيف اتكتم؟ هدوء
+// المستخدم؟ سقف؟ منافسة؟) وبعدين يبعت push واحد لكل مجموعة
+// بدل push لكل حدث. في وضع الملخص كل غير الحرج المستحق بيندمج
+// في push ملخص واحد. هو المرسل الوحيد للـpush الخارجي: مفيش
+// إرسال جوه أي عملية، فمفيش push قبل الحفظ وفشل الإرسال ما
+// يبوظش عملية نجحت.
+//
+// كل محاولة إرسال لها صف في سجل التسليم بنتيجتها وسببها،
+// والفشل القابل للإعادة بيتحاول تاني بتراجع متدرج وبحد أقصى
+// للمحاولات، والتوكن الميت (Unregistered) بيتنضف من كل حساب
+// مسجل عليه. الملخص الواحد بيتحسب push خارجي واحد في سقف
+// الـ10، والصامت اللي اتغطى بيه برا الحساب.
 public class NotificationDispatchJob(
     INotificationRepository notificationRepository,
     IUserRepository userRepository,
@@ -23,6 +31,20 @@ public class NotificationDispatchJob(
     IUnitOfWork unitOfWork,
     ILogger<NotificationDispatchJob> logger) : IInvocable
 {
+    // حد إعادة المحاولة: خمس محاولات بتراجع 1 و5 و15 و60 دقيقة
+    // بينها، وبعدها الفشل نهائي ومتسجل بسببه بدل محاولات للأبد.
+    public const int MaxPushAttempts = 5;
+    private static readonly TimeSpan[] RetryBackoff =
+    {
+        TimeSpan.FromMinutes(1),
+        TimeSpan.FromMinutes(5),
+        TimeSpan.FromMinutes(15),
+        TimeSpan.FromMinutes(60),
+    };
+
+    public static TimeSpan BackoffForAttempt(int attemptNumber) =>
+        RetryBackoff[Math.Clamp(attemptNumber - 1, 0, RetryBackoff.Length - 1)];
+
     public async Task Invoke()
     {
         var now = DateTime.UtcNow;
@@ -109,7 +131,11 @@ public class NotificationDispatchJob(
                 else
                     live.Add(item);
             }
-            if (live.Count == 0) continue;
+            if (live.Count == 0)
+            {
+                await unitOfWork.SaveChangesAsync();
+                continue;
+            }
 
             var representative = live
                 .OrderByDescending(n => n.Priority)
@@ -150,26 +176,12 @@ public class NotificationDispatchJob(
             {
                 case NotificationDecisionOutcome.PushNow:
                 {
-                    // أسباب الرفض كاملة جوه التطبيق بس: لو الإشعار
-                    // اتأجل لهدوء أو ملخص، اللي بيطلع على شاشة
-                    // القفل عام زي الإرسال الفوري بالظبط.
-                    var (safeTitle, safeBody) = LockScreenText(representative);
-                    var title = live.Count > 1
-                        ? $"عندك {live.Count} تحديثات جديدة"
-                        : safeTitle;
-                    var body = live.Count > 1
-                        ? $"آخرها: {safeTitle}. افتح واصل عشان تشوف التفاصيل."
-                        : safeBody;
-
-                    await fcmService.SendNotificationAsync(
-                        user!.DeviceToken!, title, body,
-                        PushNotificationData.For(representative, representative.Type ?? "notification"));
-
-                    representative.MarkPushSent(DateTime.UtcNow);
-                    foreach (var covered in live.Where(n => n.Id != representative.Id))
-                        covered.MarkGroupedIntoSummary();
-                    sentThisRun++;
-                    sentPriority = representative.Priority;
+                    var sent = await TrySendAsync(user!, representative, live, now);
+                    if (sent)
+                    {
+                        sentThisRun++;
+                        sentPriority = representative.Priority;
+                    }
                     break;
                 }
                 case NotificationDecisionOutcome.Deferred:
@@ -188,11 +200,121 @@ public class NotificationDispatchJob(
             }
 
             logger.LogInformation(
-                "توزيع إشعار {Type} لمستخدم {UserId}: {Outcome} ({Reason}) مجموعة {Count}",
-                representative.Type, userId, decision.Outcome, decision.Reason, live.Count);
+                "توزيع إشعار {Type} لمستخدم {UserId}: {Outcome} ({Reason}) مجموعة {Count} حالة {PushState} محاولات {Attempts}",
+                representative.Type, userId, decision.Outcome, decision.Reason,
+                live.Count, representative.PushState, representative.PushAttemptCount);
+
+            // حفظ بعد كل وحدة: نتيجة المحاولة تتقفل قبل اللي بعدها،
+            // فانهيار في النص ما يعيدش إرسال اللي اتبعت واتسجل.
+            await unitOfWork.SaveChangesAsync();
+        }
+    }
+
+    // محاولة إرسال واحدة لمجموعة: النتيجة بتتسجل على الصف وفي
+    // سجل التسليم، والنجاح بس هو اللي بيعلّم المتغطيين بالملخص
+    // وبيتحسب في السقف. بيرجع true لو push خارجي طلع فعلًا.
+    private async Task<bool> TrySendAsync(
+        User user, Notification representative, List<Notification> live, DateTime now)
+    {
+        // أسباب الرفض كاملة جوه التطبيق بس: النص المحفوظ على
+        // الصف هو الأساس، ولو صف قديم مالوش نص push محفوظ،
+        // البديل الآمن لشاشة القفل بيغطيه.
+        var (safeTitle, safeBody) = LockScreenText(representative);
+        var pushTitle = representative.PushTitle ?? safeTitle;
+        var title = live.Count > 1
+            ? $"عندك {live.Count} تحديثات جديدة"
+            : pushTitle;
+        var body = live.Count > 1
+            ? $"آخرها: {pushTitle}. افتح واصل عشان تشوف التفاصيل."
+            : representative.PushBody ?? safeBody;
+        var deviceToken = user.DeviceToken!;
+
+        FcmSendResult result;
+        try
+        {
+            result = await fcmService.SendNotificationAsync(
+                deviceToken, title, body,
+                PushNotificationData.For(representative, representative.Type ?? "notification"));
+        }
+        catch (Exception ex)
+        {
+            // المزوّد رمى بدل ما يرجع نتيجة: دي محاولة فاشلة قابلة
+            // للإعادة ومتسجلة، مش استثناء يوقع العامل أو العملية.
+            logger.LogWarning(ex,
+                "استثناء أثناء إرسال push لإشعار {NotificationId}", representative.Id);
+            result = FcmSendResult.Failure(
+                "send_exception", ex.Message, isRetryable: true);
         }
 
-        await unitOfWork.SaveChangesAsync();
+        var attemptNumber = representative.PushAttemptCount + 1;
+
+        if (result.Succeeded)
+        {
+            representative.RecordPushSucceeded(now, result.ProviderMessageId);
+            foreach (var covered in live.Where(n => n.Id != representative.Id))
+                covered.MarkGroupedIntoSummary();
+            await RecordAttemptAsync(representative, attemptNumber,
+                NotificationDeliveryOutcome.Succeeded, now, result, null);
+            return true;
+        }
+
+        if (result.Outcome == FcmSendOutcome.Skipped)
+        {
+            // الإشعارات اتقفلت أو التوكن مالوش صاحب بين الجدولة
+            // والإرسال: ينزل محفوظ وبادج، والمحاولة متسجلة تخطي.
+            foreach (var item in live)
+                item.MarkPushSuppressed(result.ErrorCode ?? "skipped");
+            await RecordAttemptAsync(representative, attemptNumber,
+                NotificationDeliveryOutcome.Skipped, now, result, null);
+            return false;
+        }
+
+        // توكن ميت: يتنضف من كل حساب مسجل عليه عشان ما يفضلش
+        // يفشل كل مرة، والإعادة على نفس التوكن مالهاش معنى.
+        if (result.IsTokenInvalid)
+        {
+            var cleared = await userRepository.ClearDeviceTokenFromAllUsersAsync(deviceToken);
+            logger.LogInformation(
+                "توكن جهاز ميت اتنضف من {Count} حساب بعد فشل إشعار {NotificationId}",
+                cleared, representative.Id);
+        }
+
+        var willRetry = result.IsRetryable && !result.IsTokenInvalid
+            && attemptNumber < MaxPushAttempts;
+        if (willRetry)
+        {
+            var nextRetry = now + BackoffForAttempt(attemptNumber);
+            representative.RecordPushFailedWillRetry(
+                now, result.ErrorCode, result.ErrorMessage, nextRetry);
+            // المتغطيين بالملخص يفضلوا معاه لنفس ميعاد الإعادة،
+            // فالملخص يطلع مرة واحدة لما ينجح بدل ما يتفكك.
+            foreach (var covered in live.Where(n => n.Id != representative.Id))
+                covered.ReschedulePush(nextRetry, "delivery_retry");
+            await RecordAttemptAsync(representative, attemptNumber,
+                NotificationDeliveryOutcome.Failed, now, result, nextRetry);
+        }
+        else
+        {
+            representative.RecordPushFailedFinal(
+                now, result.ErrorCode, result.ErrorMessage);
+            foreach (var covered in live.Where(n => n.Id != representative.Id))
+                covered.MarkPushFailed("delivery_failed");
+            await RecordAttemptAsync(representative, attemptNumber,
+                NotificationDeliveryOutcome.Failed, now, result, null);
+        }
+        return false;
+    }
+
+    private async Task RecordAttemptAsync(
+        Notification notification, int attemptNumber,
+        NotificationDeliveryOutcome outcome, DateTime attemptedAtUtc,
+        FcmSendResult result, DateTime? nextRetryAtUtc)
+    {
+        await notificationRepository.AddDeliveryAttemptAsync(
+            new NotificationDeliveryAttempt(
+                notification.Id, notification.UserId, attemptNumber,
+                outcome, attemptedAtUtc, result.ErrorCode,
+                result.ErrorMessage, result.ProviderMessageId, nextRetryAtUtc));
     }
 
     private static (string Title, string Body) LockScreenText(Notification notification) =>

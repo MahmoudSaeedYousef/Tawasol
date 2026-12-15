@@ -126,7 +126,7 @@ public class HakimPledgePathsTests
         var events = new Mock<ICaseUpdateService>();
         var handler = new RejectDonationCommandHandler(donations.Object, cases.Object,
             Mock.Of<IUserRepository>(), Mock.Of<INotificationRepository>(),
-            Mock.Of<IFcmService>(), Mock.Of<IUnitOfWork>(), events.Object);
+            Mock.Of<ISmartNotificationService>(), Mock.Of<IUnitOfWork>(), events.Object);
 
         var result = await handler.Handle(new RejectDonationCommand(donation.Id, "التحويل مش واضح"), CancellationToken.None);
 

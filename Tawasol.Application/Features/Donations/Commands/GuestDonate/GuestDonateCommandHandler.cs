@@ -30,7 +30,8 @@ public class GuestDonateCommandHandler(
     // الهيدر X-Device-Id مصدره الطلب نفسه، والكوماند بيفضل زي ما هو
     IHttpContextAccessor? httpContextAccessor = null,
     IReviewQueueNotifier? reviewQueueNotifier = null,
-    ITransferMethodRepository? transferMethodRepository = null)
+    ITransferMethodRepository? transferMethodRepository = null,
+    IDonationHoldRepository? holdRepository = null)
     : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>,
       IRequestHandler<GuestDonateWithReceiptCommand, Result<GuestDonationResponseDto>>
 {
@@ -47,11 +48,11 @@ public class GuestDonateCommandHandler(
 
     public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct) =>
         HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, request.IdempotencyKey, request.Purpose,
-            request.TransferMethodId, ct);
+            request.TransferMethodId, request.HoldId, ct);
 
     public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateWithReceiptCommand request, CancellationToken ct) =>
         HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, request.IdempotencyKey, request.Purpose,
-            request.TransferMethodId, ct);
+            request.TransferMethodId, request.HoldId, ct);
 
     private async Task<Result<GuestDonationResponseDto>> HandleCore(
         Guid caseId,
@@ -61,6 +62,7 @@ public class GuestDonateCommandHandler(
         string? clientKey,
         DonationPurpose purpose,
         Guid? transferMethodId,
+        Guid? holdId,
         CancellationToken ct)
     {
         var settings = options.Value;
@@ -68,9 +70,11 @@ public class GuestDonateCommandHandler(
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
             return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-                existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString()));
+                existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString(),
+                existing.IsSurplus));
 
-        // قناة الدفع المختارة: لو اتبعتت لازم تكون موجودة ومفعّلة
+        // قناة الدفع المختارة: لو اتبعتت لازم تكون موجودة ومفعّلة،
+        // ولو ما اتبعتتش وفيه حجز صالح بنورث قناة الحجز.
         var (transferMethod, transferMethodError) = await TransferMethodSelection.ResolveAsync(
             transferMethodRepository, transferMethodId, ct);
         if (transferMethodError is not null)
@@ -84,9 +88,16 @@ public class GuestDonateCommandHandler(
         // الحالة اختيارية: Guid.Empty (اللي الـendpoint بيبعته لما الطلب ييجي من
         // غير caseId) معناها تبرع عام للصندوق العام، مش حالة غلط.
         // ولو الحالة جاية، نفس فحوصات وقواعد المسجل: قفل صف الحالة، فحص
-        // المتبقي، وحجز المبلغ تحت المراجعة عشان الهدف مايتعداش.
+        // المتبقي والحجوزات الحية، وحجز المبلغ تحت المراجعة.
         Guid? caseIdOrNull = caseId == Guid.Empty ? null : caseId;
         Case? @case = null;
+        DonationHoldConversion.Decision? decision = null;
+        var pendingBefore = 0m;
+
+        // بصمة الجهاز لوحدها: صاحب حجز الضيف، وبتفضل مع التبرع عشان
+        // صاحبه يلاقيه في «أثري» حتى لو عنوان الشبكة اتغير.
+        var deviceHash = GuestFingerprint.ComputeDevice(
+            httpContextAccessor?.HttpContext?.Request.Headers["X-Device-Id"].FirstOrDefault());
 
         // قفل صف الحالة قبل أي قراءة: تبرعين ضيف في نفس اللحظة ما يعدّوش
         // هدف الحالة، زي مسار المسجل بالحرف.
@@ -104,30 +115,48 @@ public class GuestDonateCommandHandler(
                     return Result<GuestDonationResponseDto>.Failure(CaseNotFound, "الحالة مش موجودة.");
                 }
 
-                // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
-                if (@case.Status != CaseStatus.Published)
-                {
-                    await unitOfWork.RollbackTransactionAsync(ct);
-                    return Result<GuestDonationResponseDto>.Failure(CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
-                }
-
                 // المتعهد بيه بيتقرأ من التبرعات المعلقة نفسها (مسجل وضيف)،
                 // والعمود بيتصلح منها، عشان أي حجز قديم مايضيعش من الحساب.
-                var pledged = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
-                @case.SetPledgedAmount(pledged);
+                pendingBefore = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
+                @case.SetPledgedAmount(pendingBefore);
 
-                // الحجز نفسه: بيرفض لو المبلغ أكبر من المتبقي (الهدف ناقص
-                // المحصّل والمتعهد بيه)، وبيسجل المبلغ متعهد بيه لحد قرار الحكيم.
-                try
+                // قرار الحجز/الفائض: حجز الضيف الصالح بيتحوّل لتعهد في
+                // نفس الترانزاكشن، وحجوزات غيره بتخصم من المتاح، ولو
+                // حوّل ورفع إيصال والمبلغ راح بيبقى فائض عند الحكيم.
+                decision = await DonationHoldConversion.EvaluateAsync(
+                    holdRepository, @case, amount, holdId,
+                    null, deviceHash, receipt is not null,
+                    pendingBefore, DateTime.UtcNow, ct);
+
+                if (!decision.Fits && !decision.IsSurplus)
                 {
+                    await unitOfWork.CommitTransactionAsync(ct);
+                    if (decision.ExpiredChanged)
+                        await DonationHoldPresence.PublishAsync(
+                            caseUpdateService, decision.PresenceBefore);
+
+                    // الحالة اللي اتقفلت أو اكتملت مابتقبلش تبرعات جديدة
+                    if (@case.Status != CaseStatus.Published)
+                        return Result<GuestDonationResponseDto>.Failure(
+                            CaseNotOpen, "الحالة مقفولة أو اكتملت ومابتقبلش تبرعات.");
+
+                    return Result<GuestDonationResponseDto>.Failure(
+                        AmountExceedsRemaining,
+                        DonationHoldConversion.AmountExceedsAvailableMessage);
+                }
+
+                if (decision.Fits)
                     @case.AddPledge(amount);
-                }
-                catch (DomainException ex)
-                {
-                    await unitOfWork.RollbackTransactionAsync(ct);
-                    return Result<GuestDonationResponseDto>.Failure(AmountExceedsRemaining, ex.Message);
-                }
             }
+            else if (holdId.HasValue)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<GuestDonationResponseDto>.Failure(
+                    DonationHoldConversion.HoldInvalidCode,
+                    "الحجز مربوط بحالة معينة، والتبرع العام مالوش حجز.");
+            }
+
+            var isSurplus = decision?.IsSurplus == true;
 
             // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
             if (!string.IsNullOrEmpty(fingerprint))
@@ -165,27 +194,27 @@ public class GuestDonateCommandHandler(
 
             var referenceCode = await NextFreeReferenceCodeAsync(ct);
 
-            // بصمة الجهاز لوحدها: بتفضل مع التبرع عشان صاحبه يلاقيه في «أثري»
-            // حتى لو عنوان الشبكة اتغير. مفيش هيدر = مفيش بصمة جهاز.
-            var deviceHash = GuestFingerprint.ComputeDevice(
-                httpContextAccessor?.HttpContext?.Request.Headers["X-Device-Id"].FirstOrDefault());
-
             var donation = Donation.CreateGuest(
-                amount, @case?.Id, referenceCode, fingerprint, purpose: purpose, guestDeviceHash: deviceHash);
+                amount, isSurplus ? null : @case?.Id, referenceCode, fingerprint,
+                purpose: purpose, guestDeviceHash: deviceHash);
 
-            if (transferMethod is not null)
-                donation.RecordTransferMethod(transferMethod);
+            DonationHoldConversion.ApplyTransferMethod(
+                donation, transferMethod, decision?.ValidHold);
 
             donation.SetIdempotencyKey(idempotencyKey);
             if (savedReceipt is not null)
                 donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
 
+            if (isSurplus)
+                donation.MarkAsSurplus(@case!.Id, decision!.SurplusReason!);
+
             await donationRepository.AddAsync(donation, ct);
+            decision?.ValidHold?.MarkConverted(donation.Id, DateTime.UtcNow);
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
 
-            // البث بعد الـ commit بس: الحكيم يعرف إن فيه تبرع ضيف مستني مطابقة
-            // التحويل (من غير أي بيانات شخصية)
+            // البث بعد الـ commit بس: الحكيم يعرف إن فيه تبرع ضيف/فائض
+            // مستني قراره (من غير أي بيانات شخصية، والفائض من غير caseId)
             await caseUpdateService.NotifyDonationPendingCreatedAsync(
                 donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
 
@@ -193,10 +222,22 @@ public class GuestDonateCommandHandler(
             if (reviewQueueNotifier is not null)
                 await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
-            return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-                donation.Id,
-                donation.ReferenceCode ?? referenceCode,
-                donation.Status.ToString()));
+            if (@case is not null && decision is not null)
+            {
+                var presence = DonationHoldConversion.PresenceAfter(
+                    @case, pendingBefore, amount, decision);
+                await DonationHoldPresence.PublishAsync(caseUpdateService, presence);
+            }
+
+            return Result<GuestDonationResponseDto>.Success(
+                new GuestDonationResponseDto(
+                    donation.Id,
+                    donation.ReferenceCode ?? referenceCode,
+                    donation.Status.ToString(),
+                    isSurplus),
+                isSurplus
+                    ? DonationHoldConversion.SurplusMessage
+                    : "تم تسجيل تبرعك، ومستني تأكيد الحكيم.");
         }
         catch (Exception ex) when (idempotencyKey != null && IdempotencyKey.IsUniqueViolation(ex))
         {
@@ -204,7 +245,8 @@ public class GuestDonateCommandHandler(
             var winner = await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
             if (winner != null)
                 return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-                    winner.Id, winner.ReferenceCode ?? string.Empty, winner.Status.ToString()));
+                    winner.Id, winner.ReferenceCode ?? string.Empty, winner.Status.ToString(),
+                    winner.IsSurplus));
             throw;
         }
         catch

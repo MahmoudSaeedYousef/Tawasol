@@ -111,6 +111,14 @@ public class GetAdminDonationsQueryHandler(
                 caseTitle = @case?.Title;
             }
 
+            string? surplusCaseTitle = null;
+            if (donation.SurplusIntendedCaseId.HasValue)
+            {
+                var intended = await caseRepository.GetByIdAsync(
+                    donation.SurplusIntendedCaseId.Value, ct);
+                surplusCaseTitle = intended?.Title;
+            }
+
             items.Add(new AdminDonationItemDto
             {
                 Id = donation.Id,
@@ -129,7 +137,11 @@ public class GetAdminDonationsQueryHandler(
                 ExpiresAt = donation.ConfirmDeadline,
                 RejectReason = donation.RejectionReason,
                 TransferMethodId = donation.TransferMethodId,
-                TransferMethodKind = donation.TransferMethodKind
+                TransferMethodKind = donation.TransferMethodKind,
+                IsSurplus = donation.IsSurplus,
+                SurplusIntendedCaseId = donation.SurplusIntendedCaseId,
+                SurplusIntendedCaseTitle = surplusCaseTitle,
+                SurplusReason = donation.SurplusReason
             });
         }
 

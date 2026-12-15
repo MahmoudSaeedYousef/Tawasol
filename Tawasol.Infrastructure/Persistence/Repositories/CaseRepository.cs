@@ -152,6 +152,13 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         // 2) الحذف: التبرعات الأول (FK بـ NO ACTION)، وبعدها التعهدات العينية
         // (مربوطة بالبند من غير FK)، والإشعارات، والتقارير ومرفقاتها، ومرفقات الحالة،
         // والأحداث، والبنود. كلهم قبل الجذر.
+        // حجوزات مبلغ التبرع المؤقتة بتتشال مع الحالة (FK بـ Restrict).
+        // الفائض اللي قصد الحالة دي ما بيتمسحش: فلوس اتحوّلت فعلاً
+        // ولسه مستنية قرار الحكيم، وسجلها بيضل حتى لو الحالة اتشالت.
+        await Context.DonationHolds
+            .Where(h => h.CaseId == caseId)
+            .ExecuteDeleteAsync(ct);
+
         var donations = await Context.Donations
             .Where(d => d.CaseId == caseId)
             .ExecuteDeleteAsync(ct);

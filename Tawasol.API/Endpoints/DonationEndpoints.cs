@@ -65,6 +65,8 @@ public static class DonationEndpoints
                 string? purposeRaw = null;
                 Guid? transferMethodId = null;
                 var transferMethodInvalid = false;
+                Guid? holdId = null;
+                var holdIdInvalid = false;
                 FileModel? receipt = null;
 
                 // multipart لو فيه إيصال، أو JSON لو التبرع من غير إيصال (زي B121)
@@ -77,6 +79,7 @@ public static class DonationEndpoints
                     purposeRaw = form["purpose"].ToString();
                     transferMethodId = ParseTransferMethodId(
                         form["transferMethodId"].ToString(), out transferMethodInvalid);
+                    holdId = ParseHoldId(form["holdId"].ToString(), out holdIdInvalid);
 
                     // proofImage هو الاسم اللي الموبايل بيبعته (ونفس اسم /fund)،
                     // وreceipt اسم بديل مقبول. لو الاتنين موجودين، proofImage بيكسب.
@@ -91,6 +94,7 @@ public static class DonationEndpoints
                     amount = body?.Amount ?? 0;
                     purposeRaw = body?.Purpose;
                     transferMethodId = body?.TransferMethodId;
+                    holdId = body?.HoldId;
                 }
 
                 // بصمة تقنية (هاش) للسقف اليومي: العنوان، ومعرّف الجهاز لو الموبايل بعته
@@ -108,6 +112,12 @@ public static class DonationEndpoints
                             TransferMethodSelection.InvalidMessage),
                         statusCode: StatusCodes.Status400BadRequest);
 
+                if (holdIdInvalid)
+                    return Results.Json(
+                        Result<GuestDonationResponseDto>.Failure(
+                            "HOLD_INVALID", "معرّف الحجز مش صالح."),
+                        statusCode: StatusCodes.Status400BadRequest);
+
                 if (!DonationPurposeParser.TryParse(purposeRaw, out var purpose))
                     return Results.Json(
                         Result<GuestDonationResponseDto>.Failure(
@@ -118,9 +128,9 @@ public static class DonationEndpoints
                 var idempotencyKey = request.Headers["Idempotency-Key"].FirstOrDefault();
                 var result = receipt is null
                     ? await mediator.Send(new GuestDonateCommand(caseId, amount, fingerprint, idempotencyKey, purpose,
-                        transferMethodId), ct)
+                        transferMethodId, holdId), ct)
                     : await mediator.Send(new GuestDonateWithReceiptCommand(caseId, amount, fingerprint, receipt, idempotencyKey, purpose,
-                        transferMethodId), ct);
+                        transferMethodId, holdId), ct);
 
                 if (result.IsSuccess)
                     return Results.Ok(result);
@@ -301,8 +311,14 @@ public static class DonationEndpoints
                         TransferMethodSelection.InvalidError, TransferMethodSelection.InvalidMessage),
                     statusCode: StatusCodes.Status400BadRequest);
 
+            var holdId = ParseHoldId(form["holdId"].ToString(), out var holdIdInvalid);
+            if (holdIdInvalid)
+                return Results.Json(
+                    Result<Guid>.Failure("HOLD_INVALID", "معرّف الحجز مش صالح."),
+                    statusCode: StatusCodes.Status400BadRequest);
+
             var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous, purpose, receiptModel,
-                request.Headers["Idempotency-Key"].FirstOrDefault(), transferMethodId);
+                request.Headers["Idempotency-Key"].FirstOrDefault(), transferMethodId, holdId);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -373,8 +389,14 @@ public static class DonationEndpoints
                         TransferMethodSelection.InvalidError, TransferMethodSelection.InvalidMessage),
                     statusCode: StatusCodes.Status400BadRequest);
 
+            var holdId = ParseHoldId(form["holdId"].ToString(), out var holdIdInvalid);
+            if (holdIdInvalid)
+                return Results.Json(
+                    Result<Guid>.Failure("HOLD_INVALID", "معرّف الحجز مش صالح."),
+                    statusCode: StatusCodes.Status400BadRequest);
+
             var command = new DonateToFundCommand(donorId, caseId, amount, fileModel, isAnonymous, purpose, receiptModel,
-                request.Headers["Idempotency-Key"].FirstOrDefault(), transferMethodId);
+                request.Headers["Idempotency-Key"].FirstOrDefault(), transferMethodId, holdId);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -601,6 +623,21 @@ public static class DonationEndpoints
 
     // قناة الدفع المختارة من الفورم: فاضية = عميل قديم من غير اختيار (مقبول)،
     // وموجودة بس مش Guid صالح = طلب غلط بيترفض بدل ما يتسجل من غير قناة.
+    // حجز مبلغ سابق من الفورم: فاضي = تأكيد من غير حجز (مقبول)،
+    // وموجود بس مش Guid صالح = طلب غلط بيترفض بدل ما يعدي من غير حجز.
+    private static Guid? ParseHoldId(string? raw, out bool invalid)
+    {
+        invalid = false;
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        if (Guid.TryParse(raw.Trim(), out var id) && id != Guid.Empty)
+            return id;
+
+        invalid = true;
+        return null;
+    }
+
     private static Guid? ParseTransferMethodId(string? raw, out bool invalid)
     {
         invalid = false;

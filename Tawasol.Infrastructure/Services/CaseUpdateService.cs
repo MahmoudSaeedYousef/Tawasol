@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Realtime;
 using Tawasol.Application.Common.Security;
+using Tawasol.Application.DTOs.Donations;
 using Tawasol.Application.Features.Cases.Queries.GetVillageStats;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Infrastructure.Hubs;
@@ -198,6 +199,22 @@ namespace Tawasol.Infrastructure.Services
 
         // لحظة النشر: حدث عام آمن (الحالة وعنوانها بس)، بيروح لكل اتصال
         // بما فيه الزائر من غير حساب، عشان رسايل التحديث توصله كمان.
+        // حضور مجهول: نفس بيانات GET presence بالحرف، لمجموعة الحالة
+        // ونسختها العامة والحكيم. مفيش أسماء ولا معرّفات متبرعين.
+        public Task NotifyDonationPresenceChangedAsync(DonationPresenceDto presence) =>
+            PublishAsync(
+                new CaseEventEnvelope("DonationPresenceChanged", presence.CaseId, DateTime.UtcNow, EnvelopeVersion,
+                    new
+                    {
+                        CaseId = presence.CaseId,
+                        RemainingAmount = presence.RemainingAmount,
+                        HeldAmount = presence.HeldAmount,
+                        AvailableAmount = presence.AvailableAmount,
+                        ActiveDonorsCount = presence.ActiveDonorsCount
+                    }),
+                RealtimeGroups.Case(presence.CaseId), RealtimeGroups.PublicCase(presence.CaseId),
+                RealtimeGroups.Role("Hakim"));
+
         public Task NotifyCasePublishedAsync(Guid caseId, string title) =>
             PublishAsync(
                 new CaseEventEnvelope("CasePublished", caseId, DateTime.UtcNow, EnvelopeVersion,

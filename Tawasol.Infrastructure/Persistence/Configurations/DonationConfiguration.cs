@@ -34,5 +34,14 @@ public class DonationConfiguration : IEntityTypeConfiguration<Donation>
             .WithMany()
             .HasForeignKey(x => x.TransferMethodId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // فائض مستني قرار الحكيم: الحالة المقصودة للمراجعة بس، من غير
+        // FK عشان حذف الحالة ما يمسحش سجل فلوس اتحوّلت فعلاً، والفهرس
+        // بيخلي قائمة الفائض عند الحكيم سريعة.
+        builder.Property(x => x.SurplusReason)
+            .HasMaxLength(64);
+
+        builder.HasIndex(x => new { x.IsSurplus, x.Status });
+        builder.HasIndex(x => x.SurplusIntendedCaseId);
     }
 }

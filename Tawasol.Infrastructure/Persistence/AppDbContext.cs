@@ -15,6 +15,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<NotificationDeliveryAttempt> NotificationDeliveryAttempts => Set<NotificationDeliveryAttempt>();
     public DbSet<VerificationReport> VerificationReports => Set<VerificationReport>();
     public DbSet<Donation> Donations => Set<Donation>();
+    public DbSet<DonationHold> DonationHolds => Set<DonationHold>();
     public DbSet<Wallet> Wallets => Set<Wallet>();
     public DbSet<CaseItem> CaseItems => Set<CaseItem>();
     public DbSet<InKindDonation> InKindDonations => Set<InKindDonation>();

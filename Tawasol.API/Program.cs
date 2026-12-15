@@ -326,6 +326,18 @@ builder.Services.AddRateLimiter(options =>
         }));
 
     // صور الحالة: صفحة واحدة بتطلب عشر صور، فالحد أعلى
+    // حجز مبلغ التبرع ونبضاته: طلبات خفيفة ومتكررة أثناء التحويل،
+    // فالحد أعلى من تبرع الضيف نفسه ومتقسم لكل عميل.
+    options.AddPolicy("donation-hold", context => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 120,
+            Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
     options.AddPolicy("public-media", context => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
@@ -408,6 +420,7 @@ builder.Services.AddTransient<NotificationDispatchJob>();
 builder.Services.AddTransient<LogCleanupJob>();
 builder.Services.AddTransient<PendingFileCleanupJob>();
 builder.Services.AddTransient<ReviewQueuePushJob>();
+builder.Services.AddTransient<DonationHoldExpiryJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
 
 var app = builder.Build();
@@ -524,6 +537,12 @@ app.Services.UseScheduler(scheduler =>
     // وقت الحدث نفسه، فالجوب ده للتنبيه المؤجل بس.
     scheduler.Schedule<ReviewQueuePushJob>()
              .EveryThirtyMinutes();
+
+    // كل دقيقة: حجوزات مبلغ التبرع اللي مهلتها عدّت بتتحرر ويتبث
+    // الحضور الجديد، عشان المبلغ يرجع متاح قدام الكل بسرعة.
+    scheduler.Schedule<DonationHoldExpiryJob>()
+             .EveryMinute()
+             .PreventOverlapping("donation-hold-expiry");
 });
 
 // 4. Endpoint Mapping
@@ -531,6 +550,7 @@ app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
 app.MapCaseEndpoints();
 app.MapDonationEndpoints();
+app.MapDonationHoldEndpoints();
 app.MapUserEndpoints();
 app.MapAdminEndpoints();
 app.MapFileEndpoints();

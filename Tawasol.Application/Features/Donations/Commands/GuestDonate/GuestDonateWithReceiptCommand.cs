@@ -16,5 +16,6 @@ public record GuestDonateWithReceiptCommand(
     FileModel Receipt,
     string? IdempotencyKey = null,
     DonationPurpose Purpose = DonationPurpose.Sadaqa,
-    Guid? TransferMethodId = null)
+    Guid? TransferMethodId = null,
+    Guid? HoldId = null)
     : IRequest<Result<GuestDonationResponseDto>>;

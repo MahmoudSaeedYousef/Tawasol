@@ -40,4 +40,13 @@ public class PendingDonationDto
     // null = تبرع قديم من غير اختيار قناة.
     public Guid? TransferMethodId { get; set; }
     public string? TransferMethodKind { get; set; }
+
+    // فائض مستني قرار الحكيم: المتبرع حوّل ورفع إيصال بس المبلغ ما
+    // عادش متاح على الحالة المقصودة. CaseId بـnull عشان ما يدخلش
+    // في حساب الحالة، والحالة المقصودة وسبب الفائض هنا للمراجعة.
+    // اعتماد الحكيم (verify) = قبوله كتبرع عام، ورفضه = قرار الرد.
+    public bool IsSurplus { get; set; }
+    public Guid? SurplusIntendedCaseId { get; set; }
+    public string? SurplusIntendedCaseTitle { get; set; }
+    public string? SurplusReason { get; set; }
 }

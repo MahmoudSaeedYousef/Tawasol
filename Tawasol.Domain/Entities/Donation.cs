@@ -98,6 +98,47 @@ public class Donation
         TransferMethodKind = method.Kind;
     }
 
+    // نفس الـsnapshot من حجز مبلغ سابق: القناة كانت مفعّلة وقت الحجز،
+    // ولو اتوقفت بعده التحويل حصل عليها فعلاً، فبتتسجل زي ما هي.
+    public void RecordTransferMethodSnapshot(Guid transferMethodId, string? transferMethodKind)
+    {
+        if (transferMethodId == Guid.Empty)
+            throw new DomainException("قناة الدفع المختارة مش متاحة. اختار قناة تانية وحاول تاني.");
+
+        TransferMethodId = transferMethodId;
+        TransferMethodKind = transferMethodKind;
+    }
+
+    // فائض: المتبرع حوّل فعلاً ورفع إيصال، بس المبلغ ما عادش متاح على
+    // الحالة اللي قصدها (اكتملت، أو حجزه انتهى وغيره خد المبلغ، أو
+    // حوّل أكتر من المتبقي). الطلب والإيصال بيتحفظوا مستنيين قرار
+    // الحكيم بدل ما يترفضوا ويضيع الإيصال. CaseId بيبقى null عشان
+    // الفائض ما يدخلش في متبقي/متعهد الحالة ولا يكملها، والحالة
+    // المقصودة بتتسجل هنا للمراجعة بس (من غير FK: حذف الحالة ما
+    // يمسحش سجل فلوس لسه مستني قرار).
+    public bool IsSurplus { get; private set; }
+    public Guid? SurplusIntendedCaseId { get; private set; }
+
+    // سبب الفائض بكود ثابت: CASE_COMPLETED / CASE_NOT_OPEN /
+    // AMOUNT_EXCEEDS_AVAILABLE / HOLD_EXPIRED
+    public string? SurplusReason { get; private set; }
+
+    public void MarkAsSurplus(Guid intendedCaseId, string reason)
+    {
+        if (Type != DonationType.Financial || Status != DonationStatus.Pending)
+            throw new DomainException("الفائض بيتسجل على تبرع مالي لسه مستني المراجعة بس.");
+        if (intendedCaseId == Guid.Empty)
+            throw new DomainException("الحالة المقصودة مطلوبة لتسجيل الفائض.");
+
+        IsSurplus = true;
+        SurplusIntendedCaseId = intendedCaseId;
+        SurplusReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        CaseId = null;
+        // فلوس اتحوّلت فعلاً ومستنية قرار الحكيم، مش تعهد بمهلة:
+        // مفيش انتهاء تلقائي يرفضها ويضيّع حق المتبرع.
+        ConfirmDeadline = null;
+    }
+
     private Donation() { }
     // التبرع المالي: نفس تعيينات CreateFinancial بالظبط، من غير فحوصات (الفحص مسؤولية الـ factory)
     public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false,
@@ -345,6 +386,11 @@ public class Donation
     // التحرير أولاً، وبعده التذكير الأخير، وبعده التذكير الأول.
     public DonationReminderAction NextReminderAction(DateTime nowUtc)
     {
+        // الفائض فلوس وصلت فعلاً ومستنية قرار الحكيم: مفيش تذكير
+        // ولا انتهاء تلقائي، القرار للحكيم بس (قبول كعام أو رد).
+        if (IsSurplus)
+            return DonationReminderAction.None;
+
         if (Status != DonationStatus.Pending || !ConfirmDeadline.HasValue)
             return DonationReminderAction.None;
 
@@ -365,6 +411,8 @@ public class Donation
     // تمديد المهلة مرة واحدة بس
     public void Extend(int hours = ExtensionHours)
     {
+        if (IsSurplus)
+            throw new DomainException("الفائض مستني قرار الحكيم، ومالوش مهلة تتمدد.");
         if (Status != DonationStatus.Pending)
             throw new DomainException("التمديد للتعهدات اللي لسه مستنية تأكيد بس.");
         if (ExtendedAt.HasValue)

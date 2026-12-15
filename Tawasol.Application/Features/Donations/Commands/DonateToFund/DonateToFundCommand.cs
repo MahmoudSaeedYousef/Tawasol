@@ -18,4 +18,6 @@ public record DonateToFundCommand(
     string? IdempotencyKey = null,
     // قناة الدفع المختارة قبل التحويل: اختيارية للتوافق الخلفي، ولو اتبعتت
     // لازم تكون موجودة ومفعّلة وبتتسجل على التبرع للحكيم.
-    Guid? TransferMethodId = null) : IRequest<Result<Guid>>;
+    Guid? TransferMethodId = null,
+    // حجز مبلغ سابق اختياري لما التبرع على حالة
+    Guid? HoldId = null) : IRequest<Result<Guid>>;

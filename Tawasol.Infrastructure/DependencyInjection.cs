@@ -85,6 +85,7 @@ public static class DependencyInjection
         services.AddScoped<ICaseUpdateService, CaseUpdateService>();
         services.AddScoped<ISettingsService, SettingsService>();
         services.AddScoped<IDonationRepository, DonationRepository>();
+        services.AddScoped<IDonationHoldRepository, DonationHoldRepository>();
         services.AddScoped<ICaseEventRepository, CaseEventRepository>();
         services.AddScoped<IPendingFileDeletionRepository, PendingFileDeletionRepository>();
         services.AddScoped<IPointsTransactionRepository, PointsTransactionRepository>();

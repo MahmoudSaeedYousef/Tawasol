@@ -53,20 +53,27 @@ public class GetFundsReportQueryHandler(
         report.CasesBalance = BalanceOf(WalletCategory.CasesFund);
         report.TotalBalance = report.Wallets.Sum(w => w.Balance);
 
-        // تفصيل التبرعات المؤكدة بالغرض
+        // تفصيل التبرعات بالغرض: المؤكد والمعلّق، كل واحد لوحده
         var verifiedFinancial = (await donationRepository.GetByStatusAsync(DonationStatus.Verified, ct))
+            .Where(d => d.Type == DonationType.Financial)
+            .ToList();
+
+        var pendingFinancial = (await donationRepository.GetByStatusAsync(DonationStatus.Pending, ct))
             .Where(d => d.Type == DonationType.Financial)
             .ToList();
 
         foreach (var purpose in Purposes)
         {
             var forPurpose = verifiedFinancial.Where(d => d.DonationPurpose == purpose).ToList();
+            var pendingForPurpose = pendingFinancial.Where(d => d.DonationPurpose == purpose).ToList();
 
             report.DonationsByPurpose.Add(new DonationPurposeSummaryDto
             {
                 Purpose = purpose.ToString(),
                 Count = forPurpose.Count,
-                Total = forPurpose.Sum(d => d.Amount ?? 0)
+                Total = forPurpose.Sum(d => d.Amount ?? 0),
+                PendingCount = pendingForPurpose.Count,
+                PendingTotal = pendingForPurpose.Sum(d => d.Amount ?? 0)
             });
         }
 

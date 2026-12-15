@@ -15,7 +15,8 @@ public class FundsReportTests
     private static GetFundsReportQueryHandler BuildHandler(
         Wallet[] wallets,
         Transaction[] transactions,
-        List<Donation> verifiedDonations)
+        List<Donation> verifiedDonations,
+        List<Donation>? pendingDonations = null)
     {
         var walletRepository = new Mock<IWalletRepository>();
         walletRepository
@@ -32,6 +33,9 @@ public class FundsReportTests
         donationRepository
             .Setup(r => r.GetByStatusAsync(DonationStatus.Verified, It.IsAny<CancellationToken>()))
             .ReturnsAsync(verifiedDonations);
+        donationRepository
+            .Setup(r => r.GetByStatusAsync(DonationStatus.Pending, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pendingDonations ?? []);
 
         return new GetFundsReportQueryHandler(
             walletRepository.Object, transactionRepository.Object, donationRepository.Object);
@@ -59,8 +63,13 @@ public class FundsReportTests
             purpose: DonationPurpose.ZakatMal);
         zakatDonation.Verify();
 
+        var pendingZakat = Donation.CreateFinancial(
+            Guid.NewGuid(), 250m, proofPictureUrl: null, walletId: Guid.NewGuid(),
+            purpose: DonationPurpose.ZakatMal);
+
         var handler = BuildHandler(
-            new[] { zakatWallet, operationsWallet }, transactions, new List<Donation> { zakatDonation });
+            new[] { zakatWallet, operationsWallet }, transactions,
+            new List<Donation> { zakatDonation }, new List<Donation> { pendingZakat });
 
         var result = await handler.Handle(new GetFundsReportQuery(), CancellationToken.None);
 
@@ -82,6 +91,8 @@ public class FundsReportTests
         var zakatPurpose = report.DonationsByPurpose.Single(p => p.Purpose == nameof(DonationPurpose.ZakatMal));
         Assert.Equal(1, zakatPurpose.Count);
         Assert.Equal(1000m, zakatPurpose.Total);
+        Assert.Equal(1, zakatPurpose.PendingCount);
+        Assert.Equal(250m, zakatPurpose.PendingTotal);
     }
 
     [Fact]

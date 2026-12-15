@@ -13,10 +13,11 @@ using Tawasol.Domain.ValueObjects;
 
 namespace Tawasol.Infrastructure.Hubs
 {
-    // الاتصال نفسه مفتوح عشان متابع التبرع بالكود (ضيف من غير حساب) يقدر
-    // ينضم لمجموعة تبرعه بالكود المرجعي بس. كل مجموعة تانية محمية:
-    // role/user/authenticated من التوكن، والانضمام لحالة أو إحصائيات
-    // بيتطلب تسجيل دخول. التوكن بييجي من access_token (Program.cs).
+    // الاتصال نفسه مفتوح عشان الزائر يشوف رسايل التحديث العامة الآمنة
+    // ومتابع التبرع بالكود يقدر ينضم لمجموعة تبرعه. الحماية جوه الـhub:
+    // role/user/authenticated من التوكن، والزائر في public بس، ولو تابع
+    // حالة منشورة يدخل public-case المنقّاة مش مجموعة الحالة الداخلية.
+    // التوكن بييجي من access_token (Program.cs).
     public class CaseHub(
         ICaseRepository caseRepository,
         IDonationRepository donationRepository,
@@ -28,6 +29,8 @@ namespace Tawasol.Infrastructure.Hubs
 
         public override async Task OnConnectedAsync()
         {
+            await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Public);
+
             if (IsAuthenticated)
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Authenticated);
@@ -45,8 +48,6 @@ namespace Tawasol.Infrastructure.Hubs
         // الانضمام لمجموعة حالة واحدة: يتحقق من وجود الحالة ومن صلاحية المنادي
         public async Task JoinCase(Guid caseId)
         {
-            RequireAuthenticated();
-
             var @case = await caseRepository.GetByIdAsync(caseId, Context.ConnectionAborted);
             if (@case == null)
                 throw new HubException("Case not found.");
@@ -54,17 +55,23 @@ namespace Tawasol.Infrastructure.Hubs
             if (!CanView(@case))
                 throw new HubException("Forbidden.");
 
-            await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Case(caseId));
+            // الزائر في النسخة العامة المنقّاة بس؛ مجموعة الحالة الداخلية
+            // فيها أحداث تقارير وبحث ما تطلعش لغير المسجّلين المختصين.
+            var group = IsAuthenticated
+                ? RealtimeGroups.Case(caseId)
+                : RealtimeGroups.PublicCase(caseId);
+            await Groups.AddToGroupAsync(Context.ConnectionId, group);
         }
 
-        public Task LeaveCase(Guid caseId) =>
-            Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Case(caseId));
-
-        public Task JoinStats()
+        public async Task LeaveCase(Guid caseId)
         {
-            RequireAuthenticated();
-            return Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Case(caseId));
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.PublicCase(caseId));
         }
+
+        // إحصائيات عامة مجمّعة، الزائر كمان يقدر يتابعها
+        public Task JoinStats() =>
+            Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
 
         public Task LeaveStats() =>
             Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Stats);
@@ -102,12 +109,6 @@ namespace Tawasol.Infrastructure.Hubs
             Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Donation(donationId));
 
         private bool IsAuthenticated => Context.User?.Identity?.IsAuthenticated == true;
-
-        private void RequireAuthenticated()
-        {
-            if (!IsAuthenticated)
-                throw new HubException("Forbidden.");
-        }
 
         private HubException FailCodeJoin()
         {

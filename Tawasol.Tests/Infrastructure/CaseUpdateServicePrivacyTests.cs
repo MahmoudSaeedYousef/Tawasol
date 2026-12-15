@@ -148,7 +148,7 @@ public class CaseUpdateServicePrivacyTests
     }
 
     [Fact]
-    public async Task Case_published_goes_to_authenticated_group_not_everyone()
+    public async Task Case_published_goes_to_public_group_so_visitors_see_it()
     {
         var capture = new Capture();
         var service = capture.BuildService();
@@ -156,6 +156,30 @@ public class CaseUpdateServicePrivacyTests
         await service.NotifyCasePublishedAsync(Guid.NewGuid(), "حالة جديدة");
 
         Assert.Single(capture.Envelopes);
-        Assert.Equal(new[] { "authenticated" }, capture.Groups[0]);
+        Assert.Equal(new[] { "public" }, capture.Groups[0]);
+    }
+
+    [Fact]
+    public async Task Sanitized_case_updates_reach_public_case_group_without_donor_identity()
+    {
+        var caseId = Guid.NewGuid();
+        var donationId = Guid.NewGuid();
+        var donorId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDonationVerifiedAsync(
+            caseId, donationId, 500, 500, donorId, "أحمد محمود", "حالة");
+        await service.NotifyCaseFulfilledAsync(caseId, DateTime.UtcNow, "حالة");
+
+        // النسخة المنقّاة بس هي اللي توصل للزائر، من غير اسم أو معرّف متبرع
+        Assert.Contains($"public-case:{caseId}", capture.Groups[1]);
+        Assert.Null(Read(capture.Envelopes[1].Data, "DonorId"));
+        Assert.Null(Read(capture.Envelopes[1].Data, "DonorName"));
+        Assert.Contains("public", capture.Groups[2]);
+        Assert.Contains($"public-case:{caseId}", capture.Groups[2]);
+        // الأحداث الحساسة ما تروحش لأي مجموعة عامة
+        Assert.All(capture.Groups.Take(1),
+            g => Assert.DoesNotContain(g, x => x.StartsWith("public")));
     }
 }

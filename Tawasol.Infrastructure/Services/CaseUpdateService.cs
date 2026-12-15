@@ -40,13 +40,14 @@ namespace Tawasol.Infrastructure.Services
             PublishAsync(
                 new CaseEventEnvelope("CaseAwaitingConfirmation", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, PledgedAmount = pledgedAmount, TargetAmount = targetAmount, Title = title }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
 
         public Task NotifyCaseFulfilledAsync(Guid caseId, DateTime fulfilledAt, string? title = null) =>
             PublishAsync(
                 new CaseEventEnvelope("CaseFulfilled", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, Status = "Fulfilled", FulfilledAt = fulfilledAt, Title = title }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Public,
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
 
         // تعهد عيني جديد: نفس تقسيم القبول. النسخة اللي فيها الاسم الحقيقي بتروح
         // للحكيم وللمتعهد نفسه الأول، ومجموعة الحالة بتاخد نسخة فيها الاسم البديل
@@ -81,7 +82,7 @@ namespace Tawasol.Infrastructure.Services
                         ItemName = itemName,
                         Quantity = quantity
                     }),
-                RealtimeGroups.Case(caseId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId));
         }
 
         // إلغاء التعهد: PledgeId بيتبعت للكل عشان الشريط يعرف يمسح/يحدّث الشريط
@@ -114,7 +115,7 @@ namespace Tawasol.Infrastructure.Services
                         ItemName = itemName,
                         Quantity = quantity
                     }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.Donation(pledgeId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Donation(pledgeId));
         }
 
         // قبول الحكيم للتعهد: الكمية بتحجز في البند، فكل شاشات الحالة لازم تتحدّث.
@@ -141,7 +142,7 @@ namespace Tawasol.Infrastructure.Services
             await PublishAsync(
                 new CaseEventEnvelope("PledgeAccepted", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, ItemId = itemId, PledgeId = pledgeId, Status = "Verified" }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.Donation(pledgeId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Donation(pledgeId));
         }
 
         // رفض التعهد: صاحب التعهد والسبب بتروح للحكيم وللمتعهد نفسه، ومجموعة الحالة
@@ -178,13 +179,13 @@ namespace Tawasol.Infrastructure.Services
                 RealtimeGroups.Case(caseId), RealtimeGroups.Donation(pledgeId));
         }
 
-        // لحظة النشر: مفيش مجموعة مستهدفة، فالحدث بيروح لكل اتصال مسجّل دخول
-        // على الـ hub. بياناته: الحالة وعنوانها بس، مفيش أي حاجة شخصية.
+        // لحظة النشر: حدث عام آمن (الحالة وعنوانها بس)، بيروح لكل اتصال
+        // بما فيه الزائر من غير حساب، عشان رسايل التحديث توصله كمان.
         public Task NotifyCasePublishedAsync(Guid caseId, string title) =>
             PublishAsync(
                 new CaseEventEnvelope("CasePublished", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, Title = title }),
-                RealtimeGroups.Authenticated);
+                RealtimeGroups.Public);
 
         public Task NotifyCaseCreatedAsync(Guid caseId, string title, string status, string caseType, Guid createdBy) =>
             PublishAsync(
@@ -264,7 +265,11 @@ namespace Tawasol.Infrastructure.Services
 
             // نسخة من غير اسم/معرّف متبرع: مجموعة الحالة ومتابع التبرع بالكود
             var publicGroups = new List<string> { RealtimeGroups.Donation(donationId) };
-            if (caseId.HasValue) publicGroups.Add(RealtimeGroups.Case(caseId.Value));
+            if (caseId.HasValue)
+            {
+                publicGroups.Add(RealtimeGroups.Case(caseId.Value));
+                publicGroups.Add(RealtimeGroups.PublicCase(caseId.Value));
+            }
 
             await PublishAsync(
                 new CaseEventEnvelope("DonationVerified", caseId, DateTime.UtcNow, EnvelopeVersion,
@@ -341,7 +346,7 @@ namespace Tawasol.Infrastructure.Services
             await PublishAsync(
                 new CaseEventEnvelope("DeliveryConfirmed", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, ItemId = itemId, Quantity = quantity, ItemName = itemName }),
-                RealtimeGroups.Case(caseId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId));
         }
 
         // هوية اترفعت ومستنية مراجعة: الحكيم وصاحبها، معرّف وحالة بس
@@ -383,9 +388,10 @@ namespace Tawasol.Infrastructure.Services
             var stats = await _mediator.Send(new GetVillageStatsQuery());
             var payload = stats.Data ?? new VillageStatsResponseDto();
 
+            // إحصائيات عامة مجمّعة: لكل اتصال بما فيه الزائر
             await PublishAsync(
                 new CaseEventEnvelope("VillageStatsUpdated", null, DateTime.UtcNow, EnvelopeVersion, payload),
-                RealtimeGroups.Stats);
+                RealtimeGroups.Public);
         }
     }
 }

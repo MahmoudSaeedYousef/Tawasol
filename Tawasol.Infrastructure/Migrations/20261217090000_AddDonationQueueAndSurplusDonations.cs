@@ -6,14 +6,14 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Tawasol.Infrastructure.Migrations
 {
     /// <inheritdoc />
-    public partial class AddDonationHoldsAndSurplusDonations : Migration
+    public partial class AddDonationQueueAndSurplusDonations : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             // فائض مستني قرار الحكيم على التبرع نفسه: علم واضح والحالة
             // المقصودة وسبب الفائض، وCaseId بيبقى null فما يدخلش في
-            // متبقي الحالة. التبرعات القديمة كلها مش فائض.
+            // متبقي الحالة. كود الدفع هو الكود المرجعي الموجود.
             migrationBuilder.AddColumn<bool>(
                 name: "IsSurplus",
                 table: "Donations",
@@ -34,48 +34,41 @@ namespace Tawasol.Infrastructure.Migrations
                 maxLength: 64,
                 nullable: true);
 
-            // حجز مبلغ مؤقت قبل التحويل بره السيستم: بيخصم من المتاح
-            // طول مهلته القصيرة، وبعدين يتحوّل لتعهد أو يتلغي/ينتهي.
+            // طابور دفع الحالة اللي باقي عليها ٢٥٪ أو أقل: مكان لكل
+            // متبرع، واحد نشط بس له ٣ دقائق، والصف بيتحفظ بعد الدور
+            // كجمهور مهتم لغرض إبلاغ إعادة الفتح بس.
             migrationBuilder.CreateTable(
-                name: "DonationHolds",
+                name: "DonationQueueEntries",
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Amount = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
+                    ActivatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
                     CaseId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     ClosedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    ConvertedDonationId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
-                    CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    CompletedDonationId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     DonorId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
-                    ExpiresAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    ExtensionsUsed = table.Column<int>(type: "int", nullable: false),
+                    ExpiresAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
                     GuestDeviceHash = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: true),
                     GuestFingerprint = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: true),
                     IdempotencyKey = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    JoinedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    LastSeenAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
                     OwnerKey = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
-                    Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
-                    TransferMethodId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    TransferMethodKind = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: true)
+                    Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false)
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_DonationHolds", x => x.Id);
+                    table.PrimaryKey("PK_DonationQueueEntries", x => x.Id);
                     table.ForeignKey(
-                        name: "FK_DonationHolds_AspNetUsers_DonorId",
+                        name: "FK_DonationQueueEntries_AspNetUsers_DonorId",
                         column: x => x.DonorId,
                         principalTable: "AspNetUsers",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
-                        name: "FK_DonationHolds_Cases_CaseId",
+                        name: "FK_DonationQueueEntries_Cases_CaseId",
                         column: x => x.CaseId,
                         principalTable: "Cases",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
-                    table.ForeignKey(
-                        name: "FK_DonationHolds_TransferMethods_TransferMethodId",
-                        column: x => x.TransferMethodId,
-                        principalTable: "TransferMethods",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
                 });
@@ -86,57 +79,52 @@ namespace Tawasol.Infrastructure.Migrations
                 column: "SurplusIntendedCaseId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_DonationHolds_CaseId",
-                table: "DonationHolds",
+                name: "IX_DonationQueueEntries_CaseId",
+                table: "DonationQueueEntries",
                 column: "CaseId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_DonationHolds_CaseId_OwnerKey",
-                table: "DonationHolds",
+                name: "IX_DonationQueueEntries_CaseId_OwnerKey",
+                table: "DonationQueueEntries",
                 columns: new[] { "CaseId", "OwnerKey" },
                 unique: true,
-                filter: "[Status] = 'Active'");
+                filter: "[Status] IN ('Waiting', 'Active')");
 
             migrationBuilder.CreateIndex(
-                name: "IX_DonationHolds_CaseId_Status_ExpiresAtUtc",
-                table: "DonationHolds",
-                columns: new[] { "CaseId", "Status", "ExpiresAtUtc" });
+                name: "IX_DonationQueueEntries_CaseId_Status_JoinedAtUtc",
+                table: "DonationQueueEntries",
+                columns: new[] { "CaseId", "Status", "JoinedAtUtc" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_DonationHolds_ConvertedDonationId",
-                table: "DonationHolds",
-                column: "ConvertedDonationId",
+                name: "IX_DonationQueueEntries_CompletedDonationId",
+                table: "DonationQueueEntries",
+                column: "CompletedDonationId",
                 unique: true,
-                filter: "[ConvertedDonationId] IS NOT NULL");
+                filter: "[CompletedDonationId] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
-                name: "IX_DonationHolds_DonorId",
-                table: "DonationHolds",
+                name: "IX_DonationQueueEntries_DonorId",
+                table: "DonationQueueEntries",
                 column: "DonorId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_DonationHolds_IdempotencyKey",
-                table: "DonationHolds",
+                name: "IX_DonationQueueEntries_IdempotencyKey",
+                table: "DonationQueueEntries",
                 column: "IdempotencyKey",
                 unique: true,
                 filter: "[IdempotencyKey] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
-                name: "IX_DonationHolds_Status_ExpiresAtUtc",
-                table: "DonationHolds",
+                name: "IX_DonationQueueEntries_Status_ExpiresAtUtc",
+                table: "DonationQueueEntries",
                 columns: new[] { "Status", "ExpiresAtUtc" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_DonationHolds_TransferMethodId",
-                table: "DonationHolds",
-                column: "TransferMethodId");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
-                name: "DonationHolds");
+                name: "DonationQueueEntries");
 
             migrationBuilder.DropIndex(
                 name: "IX_Donations_SurplusIntendedCaseId",

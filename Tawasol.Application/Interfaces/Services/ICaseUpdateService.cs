@@ -47,9 +47,11 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid? donorId, decimal amount = 0);
         Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid? donorId);
         Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId);
-        // حضور المتبرعين على حالة اتغير (حجز اتعمل/اتلغى/انتهى/اتحوّل):
-        // أعداد ومبالغ مجهولة بس، من غير أي اسم أو معرّف لأي متبرع.
-        Task NotifyDonationPresenceChangedAsync(DonationPresenceDto presence) => Task.CompletedTask;
+        // طابور دفع حالة اتغير: أعداد ومبالغ وحالة مجهولة بس.
+        Task NotifyDonationQueueChangedAsync(DonationQueueChangedDto queue) => Task.CompletedTask;
+        // جه دور متبرع مسجل: حدث شخصي لصاحبه بس بميعاد نهاية دوره.
+        Task NotifyDonationQueueTurnStartedAsync(Guid userId, Guid caseId, DateTime? expiresAtUtc)
+            => Task.CompletedTask;
         // اسم البند للشريط الطاير، و DonorId بيفضل للحكيم وللمتبرع بس.
         Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity, Guid donorId, string? itemName = null);
         // إشعار محفوظ جديد لصاحبه بس، ومعاه هوية الواقعة الثابتة

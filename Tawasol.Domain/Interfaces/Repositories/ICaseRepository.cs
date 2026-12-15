@@ -44,4 +44,8 @@ public interface ICaseRepository
     // لازم يتنفّذ جوه ترانزاكشن، وبيرجع null لو الحالة مش موجودة.
     Task<CaseCascadeResult?> DeleteCascadeAsync(Guid caseId, CancellationToken ct = default);
     Task<(int receivedItemCount,int fulfilledCasesCount,decimal totalDonationAmount)> GetVillageStatsAsync(CancellationToken cancellationToken);
+
+    // حالة مفتوحة مقترحة للي كان واقف في طابور حالة اكتملت.
+    Task<Case?> GetSuggestedOpenCaseAsync(Guid excludeCaseId, CancellationToken ct = default) =>
+        Task.FromResult<Case?>(null);
 }

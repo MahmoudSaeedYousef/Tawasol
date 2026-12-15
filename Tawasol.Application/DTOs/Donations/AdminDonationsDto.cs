@@ -53,6 +53,8 @@ public class AdminDonationItemDto
     public Guid? SurplusIntendedCaseId { get; set; }
     public string? SurplusIntendedCaseTitle { get; set; }
     public string? SurplusReason { get; set; }
+    // كود الدفع على المنصة (نفس الكود المرجعي) لمطابقة الفائض
+    public string? PaymentCode { get; set; }
 }
 
 /// <summary>

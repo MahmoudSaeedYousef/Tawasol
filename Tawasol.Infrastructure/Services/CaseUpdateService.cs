@@ -197,23 +197,40 @@ namespace Tawasol.Infrastructure.Services
                 RealtimeGroups.Case(caseId), RealtimeGroups.Donation(pledgeId));
         }
 
-        // لحظة النشر: حدث عام آمن (الحالة وعنوانها بس)، بيروح لكل اتصال
-        // بما فيه الزائر من غير حساب، عشان رسايل التحديث توصله كمان.
-        // حضور مجهول: نفس بيانات GET presence بالحرف، لمجموعة الحالة
-        // ونسختها العامة والحكيم. مفيش أسماء ولا معرّفات متبرعين.
-        public Task NotifyDonationPresenceChangedAsync(DonationPresenceDto presence) =>
+        // طابور دفع مجهول لمجموعة الحالة ونسختها العامة والحكيم.
+        public Task NotifyDonationQueueChangedAsync(DonationQueueChangedDto queue) =>
             PublishAsync(
-                new CaseEventEnvelope("DonationPresenceChanged", presence.CaseId, DateTime.UtcNow, EnvelopeVersion,
+                new CaseEventEnvelope("DonationQueueChanged", queue.CaseId, DateTime.UtcNow, EnvelopeVersion,
                     new
                     {
-                        CaseId = presence.CaseId,
-                        RemainingAmount = presence.RemainingAmount,
-                        HeldAmount = presence.HeldAmount,
-                        AvailableAmount = presence.AvailableAmount,
-                        ActiveDonorsCount = presence.ActiveDonorsCount
+                        CaseId = queue.CaseId,
+                        Reason = queue.Reason,
+                        QueueRequired = queue.QueueRequired,
+                        TargetAmount = queue.TargetAmount,
+                        RemainingAmount = queue.RemainingAmount,
+                        QueueLength = queue.QueueLength,
+                        HasActiveDonor = queue.HasActiveDonor,
+                        ActiveExpiresAtUtc = queue.ActiveExpiresAtUtc,
+                        IsAwaitingConfirmation = queue.IsAwaitingConfirmation,
+                        IsCompleted = queue.IsCompleted,
+                        SuggestedCaseId = queue.SuggestedCaseId,
+                        SuggestedCaseTitle = queue.SuggestedCaseTitle,
+                        Message = queue.Message,
+                        TemporaryPaymentNotice = queue.TemporaryPaymentNotice
                     }),
-                RealtimeGroups.Case(presence.CaseId), RealtimeGroups.PublicCase(presence.CaseId),
+                RealtimeGroups.Case(queue.CaseId), RealtimeGroups.PublicCase(queue.CaseId),
                 RealtimeGroups.Role("Hakim"));
+
+        public Task NotifyDonationQueueTurnStartedAsync(Guid userId, Guid caseId, DateTime? expiresAtUtc) =>
+            PublishAsync(
+                new CaseEventEnvelope("DonationQueueTurnStarted", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new
+                    {
+                        CaseId = caseId,
+                        ExpiresAtUtc = expiresAtUtc,
+                        Message = "دورك دلوقتي: عندك ٣ دقائق تكمل الدفع فيهم."
+                    }),
+                RealtimeGroups.User(userId));
 
         public Task NotifyCasePublishedAsync(Guid caseId, string title) =>
             PublishAsync(

@@ -581,14 +581,14 @@ namespace Tawasol.Infrastructure.Migrations
                     b.ToTable("Donations");
                 });
 
-            modelBuilder.Entity("Tawasol.Domain.Entities.DonationHold", b =>
+            modelBuilder.Entity("Tawasol.Domain.Entities.DonationQueueEntry", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("Amount")
-                        .HasColumnType("decimal(18,2)");
+                    b.Property<DateTime?>("ActivatedAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<Guid>("CaseId")
                         .HasColumnType("uniqueidentifier");
@@ -596,20 +596,14 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<DateTime?>("ClosedAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<Guid?>("ConvertedDonationId")
+                    b.Property<Guid?>("CompletedDonationId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("datetime2");
 
                     b.Property<Guid?>("DonorId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime>("ExpiresAtUtc")
+                    b.Property<DateTime?>("ExpiresAtUtc")
                         .HasColumnType("datetime2");
-
-                    b.Property<int>("ExtensionsUsed")
-                        .HasColumnType("int");
 
                     b.Property<string>("GuestDeviceHash")
                         .HasMaxLength(64)
@@ -623,6 +617,12 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<DateTime>("JoinedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("LastSeenAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("OwnerKey")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -633,38 +633,29 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("nvarchar(16)");
 
-                    b.Property<Guid>("TransferMethodId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("TransferMethodKind")
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
-
                     b.HasKey("Id");
 
                     b.HasIndex("CaseId");
 
                     b.HasIndex("DonorId");
 
-                    b.HasIndex("TransferMethodId");
-
                     b.HasIndex("CaseId", "OwnerKey")
                         .IsUnique()
-                        .HasFilter("[Status] = 'Active'");
+                        .HasFilter("[Status] IN ('Waiting', 'Active')");
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique()
                         .HasFilter("[IdempotencyKey] IS NOT NULL");
 
-                    b.HasIndex("ConvertedDonationId")
+                    b.HasIndex("CompletedDonationId")
                         .IsUnique()
-                        .HasFilter("[ConvertedDonationId] IS NOT NULL");
+                        .HasFilter("[CompletedDonationId] IS NOT NULL");
 
                     b.HasIndex("Status", "ExpiresAtUtc");
 
-                    b.HasIndex("CaseId", "Status", "ExpiresAtUtc");
+                    b.HasIndex("CaseId", "Status", "JoinedAtUtc");
 
-                    b.ToTable("DonationHolds");
+                    b.ToTable("DonationQueueEntries");
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.HomeBannerState", b =>
@@ -1460,7 +1451,7 @@ namespace Tawasol.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
-            modelBuilder.Entity("Tawasol.Domain.Entities.DonationHold", b =>
+            modelBuilder.Entity("Tawasol.Domain.Entities.DonationQueueEntry", b =>
                 {
                     b.HasOne("Tawasol.Domain.Entities.Case", null)
                         .WithMany()
@@ -1472,12 +1463,6 @@ namespace Tawasol.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("DonorId")
                         .OnDelete(DeleteBehavior.Cascade);
-
-                    b.HasOne("Tawasol.Domain.Entities.TransferMethod", null)
-                        .WithMany()
-                        .HasForeignKey("TransferMethodId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.HomeBannerState", b =>

@@ -19,5 +19,6 @@ public record DonateCommand(
     // قناة الدفع المختارة قبل التحويل: اختيارية للتوافق الخلفي، ولو اتبعتت
     // لازم تكون موجودة ومفعّلة وبتتسجل على التبرع للحكيم.
     Guid? TransferMethodId = null,
-    // حجز مبلغ سابق اختياري: لو صالح بيتحوّل لتعهد في نفس الترانزاكشن
-    Guid? HoldId = null) : IRequest<Result<Guid>>;
+    // مكان الطابور لو شغال، وAlreadyPaid اختيار «أتممت الدفع بالفعل»
+    Guid? QueueEntryId = null,
+    bool AlreadyPaid = false) : IRequest<Result<Guid>>;

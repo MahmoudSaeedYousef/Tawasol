@@ -14,6 +14,16 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         Context.Cases.AsNoTracking().Include(c => c.Items).Include(c => c.Attachments)
             .FirstOrDefaultAsync(c => c.IdempotencyKey == key, ct);
 
+    public Task<Case?> GetSuggestedOpenCaseAsync(Guid excludeCaseId, CancellationToken ct = default) =>
+        Context.Cases.AsNoTracking()
+            .Where(c => c.Id != excludeCaseId
+                && c.Status == CaseStatus.Published
+                && c.IsPublished
+                && !c.IsAwaitingIdentity
+                && c.CollectedAmount + c.PledgedAmount < c.TargetAmount)
+            .OrderBy(c => c.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
     public async Task<List<Case>> GetAwaitingIdentityByCreatorAsync(Guid createdBy, CancellationToken ct = default)
     {
         return await Context.Cases
@@ -152,10 +162,10 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         // 2) الحذف: التبرعات الأول (FK بـ NO ACTION)، وبعدها التعهدات العينية
         // (مربوطة بالبند من غير FK)، والإشعارات، والتقارير ومرفقاتها، ومرفقات الحالة،
         // والأحداث، والبنود. كلهم قبل الجذر.
-        // حجوزات مبلغ التبرع المؤقتة بتتشال مع الحالة (FK بـ Restrict).
+        // أماكن طابور الدفع بتتشال مع الحالة (FK بـ Restrict).
         // الفائض اللي قصد الحالة دي ما بيتمسحش: فلوس اتحوّلت فعلاً
         // ولسه مستنية قرار الحكيم، وسجلها بيضل حتى لو الحالة اتشالت.
-        await Context.DonationHolds
+        await Context.DonationQueueEntries
             .Where(h => h.CaseId == caseId)
             .ExecuteDeleteAsync(ct);
 

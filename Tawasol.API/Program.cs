@@ -326,9 +326,9 @@ builder.Services.AddRateLimiter(options =>
         }));
 
     // صور الحالة: صفحة واحدة بتطلب عشر صور، فالحد أعلى
-    // حجز مبلغ التبرع ونبضاته: طلبات خفيفة ومتكررة أثناء التحويل،
+    // طابور الدفع ونبضاته: طلبات خفيفة ومتكررة أثناء التحويل،
     // فالحد أعلى من تبرع الضيف نفسه ومتقسم لكل عميل.
-    options.AddPolicy("donation-hold", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("donation-queue", context => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -420,7 +420,7 @@ builder.Services.AddTransient<NotificationDispatchJob>();
 builder.Services.AddTransient<LogCleanupJob>();
 builder.Services.AddTransient<PendingFileCleanupJob>();
 builder.Services.AddTransient<ReviewQueuePushJob>();
-builder.Services.AddTransient<DonationHoldExpiryJob>();
+builder.Services.AddTransient<DonationQueueExpiryJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
 
 var app = builder.Build();
@@ -538,11 +538,11 @@ app.Services.UseScheduler(scheduler =>
     scheduler.Schedule<ReviewQueuePushJob>()
              .EveryThirtyMinutes();
 
-    // كل دقيقة: حجوزات مبلغ التبرع اللي مهلتها عدّت بتتحرر ويتبث
-    // الحضور الجديد، عشان المبلغ يرجع متاح قدام الكل بسرعة.
-    scheduler.Schedule<DonationHoldExpiryJob>()
-             .EveryMinute()
-             .PreventOverlapping("donation-hold-expiry");
+    // كل ١٥ ثانية: طوابير الدفع بتتحرك من الباك، الدور المنتهي بيتنقل
+    // للي بعده ويتبث التحديث من غير اعتماد على heartbeat الموبايل.
+    scheduler.Schedule<DonationQueueExpiryJob>()
+             .EverySeconds(15)
+             .PreventOverlapping("donation-queue-expiry");
 });
 
 // 4. Endpoint Mapping
@@ -550,7 +550,7 @@ app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
 app.MapCaseEndpoints();
 app.MapDonationEndpoints();
-app.MapDonationHoldEndpoints();
+app.MapDonationQueueEndpoints();
 app.MapUserEndpoints();
 app.MapAdminEndpoints();
 app.MapFileEndpoints();

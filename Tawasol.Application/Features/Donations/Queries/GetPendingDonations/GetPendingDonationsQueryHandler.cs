@@ -67,7 +67,8 @@ public class GetPendingDonationsQueryHandler(
                 IsSurplus = donation.IsSurplus,
                 SurplusIntendedCaseId = donation.SurplusIntendedCaseId,
                 SurplusIntendedCaseTitle = surplusCaseTitle,
-                SurplusReason = donation.SurplusReason
+                SurplusReason = donation.SurplusReason,
+                PaymentCode = donation.ReferenceCode
             });
         }
 

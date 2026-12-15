@@ -20,9 +20,4 @@ public class DonationOptions
     // الموبايل الجديد ينزل.
     public bool RequireReceiptForCaseDonation { get; set; } = false;
 
-    // حجز مبلغ التبرع المؤقت قبل التحويل بره السيستم: مهلة قصيرة
-    // (٥ دقائق) وتمديدين كحد أقصى بالـheartbeat، يعني أقصى عمر
-    // للحجز ١٥ دقيقة وبعدها المبلغ يرجع متاح لغيره تلقائياً.
-    public int HoldMinutes { get; set; } = 5;
-    public int HoldMaxExtensions { get; set; } = 2;
 }

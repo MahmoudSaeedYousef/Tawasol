@@ -156,17 +156,20 @@ public class IdentityService(
         return await GenerateAuthResponse(user, roles);
     }
 
-    public async Task<Result<bool>> LogoutAsync(Guid userId, string refreshToken)
+    public async Task<Result<bool>> LogoutAsync(Guid userId, string refreshToken, string? deviceToken = null)
     {
         var hash = HashToken(refreshToken);
         var stored = await dbContext.RefreshTokens
             .FirstOrDefaultAsync(t => t.UserId == userId && t.TokenHash == hash);
 
-        if (stored != null)
-        {
-            stored.Revoke();
-            await dbContext.SaveChangesAsync();
-        }
+        stored?.Revoke();
+
+        // توكن الإشعارات بيتمسح في نفس الحفظ: من غير كده الجهاز يفضل يستقبل
+        // إشعارات الحساب اللي خرج لحد ما حساب تاني يسجّل توكنه عليه.
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        user?.ClearDeviceToken(deviceToken);
+
+        await dbContext.SaveChangesAsync();
 
         return Result<bool>.Success(true);
     }

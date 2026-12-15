@@ -506,6 +506,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<bool>("IsGuestDonation")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsSurplus")
+                        .HasColumnType("bit");
+
                     b.Property<string>("ProofPictureUrl")
                         .HasColumnType("nvarchar(max)");
 
@@ -531,6 +534,13 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("SurplusIntendedCaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SurplusReason")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<Guid?>("TransferMethodId")
                         .HasColumnType("uniqueidentifier");
@@ -578,7 +588,86 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasIndex("GuestFingerprint", "CreatedAt");
 
+                    b.HasIndex("SurplusIntendedCaseId");
+
                     b.ToTable("Donations");
+                });
+
+            modelBuilder.Entity("Tawasol.Domain.Entities.DonationQueueEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ActivatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CompletedDonationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("DonorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("GuestDeviceHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("GuestFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTime>("JoinedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("LastSeenAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("OwnerKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId");
+
+                    b.HasIndex("DonorId");
+
+                    b.HasIndex("CaseId", "OwnerKey")
+                        .IsUnique()
+                        .HasFilter("[Status] IN ('Waiting', 'Active')");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
+
+                    b.HasIndex("CompletedDonationId")
+                        .IsUnique()
+                        .HasFilter("[CompletedDonationId] IS NOT NULL");
+
+                    b.HasIndex("Status", "ExpiresAtUtc");
+
+                    b.HasIndex("CaseId", "Status", "JoinedAtUtc");
+
+                    b.ToTable("DonationQueueEntries");
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.HomeBannerState", b =>
@@ -1456,6 +1545,20 @@ namespace Tawasol.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("TransferMethodId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Tawasol.Domain.Entities.DonationQueueEntry", b =>
+                {
+                    b.HasOne("Tawasol.Domain.Entities.Case", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Tawasol.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("DonorId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.HomeBannerState", b =>

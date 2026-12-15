@@ -338,6 +338,18 @@ builder.Services.AddRateLimiter(options =>
         }));
 
     // صور الحالة: صفحة واحدة بتطلب عشر صور، فالحد أعلى
+    // طابور الدفع ونبضاته: طلبات خفيفة ومتكررة أثناء التحويل،
+    // فالحد أعلى من تبرع الضيف نفسه ومتقسم لكل عميل.
+    options.AddPolicy("donation-queue", context => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 120,
+            Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
     options.AddPolicy("public-media", context => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
@@ -420,6 +432,7 @@ builder.Services.AddTransient<NotificationDispatchJob>();
 builder.Services.AddTransient<LogCleanupJob>();
 builder.Services.AddTransient<PendingFileCleanupJob>();
 builder.Services.AddTransient<ReviewQueuePushJob>();
+builder.Services.AddTransient<DonationQueueExpiryJob>();
 builder.Services.AddTransient<AccountDeletionJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
 
@@ -543,6 +556,11 @@ app.Services.UseScheduler(scheduler =>
     scheduler.Schedule<ReviewQueuePushJob>()
              .EveryThirtyMinutes();
 
+    // كل ١٥ ثانية: طوابير الدفع بتتحرك من الباك، الدور المنتهي بيتنقل
+    // للي بعده ويتبث التحديث من غير اعتماد على heartbeat الموبايل.
+    scheduler.Schedule<DonationQueueExpiryJob>()
+             .EverySeconds(15)
+             .PreventOverlapping("donation-queue-expiry");
     // حذف الحسابات المستحقة (30 يوم من الطلب) وصور البطاقات
     // المرفوضة اللي عدّى 30 يوم على رفضها: كل ساعة، ومرة عند بدء
     // التشغيل عشان أي ميعاد فات والسيرفر واقف يتنفذ أول ما يرجع.
@@ -558,6 +576,7 @@ app.MapAuthEndpoints();
 app.MapAccountEndpoints();
 app.MapCaseEndpoints();
 app.MapDonationEndpoints();
+app.MapDonationQueueEndpoints();
 app.MapUserEndpoints();
 app.MapAdminEndpoints();
 app.MapFileEndpoints();

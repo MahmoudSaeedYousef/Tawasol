@@ -1,4 +1,5 @@
 using MediatR;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
@@ -20,7 +21,8 @@ public class RejectDonationCommandHandler(
     ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
-    IReviewQueueNotifier? reviewQueueNotifier = null)
+    IReviewQueueNotifier? reviewQueueNotifier = null,
+    IDonationQueueRepository? queueRepository = null)
     : IRequestHandler<RejectDonationCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(RejectDonationCommand request, CancellationToken ct)
@@ -52,14 +54,70 @@ public class RejectDonationCommandHandler(
             // بترجع تتفتح لوحدها (الإقفال محسوب من المتعهد بيه). تبرع الضيف
             // محجوز في المتعهد بيه زي المسجل، فبيتحرر بنفس الطريقة. والمزامنة
             // من المعلّق الأول عشان حجز قديم مش في العمود مايبوّظش التحرير.
+            Case? reopenedCase = null;
+            var pendingAfterReject = 0m;
+            DonationQueueRules.NormalizeResult? queueNormalized = null;
+            var audienceNotifications = new List<Notification>();
             if (donation.CaseId.HasValue)
             {
                 var @case = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
                 if (@case is not null)
                 {
                     var pledged = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
+                    var remainingBefore = @case.TargetAmount - @case.CollectedAmount - pledged;
                     @case.SetPledgedAmount(pledged);
                     @case.ReleasePledge(donation.Amount ?? 0);
+                    pendingAfterReject = Math.Max(0m, pledged - (donation.Amount ?? 0));
+                    var remainingAfter = DonationQueueRules.Remaining(@case, pendingAfterReject);
+
+                    // التعهد اللي كان قافل الحالة اترفض فاتفتحت تاني:
+                    // الطابور بيتحرك (دور للي مستني أو فك لو فوق
+                    // العتبة) وجمهور الطابور بيتبالغ تحت.
+                    if (queueRepository is not null)
+                    {
+                        var entries = await queueRepository.ListLiveByCaseAsync(@case.Id, ct);
+                        queueNormalized = DonationQueueRules.Normalize(
+                            @case, pendingAfterReject, entries, DateTime.UtcNow);
+                    }
+
+                    if (remainingBefore <= 0 && remainingAfter > 0
+                        && @case.Status == CaseStatus.Published)
+                        reopenedCase = @case;
+                }
+            }
+
+            // إبلاغ جمهور طابور الحالة بإعادة الفتح عبر محرك
+            // الإشعارات الذكي وقواعده (سقف وهدوء وتجميع): اللي كان
+            // واقف في الطابور أو فاته الدور يعرف إن له فرصة تانية.
+            // الجمهور محفوظ من صفوف الطابور لغرض الإبلاغ ده بس.
+            if (reopenedCase is not null && queueRepository is not null)
+            {
+                var audienceIds = await queueRepository.GetAudienceDonorIdsAsync(reopenedCase.Id, ct);
+                foreach (var audienceId in audienceIds.Where(id => id != donation.DonorId))
+                {
+                    var audienceUser = await userRepository.GetByIdAsync(audienceId, ct);
+                    if (audienceUser is null)
+                        continue;
+                    var text = NotificationTemplates.CaseReopened(
+                        audienceUser.PreferredLanguage, reopenedCase.Title);
+                    var notification = new Notification(
+                        audienceUser.Id, text.Title, text.Message, reopenedCase.Id);
+                    await notificationRepository.AddAsync(notification, ct);
+                    audienceNotifications.Add(notification);
+
+                    await smartNotifications.NotifyAsync(
+                        notification, audienceUser.DeviceToken,
+                        new NotificationEventContext(
+                            PushNotificationData.CaseReopened,
+                            NotificationRecipientRelation.Follower,
+                            NotificationPriority.Social,
+                            EventKey: $"case_reopened:{donation.Id}:{reopenedCase.Id}",
+                            ExpiresAtUtc: DateTime.UtcNow.AddHours(24),
+                            NotificationsEnabled: audienceUser.NotificationsEnabled,
+                            IsExplicitFollower: true,
+                            Language: audienceUser.PreferredLanguage,
+                            SurfaceKey: $"case_reopened:{reopenedCase.Id}"),
+                        ct);
                 }
             }
 
@@ -119,6 +177,18 @@ public class RejectDonationCommandHandler(
                 // المبلغ بيتبعت مع الحدث عشان الشريط الطاير يكتب «تعهدك بـ500 اترفض»
                 await caseUpdateService.NotifyDonationRejectedAsync(
                     donation.CaseId, donation.Id, donation.RejectionReason, donation.DonorId, donation.Amount ?? 0);
+
+                foreach (var notification in audienceNotifications)
+                    await caseUpdateService.NotifyNotificationCreatedAsync(
+                        notification.UserId, notification.Id, notification.Title,
+                        notification.Message, notification.Type, notification.EventKey,
+                        notification.SurfaceKey, notification.CaseId);
+
+                if (reopenedCase is not null && queueNormalized is not null)
+                    await DonationQueueRules.PublishAsync(caseUpdateService,
+                        DonationQueueRules.BuildBroadcast(
+                            reopenedCase, pendingAfterReject, queueNormalized.Live, "case_reopened"),
+                        queueNormalized.NewlyActivated);
             }
             catch
             {

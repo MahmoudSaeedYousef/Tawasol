@@ -18,4 +18,7 @@ public record DonateToFundCommand(
     string? IdempotencyKey = null,
     // قناة الدفع المختارة قبل التحويل: إجبارية، ولازم تكون موجودة ومفعّلة،
     // ولقطتها الكاملة بتتسجل على التبرع للحكيم.
-    Guid? TransferMethodId = null) : IRequest<Result<Guid>>;
+    Guid? TransferMethodId = null,
+    // مكان الطابور لو شغال، وAlreadyPaid اختيار «أتممت الدفع بالفعل»
+    Guid? QueueEntryId = null,
+    bool AlreadyPaid = false) : IRequest<Result<Guid>>;

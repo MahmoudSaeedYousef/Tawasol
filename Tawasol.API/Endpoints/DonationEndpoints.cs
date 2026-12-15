@@ -65,6 +65,9 @@ public static class DonationEndpoints
                 string? purposeRaw = null;
                 Guid? transferMethodId = null;
                 var transferMethodInvalid = false;
+                Guid? queueEntryId = null;
+                var queueEntryIdInvalid = false;
+                var alreadyPaid = false;
                 FileModel? receipt = null;
 
                 // multipart لو فيه إيصال، أو JSON لو التبرع من غير إيصال (زي B121)
@@ -77,6 +80,8 @@ public static class DonationEndpoints
                     purposeRaw = form["purpose"].ToString();
                     transferMethodId = ParseTransferMethodId(
                         form["transferMethodId"].ToString(), out transferMethodInvalid);
+                    queueEntryId = ParseQueueEntryId(form["queueEntryId"].ToString(), out queueEntryIdInvalid);
+                    alreadyPaid = bool.TryParse(form["alreadyPaid"], out var paid) && paid;
 
                     // proofImage هو الاسم اللي الموبايل بيبعته (ونفس اسم /fund)،
                     // وreceipt اسم بديل مقبول. لو الاتنين موجودين، proofImage بيكسب.
@@ -91,6 +96,8 @@ public static class DonationEndpoints
                     amount = body?.Amount ?? 0;
                     purposeRaw = body?.Purpose;
                     transferMethodId = body?.TransferMethodId;
+                    queueEntryId = body?.QueueEntryId;
+                    alreadyPaid = body?.AlreadyPaid ?? false;
                 }
 
                 // بصمة تقنية (هاش) للسقف اليومي: العنوان، ومعرّف الجهاز لو الموبايل بعته
@@ -108,6 +115,12 @@ public static class DonationEndpoints
                             TransferMethodSelection.InvalidMessage),
                         statusCode: StatusCodes.Status400BadRequest);
 
+                if (queueEntryIdInvalid)
+                    return Results.Json(
+                        Result<GuestDonationResponseDto>.Failure(
+                            "QUEUE_ENTRY_INVALID", "معرّف مكان الطابور مش صالح."),
+                        statusCode: StatusCodes.Status400BadRequest);
+
                 if (!DonationPurposeParser.TryParse(purposeRaw, out var purpose))
                     return Results.Json(
                         Result<GuestDonationResponseDto>.Failure(
@@ -116,11 +129,13 @@ public static class DonationEndpoints
                         statusCode: StatusCodes.Status400BadRequest);
 
                 var idempotencyKey = request.Headers["Idempotency-Key"].FirstOrDefault();
+                var guestDeviceHash = GuestFingerprint.ComputeDevice(
+                    http.Request.Headers["X-Device-Id"].FirstOrDefault());
                 var result = receipt is null
                     ? await mediator.Send(new GuestDonateCommand(caseId, amount, fingerprint, idempotencyKey, purpose,
-                        transferMethodId), ct)
+                        transferMethodId, queueEntryId, alreadyPaid, guestDeviceHash), ct)
                     : await mediator.Send(new GuestDonateWithReceiptCommand(caseId, amount, fingerprint, receipt, idempotencyKey, purpose,
-                        transferMethodId), ct);
+                        transferMethodId, queueEntryId, alreadyPaid, guestDeviceHash), ct);
 
                 if (result.IsSuccess)
                     return Results.Ok(result);
@@ -131,6 +146,10 @@ public static class DonationEndpoints
                     GuestDonateCommandHandler.CaseNotFound =>
                         Results.Json(result, statusCode: StatusCodes.Status404NotFound),
                     GuestDonateCommandHandler.CaseNotOpen =>
+                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+                    "NOT_YOUR_TURN" =>
+                        Results.Json(result, statusCode: StatusCodes.Status409Conflict),
+                    "CASE_COMPLETED" =>
                         Results.Json(result, statusCode: StatusCodes.Status409Conflict),
                     GuestDonateCommandHandler.TooMany =>
                         Results.Json(result, statusCode: StatusCodes.Status429TooManyRequests),
@@ -301,8 +320,15 @@ public static class DonationEndpoints
                         TransferMethodSelection.InvalidError, TransferMethodSelection.InvalidMessage),
                     statusCode: StatusCodes.Status400BadRequest);
 
+            var queueEntryId = ParseQueueEntryId(form["queueEntryId"].ToString(), out var queueEntryIdInvalid);
+            var alreadyPaid = bool.TryParse(form["alreadyPaid"], out var paidFlag) && paidFlag;
+            if (queueEntryIdInvalid)
+                return Results.Json(
+                    Result<Guid>.Failure("QUEUE_ENTRY_INVALID", "معرّف مكان الطابور مش صالح."),
+                    statusCode: StatusCodes.Status400BadRequest);
+
             var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous, purpose, receiptModel,
-                request.Headers["Idempotency-Key"].FirstOrDefault(), transferMethodId);
+                request.Headers["Idempotency-Key"].FirstOrDefault(), transferMethodId, queueEntryId, alreadyPaid);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -373,8 +399,15 @@ public static class DonationEndpoints
                         TransferMethodSelection.InvalidError, TransferMethodSelection.InvalidMessage),
                     statusCode: StatusCodes.Status400BadRequest);
 
+            var queueEntryId = ParseQueueEntryId(form["queueEntryId"].ToString(), out var queueEntryIdInvalid);
+            var alreadyPaid = bool.TryParse(form["alreadyPaid"], out var paidFlag) && paidFlag;
+            if (queueEntryIdInvalid)
+                return Results.Json(
+                    Result<Guid>.Failure("QUEUE_ENTRY_INVALID", "معرّف مكان الطابور مش صالح."),
+                    statusCode: StatusCodes.Status400BadRequest);
+
             var command = new DonateToFundCommand(donorId, caseId, amount, fileModel, isAnonymous, purpose, receiptModel,
-                request.Headers["Idempotency-Key"].FirstOrDefault(), transferMethodId);
+                request.Headers["Idempotency-Key"].FirstOrDefault(), transferMethodId, queueEntryId, alreadyPaid);
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -602,6 +635,21 @@ public static class DonationEndpoints
     // قناة الدفع المختارة من الفورم: فاضية بتوصل للـhandler وبيترفض الطلب
     // بـTRANSFER_METHOD_REQUIRED، وموجودة بس مش Guid صالح = طلب غلط بيترفض
     // بـTRANSFER_METHOD_INVALID بدل ما يتسجل من غير قناة.
+    // مكان الطابور من الفورم: فاضي = تأكيد من غير مكان (مقبول فوق
+    // العتبة)، وموجود بس مش Guid صالح = طلب غلط بيترفض.
+    private static Guid? ParseQueueEntryId(string? raw, out bool invalid)
+    {
+        invalid = false;
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        if (Guid.TryParse(raw.Trim(), out var id) && id != Guid.Empty)
+            return id;
+
+        invalid = true;
+        return null;
+    }
+
     private static Guid? ParseTransferMethodId(string? raw, out bool invalid)
     {
         invalid = false;

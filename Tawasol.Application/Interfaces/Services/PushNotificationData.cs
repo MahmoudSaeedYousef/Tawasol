@@ -41,6 +41,8 @@ public static class PushNotificationData
     public const string IdentityRejected = "identity_rejected";
     public const string ReviewQueueHakim = "review_queue_hakim";
     public const string ReviewQueueResearcher = "review_queue_researcher";
+    // الحالة اتفتحت تاني بعد رفض التعهد اللي قفلها، لجمهور طابورها
+    public const string CaseReopened = "case_reopened";
 
     public const string TargetCase = "case";
     public const string TargetNotifications = "notifications";

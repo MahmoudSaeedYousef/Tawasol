@@ -26,7 +26,8 @@ public class DonateToFundCommandHandler(
     ICaseRepository caseRepository,
     IOptions<DonationOptions> donationOptions,
     IReviewQueueNotifier? reviewQueueNotifier = null,
-    ITransferMethodRepository? transferMethodRepository = null)
+    ITransferMethodRepository? transferMethodRepository = null,
+    IDonationQueueRepository? queueRepository = null)
     : IRequestHandler<DonateToFundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
@@ -53,9 +54,14 @@ public class DonateToFundCommandHandler(
         await unitOfWork.BeginTransactionAsync(ct);
 
         Case? @case = null;
+        DonationQueueConversion.Decision? decision = null;
+        DonationQueueRules.NormalizeResult? queueAfter = null;
+        var pendingBefore = 0m;
         try
         {
-            // التعهد على حالة: لازم تكون منشورة، والمبلغ بيتسجل متعهد بيه فوراً
+            // التعهد على حالة: نفس بوابة مسار التبرع المباشر بالحرف —
+            // قفل صف، متعهد بيه من التبرعات المعلقة، حجوزات حية بتخصم
+            // من المتاح، وفائض بالإيصال بدل الرفض لو المبلغ راح.
             if (request.CaseId.HasValue)
             {
                 @case = await caseRepository.GetByIdForUpdateAsync(request.CaseId.Value, ct);
@@ -65,17 +71,50 @@ public class DonateToFundCommandHandler(
                     return Result<Guid>.Failure("الحالة غير موجودة.");
                 }
 
-                if (@case.Status != CaseStatus.Published)
+                if (@case.IsAwaitingIdentity || !@case.IsPublished)
                 {
                     await unitOfWork.RollbackTransactionAsync(ct);
                     return Result<Guid>.Failure("لا يمكن التبرع إلا على حالة منشورة.");
                 }
 
-                @case.AddPledge(request.Amount);
+                pendingBefore = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
+                @case.SetPledgedAmount(pendingBefore);
+
+                decision = await DonationQueueConversion.EvaluateAsync(
+                    queueRepository, @case, request.Amount, request.QueueEntryId,
+                    request.DonorId, null, request.Receipt is not null, request.AlreadyPaid,
+                    pendingBefore, DateTime.UtcNow, ct);
+
+                if (!decision.Fits && !decision.IsSurplus)
+                {
+                    await unitOfWork.CommitTransactionAsync(ct);
+                    if (decision.Changed)
+                        await DonationQueueRules.PublishAsync(caseUpdateService,
+                            DonationQueueRules.BuildBroadcast(
+                                @case, pendingBefore, decision.LiveEntries, "queue_updated"),
+                            decision.NewlyActivated);
+
+                    return Result<Guid>.Failure(
+                        decision.ErrorCode ?? DonationQueueConversion.NotYourTurnCode,
+                        decision.ErrorMessage ?? DonationQueueConversion.NotYourTurnMessage);
+                }
+
+                if (decision.Fits)
+                    @case.AddPledge(request.Amount);
+            }
+            else if (request.QueueEntryId.HasValue)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<Guid>.Failure(
+                    DonationQueueConversion.QueueEntryInvalidCode,
+                    "مكان الطابور مربوط بحالة معينة، والتبرع العام مالوش طابور.");
             }
 
-            // الخزنة بتتحسب من الغرض ووجود الحالة، مش من العميل
-            var category = WalletRouting.For(request.Purpose, request.CaseId.HasValue);
+            var isSurplus = decision?.IsSurplus == true;
+
+            // الخزنة بتتحسب من الغرض ووجود الحالة، مش من العميل.
+            // الفائض من غير حالة فخزنته خزنة الغرض العام لحد قرار الحكيم.
+            var category = WalletRouting.For(request.Purpose, request.CaseId.HasValue && !isSurplus);
             var wallet = await walletRepository.GetByCategoryAsync(category, ct);
 
             if (wallet == null)
@@ -97,20 +136,29 @@ public class DonateToFundCommandHandler(
             var referenceCode = await DonationReferenceCodeFactory.NextAsync(donationRepository, ct);
 
             var donation = Donation.CreateFinancial(request.DonorId, request.Amount, proofUrl,
-                caseId: request.CaseId, walletId: wallet.Id,
+                caseId: isSurplus ? null : request.CaseId, walletId: wallet.Id,
                 isAnonymous: request.IsAnonymous, purpose: request.Purpose,
                 referenceCode: referenceCode);
 
             donation.RecordTransferMethod(transferMethod!);
 
-            // مهلة تأكيد التحويل بتبدأ من لحظة التعهد
             donation.SetIdempotencyKey(idempotencyKey);
-            donation.StartConfirmationWindow();
+
+            // مهلة تأكيد التحويل من لحظة التعهد، والفائض مالوش مهلة
+            if (!isSurplus)
+                donation.StartConfirmationWindow();
 
             if (receiptUrl != null)
                 donation.SetReceipt(request.DonorId, receiptUrl, request.Receipt!.ContentType, DateTime.UtcNow);
 
+            if (isSurplus)
+                donation.MarkAsSurplus(@case!.Id, decision!.SurplusReason!);
+
             await donationRepository.AddAsync(donation, ct);
+            if (@case is not null && decision is not null)
+                queueAfter = DonationQueueConversion.AfterPayment(
+                    @case, pendingBefore + (isSurplus ? 0m : request.Amount),
+                    decision, donation.Id, DateTime.UtcNow);
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
 
@@ -124,13 +172,29 @@ public class DonateToFundCommandHandler(
             if (reviewQueueNotifier is not null)
                 await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
-            if (@case is not null && @case.IsAwaitingConfirmation)
+            if (@case is not null && decision is not null && queueAfter is not null)
+            {
+                var pendingAfter = pendingBefore + (isSurplus ? 0m : request.Amount);
+                var suggested = DonationQueueRules.Remaining(@case, pendingAfter) <= 0
+                    ? await caseRepository.GetSuggestedOpenCaseAsync(@case.Id, ct)
+                    : null;
+                await DonationQueueRules.PublishAsync(caseUpdateService,
+                    DonationQueueRules.BuildBroadcast(@case, pendingAfter, queueAfter.Live,
+                        isSurplus ? "surplus_registered" : "payment_completed", suggested),
+                    queueAfter.NewlyActivated);
+            }
+
+            if (@case is not null && !isSurplus && @case.IsAwaitingConfirmation)
             {
                 await caseUpdateService.NotifyCaseAwaitingConfirmationAsync(
                     @case.Id, @case.PledgedAmount, @case.TargetAmount, @case.Title);
             }
 
-            return Result<Guid>.Success(donation.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
+            return Result<Guid>.Success(donation.Id, isSurplus
+                ? DonationQueueConversion.SurplusMessage(referenceCode, decision!.SurplusReason)
+                : @case is not null
+                    ? DonationQueueConversion.TemporaryPendingMessage
+                    : "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
         }
         catch (DomainException ex)
         {

@@ -1,4 +1,5 @@
 using MediatR;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Features.Notifications.Templates;
@@ -21,7 +22,8 @@ public class VerifyDonationCommandHandler(
     IUnitOfWork unitOfWork,
     IPointsService pointsService,
     ICaseUpdateService caseUpdateService,
-    IReviewQueueNotifier? reviewQueueNotifier = null)
+    IReviewQueueNotifier? reviewQueueNotifier = null,
+    IDonationQueueRepository? queueRepository = null)
     : IRequestHandler<VerifyDonationCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(VerifyDonationCommand request, CancellationToken ct)
@@ -47,6 +49,9 @@ public class VerifyDonationCommandHandler(
             // فالاعتماد بيترفض والمبلغ يفضل معلّق لحد ما الحكيم يرفضه أو
             // يتصرف في الفائض بقرار صريح.
             Case? @case = null;
+            var pledgedBeforeVerify = 0m;
+            DonationQueueRules.NormalizeResult? queueNormalized = null;
+            var pendingAfterVerify = 0m;
             if (donation.CaseId.HasValue)
             {
                 @case = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
@@ -65,6 +70,7 @@ public class VerifyDonationCommandHandler(
                 if (@case is not null)
                 {
                     var pledged = await donationRepository.SumPendingByCaseAsync(@case.Id, ct);
+                    pledgedBeforeVerify = pledged;
                     @case.SetPledgedAmount(pledged);
                 }
             }
@@ -157,6 +163,17 @@ public class VerifyDonationCommandHandler(
                         Language: donor.PreferredLanguage), ct);
             }
 
+            // طابور الدفع بعد التأكيد: لو الحالة اكتملت نهائياً
+            // الطابور بيتفك والمستنيين يعرفوا ويتوجّهوا لحالة تانية،
+            // ولو لسه فيها متبقي الدور بيتنقل للي مستني.
+            if (@case is not null && queueRepository is not null)
+            {
+                pendingAfterVerify = Math.Max(0m, pledgedBeforeVerify - (donation.Amount ?? 0));
+                var entries = await queueRepository.ListLiveByCaseAsync(@case.Id, ct);
+                queueNormalized = DonationQueueRules.Normalize(
+                    @case, pendingAfterVerify, entries, DateTime.UtcNow);
+            }
+
             // 🏁 اعتماد وحفظ كل العمليات دي في الداتابيز كـ كتلة واحدة
             await unitOfWork.CommitTransactionAsync(ct);
 
@@ -179,6 +196,21 @@ public class VerifyDonationCommandHandler(
             {
                 await caseUpdateService.NotifyCaseFulfilledAsync(
                     fulfilledCase.Id, fulfilledCase.FulfilledAt ?? DateTime.UtcNow, fulfilledCase.Title);
+            }
+
+            if (@case is not null && queueNormalized is not null && queueNormalized.Changed)
+            {
+                var suggested = @case.Status == CaseStatus.Fulfilled
+                    ? await caseRepository.GetSuggestedOpenCaseAsync(@case.Id, ct)
+                    : null;
+                await DonationQueueRules.PublishAsync(caseUpdateService,
+                    DonationQueueRules.BuildBroadcast(
+                        @case, pendingAfterVerify, queueNormalized.Live,
+                        "payment_confirmed", suggested,
+                        @case.Status == CaseStatus.Fulfilled
+                            ? "الحكيم أكّد الدفع والحالة اكتملت نهائياً. تقدر تكمل على حالة تانية مقترحة."
+                            : "الحكيم أكّد دفعاً على الحالة، وطابور الدفع اتحدّث."),
+                    queueNormalized.NewlyActivated);
             }
 
             await caseUpdateService.NotifyVillageStatsUpdatedAsync();

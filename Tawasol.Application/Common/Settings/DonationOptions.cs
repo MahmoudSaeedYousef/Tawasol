@@ -19,4 +19,5 @@ public class DonationOptions
     // من الموبايل (اللي مش بتبعت إيصال مع التعهد) ماتتكسرش، وبيتفتح لما
     // الموبايل الجديد ينزل.
     public bool RequireReceiptForCaseDonation { get; set; } = false;
+
 }

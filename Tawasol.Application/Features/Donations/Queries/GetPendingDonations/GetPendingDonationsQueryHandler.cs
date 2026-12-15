@@ -32,6 +32,14 @@ public class GetPendingDonationsQueryHandler(
                 caseTitle = @case?.Title;
             }
 
+            string? surplusCaseTitle = null;
+            if (donation.SurplusIntendedCaseId.HasValue)
+            {
+                var intended = await caseRepository.GetByIdAsync(
+                    donation.SurplusIntendedCaseId.Value, ct);
+                surplusCaseTitle = intended?.Title;
+            }
+
             dtos.Add(new PendingDonationDto
             {
                 Id = donation.Id,
@@ -56,6 +64,11 @@ public class GetPendingDonationsQueryHandler(
                 ExtendedAt = donation.ExtendedAt,
                 TransferMethodId = donation.TransferMethodId,
                 TransferMethodKind = donation.TransferMethodKind,
+                IsSurplus = donation.IsSurplus,
+                SurplusIntendedCaseId = donation.SurplusIntendedCaseId,
+                SurplusIntendedCaseTitle = surplusCaseTitle,
+                SurplusReason = donation.SurplusReason,
+                PaymentCode = donation.ReferenceCode,
                 TransferMethodNumber = donation.TransferMethodNumber,
                 TransferMethodRecipientName = donation.TransferMethodRecipientName,
                 TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction

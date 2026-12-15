@@ -48,6 +48,10 @@ public static class NotificationCategories
             case PushNotificationData.IdentityApproved:
             case PushNotificationData.IdentityRejected:
                 return NotificationCategory.Personal;
+            case PushNotificationData.CaseReopened:
+                // جمهور الطابور اختار يهتم بالحالة دي بنفسه، فإعادة
+                // فتحها إشعار عام يخضع لتفضيلات العام والسقف والهدوء
+                return NotificationCategory.General;
         }
 
         // نوع مش معروف: الأولوية هي الحكم، عشان حدث جديد ما يفلتش

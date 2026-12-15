@@ -108,6 +108,11 @@ public static class NotificationTemplates
                     "There's an update on your identity verification. Open Wasel to see the details.")
                 : new("تحديث على تأكيد الهوية",
                     "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.CaseReopened => en
+                ? new("A case reopened for donations",
+                    "A case you queued for reopened. Open Wasel to see the details.")
+                : new("حالة اتفتحت للتبرع تاني",
+                    "حالة كنت واقف في طابورها اتفتحت تاني، راجع التفاصيل داخل التطبيق."),
             PushNotificationData.ReviewQueueHakim => en
                 ? new("Hakim review queue",
                     "Items are waiting for your review. Open Wasel to see them.")
@@ -323,6 +328,13 @@ public static class NotificationTemplates
     public const string QueueFieldReports = "field_reports";
     public const string QueueIdentities = "identities";
     public const string QueueResearchRequests = "research_requests";
+
+    public static NotificationText CaseReopened(string? language, string? caseTitle) =>
+        En(language)
+            ? new("A case reopened for donations",
+                $"The case \u201c{caseTitle}\u201d reopened after the pledge that closed it was not confirmed. If you could not donate the first time, you have another chance now.")
+            : new("الحالة اتفتحت للتبرع تاني",
+                $"حالة «{caseTitle}» اتفتحت تاني بعد ما التعهد اللي كان قافلها ما اتأكدش. لو ما لحقتش تتبرع المرة اللي فاتت، عندك فرصة تانية دلوقتي.");
 
     public static string ReviewQueueTitle(bool hakimQueue, string? language) =>
         En(language)

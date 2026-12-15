@@ -155,7 +155,8 @@ public class PledgeFlowTests
         var result = await handler.Handle(Command(@case, 600m), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Errors!.Single());
+        Assert.Equal("AMOUNT_EXCEEDS_AVAILABLE", result.Errors!.Single());
+        Assert.Contains("المبلغ أكبر من المتبقي على الحالة", result.Message);
         Assert.Equal(0m, @case.PledgedAmount);
         donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
     }

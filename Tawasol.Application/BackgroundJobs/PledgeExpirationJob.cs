@@ -15,7 +15,7 @@ public class PledgeExpirationJob(
     IInKindDonationRepository inKindDonationRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     ICaseUpdateService caseUpdateService,
     IUnitOfWork unitOfWork,
     ILogger<PledgeExpirationJob> logger) : IInvocable
@@ -136,12 +136,16 @@ public class PledgeExpirationJob(
             logger.LogWarning(ex, "تعذر بث الإشعار {NotificationId} للمتبرع", notification.Id);
         }
 
-        // البوش بعد الحفظ: لو فشل، التذكير محفوظ والعلامة اتسجلت فمش هيتكرر
-        if (!string.IsNullOrEmpty(donor.DeviceToken))
-        {
-            await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
-                PushNotificationData.For(notification, PushNotificationData.PledgeReminder));
-        }
+        // التذكير الأخير حرج (ميعاد قرب يخلص) فيكسر الهدوء
+        // والسقف، والأول شخصي بيخضع لهما. القرار قبل أي إرسال.
+        await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+            new NotificationEventContext(
+                PushNotificationData.PledgeReminder,
+                NotificationRecipientRelation.Pledger,
+                isFinal ? NotificationPriority.Critical : NotificationPriority.Personal,
+                EventKey: $"{PushNotificationData.PledgeReminder}:{pledge.Id}:{(isFinal ? "final" : "first")}",
+                ExpiresAtUtc: pledge.CreatedAt.AddHours(CancellationHours),
+                NotificationsEnabled: donor.NotificationsEnabled), ct);
 
         logger.LogInformation("اتبعت تذكير {Kind} للتعهد {PledgeId} وفاضل {Hours} ساعة",
             isFinal ? "أخير" : "24 ساعة", pledge.Id, hoursLeft);
@@ -197,11 +201,13 @@ public class PledgeExpirationJob(
                 var notification = new Notification(donorId, title, message, owningCase?.Id);
                 await notificationRepository.AddAsync(notification, ct);
 
-                if (!string.IsNullOrEmpty(donor.DeviceToken))
-                {
-                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
-                    PushNotificationData.For(notification, PushNotificationData.PledgeExpired));
-                }
+                await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+                    new NotificationEventContext(
+                        PushNotificationData.PledgeExpired,
+                        NotificationRecipientRelation.Pledger,
+                        NotificationPriority.Personal,
+                        EventKey: $"{PushNotificationData.PledgeExpired}:{donation.Id}",
+                        NotificationsEnabled: donor.NotificationsEnabled), ct);
             }
 
             await unitOfWork.CommitTransactionAsync(ct);

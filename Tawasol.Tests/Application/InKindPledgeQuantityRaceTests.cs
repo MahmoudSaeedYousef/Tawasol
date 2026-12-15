@@ -61,12 +61,12 @@ public class InKindPledgeQuantityRaceTests
 
         public AcceptPledgeCommandHandler AcceptHandler() => new(
             InKind.Object, Items.Object, Cases.Object, Mock.Of<IUserRepository>(),
-            Mock.Of<INotificationRepository>(), Mock.Of<IFcmService>(),
+            Mock.Of<INotificationRepository>(), Mock.Of<ISmartNotificationService>(),
             Uow.Object, Mock.Of<ICaseUpdateService>());
 
         public RejectPledgeCommandHandler RejectHandler() => new(
             InKind.Object, Items.Object, Cases.Object, Mock.Of<IUserRepository>(),
-            Mock.Of<INotificationRepository>(), Mock.Of<IFcmService>(),
+            Mock.Of<INotificationRepository>(), Mock.Of<ISmartNotificationService>(),
             Uow.Object, Mock.Of<ICaseUpdateService>());
 
         public CancelPledgeInKindDonationCommandHandler CancelHandler() => new(

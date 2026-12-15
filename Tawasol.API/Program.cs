@@ -404,6 +404,7 @@ builder.Services.AddControllers()
 builder.Services.AddScheduler();
 builder.Services.AddTransient<PledgeExpirationJob>();
 builder.Services.AddTransient<DonationConfirmationExpiryJob>();
+builder.Services.AddTransient<NotificationDispatchJob>();
 builder.Services.AddTransient<LogCleanupJob>();
 builder.Services.AddTransient<PendingFileCleanupJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
@@ -501,6 +502,10 @@ app.Services.UseScheduler(scheduler =>
     // كل ساعة: تذكير أول عند ٤٨ ساعة، تذكير أخير في آخر ٦ ساعات، وتحرير عند ٧٢
     scheduler.Schedule<DonationConfirmationExpiryJob>()
              .Hourly();
+
+    // كل دقيقة: الإشعارات المؤجلة للهدوء والمجمعة بتتراجع وتتبعت
+    scheduler.Schedule<NotificationDispatchJob>()
+             .EveryMinute();
 
     // تنضيف جدول سجل الأخطاء مرة كل يوم (المساحة على السيرفر محدودة)
     scheduler.Schedule<LogCleanupJob>()

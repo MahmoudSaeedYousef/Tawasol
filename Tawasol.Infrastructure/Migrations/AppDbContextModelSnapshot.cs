@@ -648,6 +648,21 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("EventKey")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("GroupKey")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
                     b.Property<bool>("IsRead")
                         .HasColumnType("bit");
 
@@ -655,10 +670,29 @@ namespace Tawasol.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PushScheduledForUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PushSentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("PushState")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecipientRelation")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Type")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
@@ -667,7 +701,13 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasIndex("CaseId");
 
+                    b.HasIndex("PushState", "PushScheduledForUtc");
+
                     b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "EventKey");
+
+                    b.HasIndex("UserId", "GroupKey");
 
                     b.ToTable("Notifications");
                 });

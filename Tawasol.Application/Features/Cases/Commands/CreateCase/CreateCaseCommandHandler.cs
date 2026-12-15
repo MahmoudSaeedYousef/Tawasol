@@ -51,7 +51,7 @@ public class CreateCaseCommandHandler(
         var idempotencyKey = IdempotencyKey.Scope($"case:{request.CreatedBy}", request.IdempotencyKey);
         if (idempotencyKey != null
             && await caseRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existingCase)
-            return Result<CaseResponseDto>.Success(mapper.Map<CaseResponseDto>(existingCase));
+            return Result<CaseResponseDto>.Success(mapper.Map<CaseResponseDto>(winnerCase));
 
         Location? location = null;
         if (request.Latitude != 0 || request.Longitude != 0)
@@ -114,9 +114,9 @@ public class CreateCaseCommandHandler(
         }
         catch (Exception ex) when (idempotencyKey != null && IdempotencyKey.IsUniqueViolation(ex))
         {
-            var existingCase = await caseRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
-            if (existingCase != null)
-                return Result<CaseResponseDto>.Success(mapper.Map<CaseResponseDto>(existingCase));
+            var winnerCase = await caseRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
+            if (winnerCase != null)
+                return Result<CaseResponseDto>.Success(mapper.Map<CaseResponseDto>(winnerCase));
             throw;
         }
 

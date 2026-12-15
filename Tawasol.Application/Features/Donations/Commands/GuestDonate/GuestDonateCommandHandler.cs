@@ -59,7 +59,7 @@ public class GuestDonateCommandHandler(
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
             return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-                existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString()));
+                winner.Id, winner.ReferenceCode ?? string.Empty, winner.Status.ToString()));
 
         if (amount < settings.GuestMinAmount || amount > settings.GuestMaxAmount)
             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
@@ -178,10 +178,10 @@ public class GuestDonateCommandHandler(
         catch (Exception ex) when (idempotencyKey != null && IdempotencyKey.IsUniqueViolation(ex))
         {
             await unitOfWork.RollbackTransactionAsync(ct);
-            var existing = await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
-            if (existing != null)
+            var winner = await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
+            if (winner != null)
                 return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
-                    existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString()));
+                    winner.Id, winner.ReferenceCode ?? string.Empty, winner.Status.ToString()));
             throw;
         }
         catch

@@ -185,8 +185,13 @@ public class PledgeFlowTests
         inKind.Setup(r => r.GetByCaseItemIdAsync(item.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InKindDonation>());
 
+        var caseItems = new Mock<ICaseItemRepository>();
+        caseItems.Setup(r => r.GetByIdForUpdateAsync(item.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(item);
+
         var handler = new PledgeInKindDonationCommandHandler(
             caseRepository.Object,
+            caseItems.Object,
             inKind.Object,
             Mock.Of<IDonationRepository>(),
             Mock.Of<IUserRepository>(),

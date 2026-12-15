@@ -77,6 +77,20 @@ public class PledgeExpirationJob(
 
         var ct = CancellationToken.None;
 
+        // قفل البند ثم التعهد وإعادة قراءة الحالة: التذكير كان بيحدّث صف
+        // التعهد كله من نسخة قديمة، فممكن يكتب فوق قبول حصل في النص
+        // ويرجع التعهد معلّقاً. دلوقتي لو الحالة اتغيرت بنتخطى التذكير.
+        await unitOfWork.BeginTransactionAsync(ct);
+        await caseItemRepository.GetByIdForUpdateAsync(pledge.CaseItemId, ct);
+        var lockedPledge = await inKindDonationRepository.GetByIdForUpdateAsync(pledge.Id, ct);
+        if (lockedPledge == null || lockedPledge.Status != DonationStatus.Pending
+            || (isFinal ? lockedPledge.FinalReminderSentAt.HasValue : lockedPledge.ReminderSentAt.HasValue))
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            return;
+        }
+        pledge = lockedPledge;
+
         var item = await caseItemRepository.GetByIdAsync(pledge.CaseItemId, ct);
         var owningCase = item == null ? null : await caseItemRepository.GetCaseByItemIdAsync(item.Id, ct);
         var donor = await userRepository.GetByIdAsync(pledge.DonorId, ct);
@@ -86,7 +100,7 @@ public class PledgeExpirationJob(
             // مفيش مستخدم يتبعتله: بنعلّم التعهد عشان الجوب مايفضلش يحاول كل ساعة
             pledge.MarkReminderSent(isFinal);
             await inKindDonationRepository.Update(pledge, ct);
-            await unitOfWork.SaveChangesAsync(ct);
+            await unitOfWork.CommitTransactionAsync(ct);
             logger.LogWarning("متبرع التعهد {PledgeId} مش موجود، اتخطى التذكير", pledge.Id);
             return;
         }
@@ -110,7 +124,7 @@ public class PledgeExpirationJob(
 
         pledge.MarkReminderSent(isFinal);
         await inKindDonationRepository.Update(pledge, ct);
-        await unitOfWork.SaveChangesAsync(ct);
+        await unitOfWork.CommitTransactionAsync(ct);
 
         // الشاشة المفتوحة تعرف إن فيه إشعار جديد من غير refresh
         try
@@ -140,9 +154,22 @@ public class PledgeExpirationJob(
 
         try
         {
+            // قفل البند ثم التعهد وإعادة فحص الحالة جوه الترانزاكشن: تعهد
+            // اتقبل للتو ما يترفضش من الجوب، ونسخة قديمة ما تكتبش فوقه.
+            var item = await caseItemRepository.GetByIdForUpdateAsync(donation.CaseItemId, ct);
+
+            var locked = await inKindDonationRepository.GetByIdForUpdateAsync(donation.Id, ct);
+            if (locked == null || locked.Status != DonationStatus.Pending)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                logger.LogInformation(
+                    "تخطى انتهاء التعهد {PledgeId}: حالته اتغيرت قبل ما الجوب يقفله", donation.Id);
+                return;
+            }
+            donation = locked;
+
             // 🚀 التعهد المعلّق مابيحجزش كمية في البند من الأصل (الحجز بيحصل بعد
-            // قبول الحكيم)، فمفيش كمية نرجّعها هنا. بنجيب البند لاسمه في الإشعار بس.
-            var item = await caseItemRepository.GetByIdAsync(donation.CaseItemId, ct);
+            // قبول الحكيم)، فمفيش كمية نرجّعها هنا. البند لاسمه في الإشعار بس.
             if (item == null)
             {
                 logger.LogWarning($"Case item {donation.CaseItemId} not found for expired donation {donation.Id}");

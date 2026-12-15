@@ -35,6 +35,9 @@ public class ConfirmDeliveryPointsTests
             .Setup(r => r.GetByIdAsync(item.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(item);
         caseItemRepository
+            .Setup(r => r.GetByIdForUpdateAsync(item.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(item);
+        caseItemRepository
             .Setup(r => r.GetAllAsync(It.IsAny<Expression<Func<CaseItem, bool>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<CaseItem> { item });
 

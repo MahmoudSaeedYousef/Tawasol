@@ -41,6 +41,23 @@ public class User : IdentityUser<Guid>
         DeviceToken = token;
     }
 
+    // الخروج من جهاز: توكن الإشعارات بيتمسح عشان الجهاز ما يفضلش يستقبل
+    // إشعارات الحساب اللي صاحبه خرج منه (بمبالغ وأسباب رفض) لحد ما حساب
+    // تاني يسجّل توكنه. لو الجهاز اللي بيخرج بعت توكنه والمتخزن غيره
+    // (جهاز تاني سجّل بعده) بنسيب المتخزن: الخروج من جهاز ما يسكّتش التاني.
+    // من غير توكن مبعوت بنمسح على طول، الخصوصية قبل الإشعار، والجهاز
+    // التاني هيسجّل توكنه من جديد عند أول دخول.
+    public bool ClearDeviceToken(string? deviceToken = null)
+    {
+        if (DeviceToken == null) return false;
+        if (!string.IsNullOrWhiteSpace(deviceToken) &&
+            !string.Equals(DeviceToken, deviceToken.Trim(), StringComparison.Ordinal))
+            return false;
+
+        DeviceToken = null;
+        return true;
+    }
+
     // تعديل بيانات الحساب من لوحة الحكيم. رقم الموبايل هو اسم الدخول، فبيتغير معاه.
     public void UpdateProfile(string fullName, string phoneNumber)
     {

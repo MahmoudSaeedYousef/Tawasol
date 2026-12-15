@@ -10,6 +10,6 @@ public interface IIdentityService
         string? governorate = null, string? village = null);
     Task<Result<AuthResponseDto>> LoginAsync(string phoneNumber, string password);
     Task<Result<AuthResponseDto>> RefreshTokenAsync(string expiredToken, string refreshToken);
-    Task<Result<bool>> LogoutAsync(Guid userId, string refreshToken);
+    Task<Result<bool>> LogoutAsync(Guid userId, string refreshToken, string? deviceToken = null);
     Task<Result<bool>> ChangeRoleAsync(Guid userId, string role);
 }

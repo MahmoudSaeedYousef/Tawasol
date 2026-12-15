@@ -112,9 +112,10 @@ public class SmartNotificationService(
                 .Where(h => h.GroupKey == groupKey && h.PushSentAtUtc.HasValue)
                 .Select(h => h.PushSentAtUtc)
                 .Max(),
-            OperationalQueueCount = history.Count(h =>
-                h.PushState == NotificationPushState.Scheduled
-                && h.Priority == NotificationPriority.Operational) + 1,
+            OperationalQueueCount = context.OperationalQueueCount
+                ?? history.Count(h =>
+                    h.PushState == NotificationPushState.Scheduled
+                    && h.Priority == NotificationPriority.Operational) + 1,
             ExistingSameEventPriority = sameEventOtherRole?.Priority,
             ExistingSameEventRelation = sameEventOtherRole?.Relation,
             // الـpush ما بيطلعش إلا من العامل بعد الحفظ، فالنسخة

@@ -45,7 +45,9 @@ public class MissingNotificationCoverageTests
                 It.IsAny<NotificationEventContext>(), It.IsAny<CancellationToken>()))
             .Callback<Notification, string?, NotificationEventContext, CancellationToken>(
                 (_, _, context, _) => contexts.Add(context))
-            .ReturnsAsync((Tawasol.Application.Features.Notifications.Decision.NotificationDecision)null!);
+            .ReturnsAsync(new Tawasol.Application.Features.Notifications.Decision.NotificationDecision(
+                Tawasol.Application.Features.Notifications.Decision.NotificationDecisionOutcome.Grouped,
+                "test", null, "test"));
         return (smart, contexts);
     }
 
@@ -78,12 +80,14 @@ public class MissingNotificationCoverageTests
         Assert.Equal(donor.Id, notification.UserId);
         Assert.Contains("إيصال التحويل مش واضح", notification.Message);
 
-        // الـpush بيتحط في الـoutbox بنص عام آمن لشاشة القفل،
-        // والعامل الخلفي بيبعته بعد الحفظ.
         var context = Assert.Single(contexts);
         Assert.Equal("donation_rejected", context.Type);
+        Assert.Equal(NotificationRecipientRelation.Donor, context.Relation);
+        Assert.Equal(NotificationPriority.Personal, context.Priority);
         Assert.DoesNotContain("إيصال التحويل مش واضح", context.PushTitle + context.PushBody);
         Assert.DoesNotContain("500", context.PushTitle + context.PushBody);
+        Assert.Equal("notifications",
+            PushNotificationData.For(notification, context.Type)["target"]);
     }
 
     [Fact]
@@ -183,6 +187,8 @@ public class MissingNotificationCoverageTests
         Assert.Equal(user.Id, notification.UserId);
         var context = Assert.Single(contexts);
         Assert.Equal(approve ? "identity_approved" : "identity_rejected", context.Type);
+        Assert.Equal(NotificationRecipientRelation.AccountOwner, context.Relation);
+        Assert.Equal(NotificationPriority.Personal, context.Priority);
         if (!approve)
         {
             Assert.Contains("الصورة مش واضحة", notification.Message);
@@ -198,6 +204,7 @@ public class MissingNotificationCoverageTests
         public bool DualRole { get; set; }
         private readonly Dictionary<string, Notification> _existingByTitle = new();
         public List<Notification> Saved { get; } = new();
+        public List<NotificationEventContext> Pushes { get; } = new();
         public FakeTimeProvider Time { get; } =
             new(new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc)); // 12:00 القاهرة
 
@@ -245,9 +252,27 @@ public class MissingNotificationCoverageTests
                 })
                 .Returns(Task.CompletedTask);
 
+            var smart = new Mock<ISmartNotificationService>();
+            smart.Setup(s => s.NotifyAsync(
+                    It.IsAny<Notification>(), It.IsAny<string?>(),
+                    It.IsAny<NotificationEventContext>(), It.IsAny<CancellationToken>()))
+                .Callback<Notification, string?, NotificationEventContext, CancellationToken>(
+                    (notification, _, context, _) =>
+                    {
+                        Pushes.Add(context);
+                        notification.ApplyDecision(
+                            context.Type, context.Priority, context.Relation,
+                            "review_queue", context.EventKey ?? "review_queue",
+                            null, NotificationPushState.Scheduled, DateTime.UtcNow,
+                            "test", context.PushTitle, context.PushBody);
+                    })
+                .ReturnsAsync(new Tawasol.Application.Features.Notifications.Decision.NotificationDecision(
+                    Tawasol.Application.Features.Notifications.Decision.NotificationDecisionOutcome.Grouped,
+                    "test", null, "test"));
+
             return new ReviewQueueNotifier(
                 users.Object, notifications.Object, donations.Object, pledges.Object,
-                cases.Object, Mock.Of<ICaseUpdateService>(),
+                cases.Object, smart.Object, Mock.Of<ICaseUpdateService>(),
                 Mock.Of<IUnitOfWork>(), new ReviewQueuePushState(), Time,
                 Mock.Of<ILogger<ReviewQueueNotifier>>());
         }
@@ -276,6 +301,11 @@ public class MissingNotificationCoverageTests
         await notifier.RefreshHakimQueueAsync();
         Assert.Single(harness.Saved);
         Assert.Contains("5 تبرعات مالية بانتظار المراجعة", saved.Message);
+        var push = Assert.Single(harness.Pushes);
+        Assert.Equal("review_queue_hakim", push.Type);
+        Assert.Equal(NotificationRecipientRelation.Hakim, push.Relation);
+        Assert.Equal(NotificationPriority.Operational, push.Priority);
+        Assert.Equal(5, push.OperationalQueueCount);
         Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
         Assert.Contains("5 تبرعات", saved.PushBody);
 
@@ -328,6 +358,9 @@ public class MissingNotificationCoverageTests
         Assert.Equal(ReviewQueueNotifier.HakimQueueTitle, saved.Title);
         Assert.Contains("5 تبرعات مالية بانتظار المراجعة", saved.Message);
         Assert.Contains("3 طلبات بحث بانتظار الباحث", saved.Message);
+        var push = Assert.Single(harness.Pushes);
+        Assert.Equal("review_queue_hakim", push.Type);
+        Assert.Equal(8, push.OperationalQueueCount);
         Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
         Assert.Contains("5 تبرعات", saved.PushBody);
         Assert.Contains("3 طلبات بحث", saved.PushBody);

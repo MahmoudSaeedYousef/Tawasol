@@ -229,8 +229,17 @@ public class NotificationDispatchJob(
                 live.Count, user.PreferredLanguage)
             : NotificationTemplates.LockScreen(
                 representative.Type, user.PreferredLanguage);
-        var title = lockScreen.Title;
-        var body = lockScreen.Message;
+        // استثناء الطوابير العددي: نصها المحفوظ أعداد وفئات عامة
+        // بس، فبيطلع زي ما هو بدل صياغة القالب العامة.
+        var isReviewQueue = representative.Type is
+            PushNotificationData.ReviewQueueHakim
+            or PushNotificationData.ReviewQueueResearcher;
+        var title = isReviewQueue && live.Count == 1
+            ? representative.PushTitle ?? lockScreen.Title
+            : lockScreen.Title;
+        var body = isReviewQueue && live.Count == 1
+            ? representative.PushBody ?? lockScreen.Message
+            : lockScreen.Message;
         var deviceToken = user.DeviceToken!;
 
         FcmSendResult result;

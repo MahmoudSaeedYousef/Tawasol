@@ -143,6 +143,8 @@ public static class NotificationDecisionEngine
                 or PushNotificationData.DonationExpired or PushNotificationData.DonationRejected
                 or PushNotificationData.IdentityApproved or PushNotificationData.IdentityRejected
                 => NotificationPriority.Personal,
+            PushNotificationData.ReviewQueueHakim or PushNotificationData.ReviewQueueResearcher
+                => NotificationPriority.Operational,
             _ => NotificationPriority.Social
         };
 

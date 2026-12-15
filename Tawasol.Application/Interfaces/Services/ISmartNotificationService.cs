@@ -32,7 +32,8 @@ public sealed record NotificationEventContext(
     string? PushBody = null,
     // مفتاح بانر الرئيسية لنفس الحدث لو له مرشح بانر، لقمع
     // تكرار بادج الجرس مع البانر والشريط على الموبايل.
-    string? SurfaceKey = null);
+    string? SurfaceKey = null,
+    int? OperationalQueueCount = null);
 
 /// <summary>
 /// البوابة الوحيدة قبل أي push: كل مسارات الإرسال الحالية بتعدي

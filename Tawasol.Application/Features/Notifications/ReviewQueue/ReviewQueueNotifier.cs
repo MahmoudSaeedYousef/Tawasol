@@ -35,6 +35,7 @@ public class ReviewQueueNotifier(
     IDonationRepository donationRepository,
     IInKindDonationRepository inKindDonationRepository,
     ICaseRepository caseRepository,
+    ISmartNotificationService smartNotifications,
     ICaseUpdateService caseUpdateService,
     IUnitOfWork unitOfWork,
     ReviewQueuePushState pushState,
@@ -289,8 +290,6 @@ public class ReviewQueueNotifier(
         }
 
         if (snapshot.Total == 0 || notification is null) return;
-        if (string.IsNullOrEmpty(recipient.DeviceToken) || !recipient.NotificationsEnabled)
-            return;
 
         var (lastPushAt, lastTotal, pushesToday) = pushState.Read(recipient.Id, queueKey, nowUtc);
         // تفضيلات الحساب قبل الإرسال: كتم تصنيف الطوابير وهدوء
@@ -302,24 +301,33 @@ public class ReviewQueueNotifier(
                 recipient.IsNotificationCategoryEnabled(NotificationCategory.ReviewQueue)))
             return;
 
-        // push خارجي عددي بس: لا أسماء ولا مبالغ ولا أسباب على شاشة
-        // القفل. وده وحده اللي بيتحسب في سقف العشرة؛ المحفوظ والبادج
-        // وإشارة SignalR اللي فوق صامتين وبرّه الحساب.
-        // الإرسال مش من هنا: الصف بيتحط في الـoutbox مجدول مستحق
-        // دلوقتي، والعامل الخلفي بيبعت بعد الحفظ ويراجع السقف
-        // والهدوء على مستوى كل إشعارات المستخدم ويسجل المحاولة
-        // ويعيد بحدود لو فشلت. ذاكرة السياسة بتتسجل عند الجدولة
-        // عشان الـcooldown يمنع جدولة تانية لنفس الطابور.
-        notification.ApplyDecision(
-            pushType, NotificationPriority.Operational,
-            queueKey == HakimQueueKey
-                ? NotificationRecipientRelation.Hakim
-                : NotificationRecipientRelation.Researcher,
-            NotificationDecisionEngine.GroupKeyFor(pushType, null),
-            $"review_queue:{queueKey}:{recipient.Id}",
-            null, NotificationPushState.Scheduled, nowUtc,
-            "review_queue_due", title, message);
-        await unitOfWork.SaveChangesAsync(ct);
-        pushState.RecordPush(recipient.Id, queueKey, snapshot.Total, nowUtc);
+        // المستحق عند سياسة الطابور بيعدي على محرك القرار قبل أي
+        // push: تشغيلي للدور بعدّاد الطابور الحقيقي، بيحترم سقف
+        // العشرة على مستوى المستخدم كله والمنافسة والملخص،
+        // والمحرك يجمّعه أو يأجّله أو يبعته. النص عددي بس: لا
+        // أسماء ولا مبالغ ولا أسباب على شاشة القفل، والمحفوظ
+        // والبادج وSignalR صامتين وبرّه سقف العشرة.
+        var decision = await smartNotifications.NotifyAsync(
+            notification, recipient.DeviceToken,
+            new NotificationEventContext(
+                pushType,
+                queueKey == HakimQueueKey
+                    ? NotificationRecipientRelation.Hakim
+                    : NotificationRecipientRelation.Researcher,
+                NotificationPriority.Operational,
+                EventKey: $"{pushType}:{queueKey}",
+                NotificationsEnabled: recipient.NotificationsEnabled,
+                Language: recipient.PreferredLanguage,
+                PushTitle: title,
+                PushBody: message,
+                OperationalQueueCount: snapshot.Total), ct);
+
+        // اتبعت أو اتجدول: نسجّل عشان الـcooldown ما يعيدش القرار
+        // كل تحديث ويأجّل المستحق على طول. المحفوظ بس (سقف أو
+        // منافسة أو كتم) ما بيتسجلش، فيتراجع في الجوب الجاي.
+        if (decision.Outcome is NotificationDecisionOutcome.PushNow
+            or NotificationDecisionOutcome.Grouped
+            or NotificationDecisionOutcome.Deferred)
+            pushState.RecordPush(recipient.Id, queueKey, snapshot.Total, nowUtc);
     }
 }

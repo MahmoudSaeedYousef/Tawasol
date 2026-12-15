@@ -40,10 +40,16 @@ public class ModelSnapshotSyncTests
         var snapshotModel = context.GetService<IModelRuntimeInitializer>()
             .Initialize(((IMutableModel)context.GetService<IMigrationsAssembly>()
                 .ModelSnapshot!.Model).FinalizeModel());
+        var designTimeModelType = Type.GetType(
+            "Microsoft.EntityFrameworkCore.Infrastructure.IDesignTimeModel, Microsoft.EntityFrameworkCore")!;
+        var designTimeModel = (IModel)context.GetInfrastructure()
+            .GetService(designTimeModelType)!
+            .GetType().GetProperty("Model")!
+            .GetValue(context.GetInfrastructure().GetService(designTimeModelType))!;
         var differences = context.GetService<IMigrationsModelDiffer>()
             .GetDifferences(
                 snapshotModel.GetRelationalModel(),
-                context.Model.GetRelationalModel());
+                designTimeModel.GetRelationalModel());
 
         Assert.True(
             differences.Count == 0,

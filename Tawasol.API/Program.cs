@@ -15,8 +15,11 @@ using Serilog.Sinks.MSSqlServer;
 using Tawasol.API.Endpoints;
 using Tawasol.API.Health;
 using Tawasol.API.Middleware;
+using Tawasol.API.RateLimiting;
 using Tawasol.Application;
 using Tawasol.Application.BackgroundJobs;
+using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Infrastructure;
 using Tawasol.Infrastructure.Hubs;
@@ -183,25 +186,86 @@ var donationTrackLimit = builder.Configuration.GetValue<int?>("RateLimiting:Dona
 // إيصالات كتير في الدقيقة
 var donationReceiptLimit = builder.Configuration.GetValue<int?>("RateLimiting:DonationReceipt:PermitLimit") ?? 20;
 var donationReceiptWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:DonationReceipt:WindowSeconds") ?? 3600;
+// مسارات الدخول: حد منفصل لكل مسار، ومتقسم لكل عميل (العنوان + هاش رقم
+// الهاتف أو رمز التجديد) مش عدّاد واحد لكل المستخدمين. التسجيل هو مسار
+// التحقق برقم الهاتف (OTP بيتم في الموبايل عبر Firebase وبيوصل هنا رمز
+// التحقق)، فحدّه بالساعة. مفيش طابور: الزيادة بتاخد 429 على طول.
+var authLoginLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthLogin:PermitLimit") ?? 10;
+var authLoginWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthLogin:WindowSeconds") ?? 300;
+var authRegisterLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthRegister:PermitLimit") ?? 10;
+var authRegisterWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthRegister:WindowSeconds") ?? 3600;
+var authRefreshLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthRefresh:PermitLimit") ?? 30;
+var authRefreshWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthRefresh:WindowSeconds") ?? 300;
 
 builder.Services.AddRateLimiter(options =>
 {
-    // أي تجاوز بيرجع 429 (الافتراضي 503) ومعاه Retry-After بالثواني
+    // أي تجاوز بيرجع 429 (الافتراضي 503) ومعاه Retry-After بالثواني،
+    // وجسم بنفس شكل Result الموحد ورسالة عربية، عشان الموبايل يعرضها
+    // زي أي خطأ تاني بدل رد فاضي.
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.OnRejected = (context, _) =>
+    options.OnRejected = async (context, cancellationToken) =>
     {
-        context.HttpContext.Response.Headers.RetryAfter = rateLimitWindowSeconds.ToString();
+        var httpContext = context.HttpContext;
 
-        return ValueTask.CompletedTask;
+        // وقت الانتظار الحقيقي من العدّاد نفسه لو متاح، وإلا نافذة المسار
+        var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            : FallbackRetryAfterSeconds(httpContext.Request.Path);
+
+        httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        httpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString();
+        httpContext.Response.ContentType = "application/json; charset=utf-8";
+
+        var result = Result.Failure(
+            "محاولات كتير في وقت قصير. استنى شوية وحاول تاني.",
+            "تم تجاوز حد المحاولات");
+        var json = JsonSerializer.Serialize(result,
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+        await httpContext.Response.WriteAsync(json, cancellationToken);
     };
 
-    options.AddFixedWindowLimiter("fixed", opt =>
-    {
-        opt.PermitLimit = 10;
-        opt.Window = TimeSpan.FromSeconds(60);
-        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        opt.QueueLimit = 2;
-    });
+    int FallbackRetryAfterSeconds(PathString path) =>
+        path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase) ? authLoginWindowSeconds
+        : path.Equals("/api/auth/register", StringComparison.OrdinalIgnoreCase) ? authRegisterWindowSeconds
+        : path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase) ? authRefreshWindowSeconds
+        : rateLimitWindowSeconds;
+
+    // دخول: لكل عنوان + رقم هاتف لوحده، فمستخدمين ورا نفس عنوان الشبكة
+    // ما يزحموش بعض، وتخمين كلمة سر رقم معين من عنوان واحد بيتوقف.
+    options.AddPolicy("auth-login", context => RateLimitPartition.GetFixedWindowLimiter(
+        AuthPhoneKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authLoginLimit,
+            Window = TimeSpan.FromSeconds(authLoginWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
+    // تسجيل (ومعه التحقق برقم الهاتف): نفس التقسيم، وحد بالساعة لأن
+    // إنشاء الحساب مش حاجة بتتكرر كل دقيقة.
+    options.AddPolicy("auth-register", context => RateLimitPartition.GetFixedWindowLimiter(
+        AuthPhoneKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authRegisterLimit,
+            Window = TimeSpan.FromSeconds(authRegisterWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
+
+    // تجديد الجلسة: لكل عنوان + هاش رمز التجديد، ولو الرمز مش في الجسم
+    // بنرجع للمستخدم المسجل لو التوكن موجود، وإلا للعنوان بس.
+    options.AddPolicy("auth-refresh", context => RateLimitPartition.GetFixedWindowLimiter(
+        AuthRefreshKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authRefreshLimit,
+            Window = TimeSpan.FromSeconds(authRefreshWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
 
     // قراءة عامة: قايمة الحالات وتفاصيل الحالة وصفحة المشاركة
     options.AddPolicy("public-read", context => RateLimitPartition.GetFixedWindowLimiter(
@@ -273,11 +337,37 @@ builder.Services.AddRateLimiter(options =>
         }));
 });
 
-// مفتاح الحد: المستخدم المسجل لوحده، والزائر بعنوانه
+// مفتاح الحد: المستخدم المسجل لوحده، والزائر بعنوانه. ده بيشتغل بس لأن
+// وسيط الـrate limiter بقى بعد المصادقة في ترتيب الـmiddleware تحت،
+// فـcontext.User بيكون اتملّى من التوكن قبل ما المفتاح يتحسب.
 static string PublicClientKey(HttpContext context) =>
     context.User.Identity?.IsAuthenticated == true
         ? $"user:{context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "unknown"}"
         : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+
+// مفتاح الدخول/التسجيل: العنوان + هاش رقم الهاتف اللي الوسيط قرأه من
+// الجسم. لو الرقم مش متاح بنرجع للعنوان بس.
+static string AuthPhoneKey(HttpContext context) =>
+    AuthRateLimitKey.ForPhoneHash(
+        context.Connection.RemoteIpAddress?.ToString(),
+        context.Items.TryGetValue(AuthRateLimitKeyMiddleware.PhoneHashItemKey, out var phoneHash)
+            ? phoneHash as string
+            : null);
+
+// مفتاح التجديد: العنوان + هاش رمز التجديد، وإلا المستخدم المسجل،
+// وإلا العنوان بس.
+static string AuthRefreshKey(HttpContext context)
+{
+    var ip = context.Connection.RemoteIpAddress?.ToString();
+
+    if (context.Items.TryGetValue(AuthRateLimitKeyMiddleware.RefreshTokenHashItemKey, out var tokenHash) &&
+        tokenHash is string hash && !string.IsNullOrWhiteSpace(hash))
+        return AuthRateLimitKey.ForRefreshTokenHash(ip, hash);
+
+    return context.User.Identity?.IsAuthenticated == true
+        ? AuthRateLimitKey.ForUser(ip, context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value)
+        : AuthRateLimitKey.ForIp(ip);
+}
 
 // Health Checks
 builder.Services.AddHealthChecks()
@@ -386,10 +476,15 @@ if (movedUploads > 0)
 
 app.UseStaticFiles();
 app.UseCors("Default");
-app.UseRateLimiter();
 
+// المصادقة قبل حد المحاولات: تقسيم الحد حسب المستخدم المسجل ما بيشتغلش
+// إلا لو التوكن اتقرأ الأول. وسيط مفاتيح الدخول بيقرأ رقم الهاتف/رمز
+// التجديد من الجسم ويجهّز الهاش قبل ما العدّاد يتحسب.
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.UseMiddleware<AuthRateLimitKeyMiddleware>();
+app.UseRateLimiter();
 
 app.UseAntiforgery();
 

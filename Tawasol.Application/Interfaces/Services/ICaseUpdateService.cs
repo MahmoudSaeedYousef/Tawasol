@@ -36,8 +36,8 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyCaseDefaultImageChangedAsync(Guid caseId, Guid attachmentId, string? defaultImageUrl);
         Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null, string? title = null);
 
-        // لحظة نشر الحالة: بتروح لكل المستخدمين المسجّلين، ومفيش فيها أي بيانات
-        // شخصية، عشان كل الناس تعرف إن فيه حالة جديدة نزلت.
+        // لحظة نشر الحالة: حدث عام آمن بيروح لكل اتصال بما فيه الزائر،
+        // ومفيش فيه أي بيانات شخصية، عشان كل الناس تعرف إن فيه حالة جديدة.
         Task NotifyCasePublishedAsync(Guid caseId, string title);
         Task NotifyCaseReportSubmittedAsync(Guid caseId, Guid reportId, bool isUrgent, int photoCount, DateTime createdAt);
         Task NotifyCaseResearchRequestedAsync(Guid caseId, Guid requestedBy);

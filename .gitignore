@@ -8,3 +8,11 @@ wwwroot/uploads/
 App_Data/
 
 firebase-service-account.json
+
+# Local secrets / environment
+.env
+.env.*
+!/.env.example
+**/appsettings.Local.json
+**/dataSources.local.xml
+*.pfx

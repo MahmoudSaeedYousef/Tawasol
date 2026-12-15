@@ -455,6 +455,31 @@ public class Case
         return true;
     }
 
+    // مفاتيح ExtraDetails العامة اللي بتفضل بعد حذف حساب صاحب الحالة:
+    // نفس قائمة العرض العام في CaseVisibility (Application)، من غير اسم
+    // المستفيد. أي مفتاح تاني (تواصل، دخل، أرقام ملفات وقضايا) بيتمسح.
+    private static readonly HashSet<string> PublicExtraDetailKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "aidType", "familyMembers", "housingStatus", "HospitalName",
+        "TreatmentType", "InvoiceAmount", "DueDate", "SettlementAmount"
+    };
+
+    // حذف حساب صاحب الحالة: الحالة بتفضل كسجل مالي/تشغيلي للجنة
+    // (الهدف والمحصّل والبنود وإثبات التسليم)، لكن الاسم والتواصل
+    // بيتحجبوا إجبارياً، والتفاصيل الحساسة والموقع الدقيق بيتمسحوا.
+    // نص الحالة ومرفقاتها وتقاريرها سجل لجنة معتمد، وحذف بيانات
+    // المستفيد نفسه مسار منفصل عبر الدعم زي ما الشروط بتقول.
+    public void AnonymizeCreator()
+    {
+        HideName = true;
+        HideContact = true;
+        Location = null;
+        IdempotencyKey = null;
+        _extraDetails = _extraDetails
+            .Where(pair => PublicExtraDetailKeys.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+    }
+
     public void UpdateExtraDetails(Dictionary<string, string> details)
     {
         _extraDetails = details ?? throw new DomainException("Details cannot be null.");

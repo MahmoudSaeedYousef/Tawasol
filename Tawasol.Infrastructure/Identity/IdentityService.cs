@@ -89,8 +89,11 @@ public class IdentityService(
             return Result<AuthResponseDto>.Failure("Invalid phone number or password");
         }
 
-        // حساب معطّل من لوحة الحكيم ما يدخلش، حتى لو الباسورد سليم
-        if (!user.IsActive)
+        // حساب معطّل من لوحة الحكيم ما يدخلش، حتى لو الباسورد سليم.
+        // الاستثناء الوحيد: صاحب طلب حذف حساب قائم يقدر يدخل بكلمة
+        // السر أثناء فترة السماح عشان يلغي الطلب، والدخول ده مقيّد
+        // لمسار الحذف بس بوسيط الحماية في الـAPI، فمش استخدام عادي.
+        if (!user.IsActive && !CanEnterForDeletionCancellation(user))
         {
             return Result<AuthResponseDto>.Failure("الحساب موقوف. كلّم إدارة واصل.");
         }
@@ -143,7 +146,11 @@ public class IdentityService(
         }
 
         var user = await userManager.FindByIdAsync(userId.ToString());
-        if (user == null || !user.IsActive || await userManager.IsLockedOutAsync(user))
+        // تجديد جلسة إلغاء الحذف مسموح أثناء السماح زي الدخول بالظبط،
+        // والوسيط بيقيّد التوكن الجديد لمسار الحذف بس.
+        if (user == null
+            || (!user.IsActive && !CanEnterForDeletionCancellation(user))
+            || await userManager.IsLockedOutAsync(user))
             return Result<AuthResponseDto>.Failure("Invalid refresh token");
 
         // تجديد التوكن نشاط كمان: المستخدم فاتح التطبيق وبيستخدمه
@@ -198,6 +205,13 @@ public class IdentityService(
 
         return Result<bool>.Success(true);
     }
+
+    // دخول مقيّد أثناء فترة سماح حذف الحساب: طلب قائم وميعاد التنفيذ
+    // لسه ما جاش. بعد الميعاد أو التنفيذ مفيش دخول بأي شكل.
+    private static bool CanEnterForDeletionCancellation(User user) =>
+        user.IsDeletionPending
+        && user.ScheduledDeletionAt.HasValue
+        && DateTime.UtcNow < user.ScheduledDeletionAt.Value;
 
     private async Task<Result<AuthResponseDto>> GenerateAuthResponse(User user, IEnumerable<string> roles)
     {

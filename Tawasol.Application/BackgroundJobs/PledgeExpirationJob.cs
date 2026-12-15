@@ -139,7 +139,8 @@ public class PledgeExpirationJob(
         // البوش بعد الحفظ: لو فشل، التذكير محفوظ والعلامة اتسجلت فمش هيتكرر
         if (!string.IsNullOrEmpty(donor.DeviceToken))
         {
-            await fcmService.SendNotificationAsync(donor.DeviceToken, title, message);
+            await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
+                PushNotificationData.For(notification, PushNotificationData.PledgeReminder));
         }
 
         logger.LogInformation("اتبعت تذكير {Kind} للتعهد {PledgeId} وفاضل {Hours} ساعة",
@@ -198,7 +199,8 @@ public class PledgeExpirationJob(
 
                 if (!string.IsNullOrEmpty(donor.DeviceToken))
                 {
-                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message);
+                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
+                    PushNotificationData.For(notification, PushNotificationData.PledgeExpired));
                 }
             }
 

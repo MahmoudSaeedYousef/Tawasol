@@ -80,7 +80,8 @@ public class AcceptPledgeCommandHandler(
 
                 if (!string.IsNullOrEmpty(donor.DeviceToken))
                 {
-                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message);
+                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
+                    PushNotificationData.For(notification, PushNotificationData.PledgeAccepted));
                 }
             }
 

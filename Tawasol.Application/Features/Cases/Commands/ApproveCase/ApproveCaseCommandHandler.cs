@@ -52,7 +52,8 @@ public class ApproveCaseCommandHandler(
                 // إرسال الـ Push Notification عبر Firebase FCM في صمت
                 if (!string.IsNullOrEmpty(researcher.DeviceToken))
                 {
-                    await fcmService.SendNotificationAsync(researcher.DeviceToken, title, message);
+                    await fcmService.SendNotificationAsync(researcher.DeviceToken, title, message,
+                        PushNotificationData.For(notification, PushNotificationData.CasePublished));
                 }
             }
         }

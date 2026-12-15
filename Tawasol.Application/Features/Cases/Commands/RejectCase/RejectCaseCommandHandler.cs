@@ -42,7 +42,8 @@ public class RejectCaseCommandHandler(
 
             if (!string.IsNullOrEmpty(beneficiary.DeviceToken))
             {
-                await fcmService.SendNotificationAsync(beneficiary.DeviceToken, title, message);
+                await fcmService.SendNotificationAsync(beneficiary.DeviceToken, title, message,
+                    PushNotificationData.For(notification, PushNotificationData.CaseRejected));
             }
         }
 

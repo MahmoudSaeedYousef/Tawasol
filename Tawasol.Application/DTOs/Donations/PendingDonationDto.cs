@@ -17,9 +17,6 @@ public class PendingDonationDto
     // غرض التبرع زي ما المتبرع اختاره (زكاة/كفارة/صدقة...) عشان الحكيم
     // يعتمد وهو شايف التصنيف، مش «تبرع عام» وخلاص
     public string Purpose { get; set; } = string.Empty;
-    // غرض التبرع زي ما المتبرع اختاره (زكاة/كفارة/صدقة...) عشان الحكيم
-    // يعتمد وهو شايف التصنيف، مش «تبرع عام» وخلاص
-    public string Purpose { get; set; } = string.Empty;
     public Guid? CaseId { get; set; }
     public string? CaseTitle { get; set; }
     public string? ProofPictureUrl { get; set; }

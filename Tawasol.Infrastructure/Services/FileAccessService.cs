@@ -43,16 +43,27 @@ public class FileAccessService(AppDbContext context) : IFileAccessService
             return @case != null && CaseAccess.CanView(@case, userId, role);
         }
 
-        // صور التقارير الميدانية: الباحث صاحب التقرير بس
+        // صور التقارير الميدانية: صاحب التقرير، وصاحب الحالة، والباحث
+        // المسؤول عنها (الحالة في مراحل البحث) — نفس قاعدة نص التقرير.
+        // أي مستخدم عادي أو باحث مالوش علاقة بالحالة المنشورة مرفوض.
         var report = await context.Set<VerificationReportAttachment>().AsNoTracking()
             .Where(a => a.FilePath == stored)
             .Join(context.VerificationReports.AsNoTracking(),
                 a => a.VerificationReportId, r => r.Id,
-                (a, r) => new { r.ResearcherId })
+                (a, r) => new { r.ResearcherId, r.CaseId })
             .FirstOrDefaultAsync(ct);
 
         if (report != null)
-            return userId.HasValue && report.ResearcherId == userId.Value;
+        {
+            if (userId.HasValue && report.ResearcherId == userId.Value) return true;
+
+            var reportCase = await context.Cases.AsNoTracking()
+                .Include(c => c.VerificationReports)
+                .FirstOrDefaultAsync(c => c.Id == report.CaseId, ct);
+
+            return reportCase != null
+                && CaseVisibility.CanSeeSensitiveDetails(reportCase, userId, role);
+        }
 
         // إثبات تبرع مالي: صاحبه أو باحث
         var donationDonor = await context.Donations.AsNoTracking()

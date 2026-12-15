@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Tawasol.Application.Common.Realtime;
+using Tawasol.Application.Common.Security;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -52,16 +53,19 @@ namespace Tawasol.Infrastructure.Hubs
         private IEnumerable<string> Roles() =>
             Context.User?.FindAll(ClaimTypes.Role).Select(c => c.Value) ?? Enumerable.Empty<string>();
 
-        // المنشورة/المكتملة يشوفها أي مستخدم مسجّل؛ وغير كده الحكيم/الباحث أو صاحب الحالة
+        // نفس قواعد قراءة الحالة بالظبط: الموقوفة عن النشر للحكيم بس،
+        // والمستنية تأكيد هوية لصاحبها والحكيم، والباحث في نطاقه بس.
+        // قبل كده أي مسجل كان ينضم لمجموعة أي حالة منشورة حتى لو موقوفة
+        // عن النشر أو مستنية هوية، فيوصله أحداثها لحظياً.
         private bool CanView(Case @case)
         {
-            if (@case.Status is CaseStatus.Published or CaseStatus.Fulfilled)
-                return true;
+            var role = Context.User?.IsInRole(CaseAccess.HakimRole) == true ? CaseAccess.HakimRole
+                : Context.User?.IsInRole(CaseAccess.ResearcherRole) == true ? CaseAccess.ResearcherRole
+                : null;
+            Guid? userId = Guid.TryParse(Context.UserIdentifier, out var parsed) ? parsed : null;
 
-            if (Context.User?.IsInRole("Hakim") == true || Context.User?.IsInRole("Researcher") == true)
-                return true;
-
-            return Guid.TryParse(Context.UserIdentifier, out var userId) && @case.CreatedBy == userId;
+            if (!@case.IsPublished && !CaseAccess.IsHakim(role)) return false;
+            return CaseAccess.CanView(@case, userId, role);
         }
     }
 }

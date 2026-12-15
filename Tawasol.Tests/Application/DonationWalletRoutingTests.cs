@@ -45,7 +45,7 @@ public class DonationWalletRoutingTests
     {
         var walletRepository = new Mock<IWalletRepository>();
         walletRepository
-            .Setup(r => r.GetByCategoryAsync(It.IsAny<WalletCategory>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByCategoryForUpdateAsync(It.IsAny<WalletCategory>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Wallet(WalletCategory.ZakatFund));
         return walletRepository;
     }
@@ -65,7 +65,7 @@ public class DonationWalletRoutingTests
 
         Assert.True(result.IsSuccess);
         walletRepository.Verify(
-            r => r.GetByCategoryAsync(WalletCategory.ZakatFund, It.IsAny<CancellationToken>()), Times.Once);
+            r => r.GetByCategoryForUpdateAsync(WalletCategory.ZakatFund, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -83,6 +83,6 @@ public class DonationWalletRoutingTests
 
         Assert.True(result.IsSuccess);
         walletRepository.Verify(
-            r => r.GetByCategoryAsync(WalletCategory.CasesFund, It.IsAny<CancellationToken>()), Times.Once);
+            r => r.GetByCategoryForUpdateAsync(WalletCategory.CasesFund, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

@@ -38,7 +38,7 @@ public class VerifyDonationCommandHandlerTests
 
         var walletRepository = new Mock<IWalletRepository>();
         walletRepository
-            .Setup(r => r.GetByCategoryAsync(It.IsAny<WalletCategory>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByCategoryForUpdateAsync(It.IsAny<WalletCategory>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Wallet(WalletCategory.GeneralFund));
 
         var userRepository = new Mock<IUserRepository>();

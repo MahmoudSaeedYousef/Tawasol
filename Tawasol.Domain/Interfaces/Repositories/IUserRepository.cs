@@ -5,6 +5,11 @@ namespace Tawasol.Domain.Interfaces.Repositories;
 public interface IUserRepository
 {
     Task<User?> GetByIdAsync(Guid id, CancellationToken ct = default);
+
+    // قراءة بقفل صف المستخدم جوه transaction، لأي تعديل رصيد (نقاط أو
+    // عدادات): تعديلان متزامنان لنفس المستخدم بيتنفذوا واحد ورا التاني
+    // فمفيش تحديث بيضيع. اللي بيقفل أكتر من مستخدم يقفلهم بترتيب Id ثابت.
+    Task<User?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default);
     Task<List<User>> GetAllAsync(CancellationToken ct = default);
     Task<User?> GetByPhoneAsync(string phone, CancellationToken ct = default);
 

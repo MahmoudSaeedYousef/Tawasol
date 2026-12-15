@@ -20,7 +20,7 @@ public class PointsServiceTests
 
         var userRepository = new Mock<IUserRepository>();
         userRepository
-            .Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByIdForUpdateAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
 
         PointsTransaction? recorded = null;
@@ -54,7 +54,7 @@ public class PointsServiceTests
 
         var userRepository = new Mock<IUserRepository>();
         userRepository
-            .Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByIdForUpdateAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
 
         var ledger = new Mock<IPointsTransactionRepository>();
@@ -76,7 +76,7 @@ public class PointsServiceTests
     {
         var userRepository = new Mock<IUserRepository>();
         userRepository
-            .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByIdForUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((User?)null);
 
         var ledger = new Mock<IPointsTransactionRepository>();

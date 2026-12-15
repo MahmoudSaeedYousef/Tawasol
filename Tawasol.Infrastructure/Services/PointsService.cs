@@ -21,7 +21,11 @@ public class PointsService(
     {
         if (points <= 0) return false;
 
-        var user = await userRepository.GetByIdAsync(userId, ct);
+        // قفل صف المستخدم قبل تعديل الرصيد: منحتان متزامنتان لنفس
+        // المستخدم (اعتماد تبرع وتسليم مثلاً) بيتنفذوا واحدة ورا التانية،
+        // فالرصيد بيزيد بمجموع الاتنين والدفتر بيطابق الرصيد.
+        // الخدمة بتشتغل جوه transaction المستدعي دايماً.
+        var user = await userRepository.GetByIdForUpdateAsync(userId, ct);
         if (user == null) return false;
 
         user.AddPoints(points);

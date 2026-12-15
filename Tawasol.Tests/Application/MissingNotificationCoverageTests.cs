@@ -257,7 +257,15 @@ public class MissingNotificationCoverageTests
                     It.IsAny<Notification>(), It.IsAny<string?>(),
                     It.IsAny<NotificationEventContext>(), It.IsAny<CancellationToken>()))
                 .Callback<Notification, string?, NotificationEventContext, CancellationToken>(
-                    (_, _, context, _) => Pushes.Add(context))
+                    (notification, _, context, _) =>
+                    {
+                        Pushes.Add(context);
+                        notification.ApplyDecision(
+                            context.Type, context.Priority, context.Relation,
+                            "review_queue", context.EventKey ?? "review_queue",
+                            null, NotificationPushState.Scheduled, DateTime.UtcNow,
+                            "test", context.PushTitle, context.PushBody);
+                    })
                 .ReturnsAsync(new Tawasol.Application.Features.Notifications.Decision.NotificationDecision(
                     Tawasol.Application.Features.Notifications.Decision.NotificationDecisionOutcome.Grouped,
                     "test", null, "test"));
@@ -281,13 +289,14 @@ public class MissingNotificationCoverageTests
         var harness = new QueueHarness { PendingDonations = Donations(2) };
         var notifier = harness.Build();
 
-        // حدثين بس: محفوظ وبادج فورًا، وpush لسه لا
+        // حدثين بس: محفوظ وبادج فورًا، وpush لسه ما اتجدولش
         await notifier.RefreshHakimQueueAsync();
         var saved = Assert.Single(harness.Saved);
         Assert.Contains("2 تبرعات مالية بانتظار المراجعة", saved.Message);
-        Assert.Empty(harness.Pushes);
+        Assert.NotEqual(NotificationPushState.Scheduled, saved.PushState);
 
-        // الطابور وصل الحد: نفس الصف بيتحدّث عدديًا وpush مجمّع واحد
+        // الطابور وصل الحد: نفس الصف بيتحدّث عدديًا وpush مجمّع
+        // واحد بيتحط في الـoutbox للعامل الخلفي
         harness.PendingDonations = Donations(5);
         await notifier.RefreshHakimQueueAsync();
         Assert.Single(harness.Saved);
@@ -297,12 +306,15 @@ public class MissingNotificationCoverageTests
         Assert.Equal(NotificationRecipientRelation.Hakim, push.Relation);
         Assert.Equal(NotificationPriority.Operational, push.Priority);
         Assert.Equal(5, push.OperationalQueueCount);
+        Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
+        Assert.Contains("5 تبرعات", saved.PushBody);
 
-        // حدث كمان جوه الـcooldown: العدد بيتحدّث من غير push تاني
+        // حدث كمان جوه الـcooldown: العدد بيتحدّث في المحفوظ
+        // وفي نص الـpush المستني، من غير جدولة تانية
         harness.PendingDonations = Donations(6);
         await notifier.RefreshHakimQueueAsync();
         Assert.Contains("6 تبرعات مالية بانتظار المراجعة", saved.Message);
-        Assert.Single(harness.Pushes);
+        Assert.Contains("6 تبرعات", saved.PushBody);
     }
 
     [Fact]
@@ -313,13 +325,13 @@ public class MissingNotificationCoverageTests
         var notifier = harness.Build();
 
         await notifier.RefreshHakimQueueAsync();
-        Assert.Single(harness.Saved);
-        Assert.Empty(harness.Pushes);
+        var saved = Assert.Single(harness.Saved);
+        Assert.NotEqual(NotificationPushState.Scheduled, saved.PushState);
 
-        // الصبح بعد الهدوء الجوب بيوصّل المستحق من غير حدث جديد
+        // الصبح بعد الهدوء الجوب بيجدول المستحق من غير حدث جديد
         harness.Time.UtcNow = new DateTime(2026, 12, 16, 6, 30, 0, DateTimeKind.Utc); // 08:30 القاهرة
         await notifier.RefreshHakimQueueAsync();
-        Assert.Single(harness.Pushes);
+        Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
     }
 
     [Fact]
@@ -349,6 +361,9 @@ public class MissingNotificationCoverageTests
         var push = Assert.Single(harness.Pushes);
         Assert.Equal("review_queue_hakim", push.Type);
         Assert.Equal(8, push.OperationalQueueCount);
+        Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
+        Assert.Contains("5 تبرعات", saved.PushBody);
+        Assert.Contains("3 طلبات بحث", saved.PushBody);
     }
 
     [Fact]
@@ -364,11 +379,12 @@ public class MissingNotificationCoverageTests
             harness.PendingDonations = Donations(2 + i % 3); // 2 ثم 3 ثم 4...
             await notifier.RefreshHakimQueueAsync();
         }
-        Assert.Empty(harness.Pushes);
+        var saved = Assert.Single(harness.Saved);
+        Assert.NotEqual(NotificationPushState.Scheduled, saved.PushState);
 
         harness.PendingDonations = Donations(5);
         await notifier.RefreshHakimQueueAsync();
-        Assert.Single(harness.Pushes);
+        Assert.Equal(NotificationPushState.Scheduled, saved.PushState);
     }
 
     [Fact]
@@ -422,6 +438,6 @@ public class MissingNotificationCoverageTests
         var saved = Assert.Single(harness.Saved);
         Assert.Equal(ReviewQueueNotifier.ResearcherQueueTitle, saved.Title);
         Assert.Contains("1 طلبات بحث بانتظار الباحث", saved.Message);
-        Assert.Empty(harness.Pushes);
+        Assert.NotEqual(NotificationPushState.Scheduled, saved.PushState);
     }
 }

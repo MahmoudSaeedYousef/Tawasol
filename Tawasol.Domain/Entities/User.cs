@@ -17,6 +17,10 @@ public class User : IdentityUser<Guid>
     // مفعّل، والحسابات القديمة بتاخد true من الـmigration.
     public bool NotificationsEnabled { get; private set; } = true;
 
+    // لغة الواجهة المحفوظة على الحساب (ar افتراضيًا أو en): الموبايل
+    // بيزامنها مع اختيار الإعدادات، ونصوص الإشعارات بتتكتب بيها.
+    // الحسابات القديمة بتاخد ar من الـmigration لحد أول مزامنة.
+    public string PreferredLanguage { get; private set; } = UserLanguage.Arabic;
     // تفضيلات الإشعارات المفصلة على الحساب: كتم لكل تصنيف، ساعات
     // هدوء بيختارها المستخدم (الافتراضي 12 بالليل ل8 الصبح بتوقيت
     // القاهرة، وبداية = نهاية معناها الهدوء مقفول)، وفوري أو ملخص.
@@ -63,6 +67,12 @@ public class User : IdentityUser<Guid>
     public void SetNotificationsEnabled(bool enabled)
     {
         NotificationsEnabled = enabled;
+    }
+
+    // أي قيمة مش معروفة بتتطبيع للعربي، فاللغة المحفوظة دايمًا ar أو en.
+    public void SetPreferredLanguage(string? language)
+    {
+        PreferredLanguage = UserLanguage.Normalize(language);
     }
 
     // التصنيف ده مسموح له push؟ الحرج دايمًا أيوه من ناحية التصنيف،

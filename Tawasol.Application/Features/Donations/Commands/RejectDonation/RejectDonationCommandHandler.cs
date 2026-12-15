@@ -1,6 +1,8 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -72,56 +74,56 @@ public class RejectDonationCommandHandler(
                 donor = await userRepository.GetByIdAsync(donation.DonorId.Value, ct);
                 if (donor is not null)
                 {
-                    var reason = string.IsNullOrWhiteSpace(donation.RejectionReason)
-                        ? "راجع تفاصيل التبرع داخل التطبيق."
-                        : $"سبب الرفض: {donation.RejectionReason}";
+                    var text = NotificationTemplates.DonationRejected(
+                        donor.PreferredLanguage, donation.RejectionReason);
                     donorNotification = new Notification(
-                        donor.Id, "تم رفض تبرعك", reason, donation.CaseId);
+                        donor.Id, text.Title, text.Message, donation.CaseId);
                     await notificationRepository.AddAsync(donorNotification, ct);
-                }
-            }
 
-            await unitOfWork.SaveChangesAsync(ct);
-            await unitOfWork.CommitTransactionAsync(ct);
-
-            // الـpush والبث بعد الـcommit بس، وفشلهم ما يرجعش رفض اتحفظ:
-            // الإشعار المحفوظ موجود وهيبان أول ما المتبرع يفتح التطبيق.
-            if (donorNotification is not null && donor is not null)
-            {
-                try
-                {
-                    // بقرار المحرك وتفضيلات المتبرع: كتم الشخصي
-                    // أو الهدوء أو الملخص أو سقف العشرة بيحكموه،
-                    // ونص القفل عام من غير سبب ولا مبلغ.
+                    // قرار المحرك بيتسجل على صف الـoutbox جوه نفس
+                    // الترانزاكشن، ونص الـpush عام من غير سبب ولا
+                    // مبلغ. الإرسال من العامل الخلفي بعد الـcommit
+                    // بس، فمفيش push عن رفض ما اتحفظش.
                     await smartNotifications.NotifyAsync(
                         donorNotification, donor.DeviceToken,
                         new NotificationEventContext(
                             PushNotificationData.DonationRejected,
                             NotificationRecipientRelation.Donor,
                             NotificationPriority.Personal,
-                            EventKey: $"{PushNotificationData.DonationRejected}:{donation.Id}",
+                            EventKey: $"donation_rejected:{donation.Id}",
                             NotificationsEnabled: donor.NotificationsEnabled,
-                            PushTitle: "تحديث على تبرعك",
-                            PushBody: "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
+                            Language: donor.PreferredLanguage),
                         ct);
-
-                    await caseUpdateService.NotifyNotificationCreatedAsync(
-                        donorNotification.UserId, donorNotification.Id,
-                        donorNotification.Title, donorNotification.Message);
-                }
-                catch
-                {
-                    // الإشعار المحفوظ هو الأصل، والتنبيه طرفي
                 }
             }
 
-            // الطابور نقص واحد: العدد المجمّع عند الحكيم يتحدّث على طول
-            if (reviewQueueNotifier is not null)
-                await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
+            await unitOfWork.SaveChangesAsync(ct);
+            await unitOfWork.CommitTransactionAsync(ct);
 
-            // المبلغ بيتبعت مع الحدث عشان الشريط الطاير يكتب «تعهدك بـ500 اترفض»
-            await caseUpdateService.NotifyDonationRejectedAsync(
-                donation.CaseId, donation.Id, donation.RejectionReason, donation.DonorId, donation.Amount ?? 0);
+            // البث بعد الـcommit بس، وفشله ما يرجعش رفض اتحفظ:
+            // الإشعار المحفوظ موجود وهيبان أول ما المتبرع يفتح التطبيق،
+            // والـpush في الـoutbox هيتبعت من العامل الخلفي.
+            try
+            {
+                if (donorNotification is not null)
+                    await caseUpdateService.NotifyNotificationCreatedAsync(
+                        donorNotification.UserId, donorNotification.Id,
+                        donorNotification.Title, donorNotification.Message,
+                        donorNotification.Type, donorNotification.EventKey,
+                        donorNotification.SurfaceKey, donorNotification.CaseId);
+
+                // الطابور نقص واحد: العدد المجمّع عند الحكيم يتحدّث على طول
+                if (reviewQueueNotifier is not null)
+                    await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
+
+                // المبلغ بيتبعت مع الحدث عشان الشريط الطاير يكتب «تعهدك بـ500 اترفض»
+                await caseUpdateService.NotifyDonationRejectedAsync(
+                    donation.CaseId, donation.Id, donation.RejectionReason, donation.DonorId, donation.Amount ?? 0);
+            }
+            catch
+            {
+                // الإشعار المحفوظ هو الأصل، والبث طرفي
+            }
 
             return Result<bool>.Success(true, "تم رفض التعهد، والمبلغ رجع للمتبقي.");
         }

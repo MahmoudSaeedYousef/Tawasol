@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -137,10 +138,10 @@ public class VerifyDonationCommandHandler(
                 }
 
                 // تسجيل الإشعار في الأرشيف المحلي للتطبيق
-                var title = "تم تأكيد تبرعك بنجاح! 🎉";
-                var message = $"شكراً لك! تم استلام تبرعك بقيمة {donation.Amount} جنيه، وإضافة {points} نقطة أثر إلى حسابك.";
-                
-                var notification = new Notification(donor.Id, title, message, donation.CaseId);
+                var text = NotificationTemplates.DonationVerified(
+                    donor.PreferredLanguage, donation.Amount, points);
+
+                var notification = new Notification(donor.Id, text.Title, text.Message, donation.CaseId);
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 
@@ -151,7 +152,9 @@ public class VerifyDonationCommandHandler(
                         NotificationRecipientRelation.Donor,
                         NotificationPriority.Personal,
                         EventKey: $"{PushNotificationData.DonationVerified}:{donation.Id}",
-                        NotificationsEnabled: donor.NotificationsEnabled), ct);
+                        SurfaceKey: $"result:{donation.Id}",
+                        NotificationsEnabled: donor.NotificationsEnabled,
+                        Language: donor.PreferredLanguage), ct);
             }
 
             // 🏁 اعتماد وحفظ كل العمليات دي في الداتابيز كـ كتلة واحدة
@@ -162,7 +165,9 @@ public class VerifyDonationCommandHandler(
             {
                 await caseUpdateService.NotifyNotificationCreatedAsync(
                     createdNotification.UserId, createdNotification.Id,
-                    createdNotification.Title, createdNotification.Message);
+                    createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
             }
 
             await caseUpdateService.NotifyDonationVerifiedAsync(

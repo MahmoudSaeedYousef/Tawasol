@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Notifications.Decision;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -10,7 +11,9 @@ using Tawasol.Domain.Interfaces.Repositories;
 namespace Tawasol.Application.Features.Notifications.ReviewQueue;
 
 /// <summary>
-/// تنفيذ تغطية طوابير المراجعة. بيتنادى بعد حفظ العملية الأصلية (أو من
+/// تنفيذ تغطية طوابير المراجعة. الـpush المجمّع بيتحط في الـoutbox
+/// على صف الطابور نفسه وبيتبعت من العامل الخلفي بعد الحفظ، فبيتسجل
+/// ويتقاس ويتعاد بحدود زي أي push. بيتنادى بعد حفظ العملية الأصلية (أو من
 /// الجوب الدوري)، وبيعيد حساب الطابور من البيانات نفسها بدل ما يثق في
 /// حدث واحد: كده العدد اللي في الإشعار هو الطابور الحقيقي دايمًا،
 /// والقرارات اللي بتنقّص الطابور بتتصلح في نفس التحديث أو في الجوب.
@@ -39,8 +42,10 @@ public class ReviewQueueNotifier(
     TimeProvider timeProvider,
     ILogger<ReviewQueueNotifier> logger) : IReviewQueueNotifier
 {
-    public const string HakimQueueTitle = "طابور مراجعة الحكيم";
-    public const string ResearcherQueueTitle = "طلبات بحث مستنية";
+    // العنوان العربي ثابت هنا للتوافق، والنص الفعلي بلغة كل مستلم
+    // بيتبني من القوالب المركزية.
+    public const string HakimQueueTitle = NotificationTemplates.HakimQueueTitle;
+    public const string ResearcherQueueTitle = NotificationTemplates.ResearcherQueueTitle;
 
     private const string HakimQueueKey = "hakim";
     private const string ResearcherQueueKey = "researcher";
@@ -59,16 +64,16 @@ public class ReviewQueueNotifier(
             var hakimOnly = hakims.Where(u => !researcherIds.Contains(u.Id)).ToList();
             var dualRole = hakims.Where(u => researcherIds.Contains(u.Id)).ToList();
 
-            await ApplyAsync(hakimOnly, HakimQueueKey, HakimQueueTitle,
+            await ApplyAsync(hakimOnly, HakimQueueKey, hakimQueue: true,
                 PushNotificationData.ReviewQueueHakim, snapshot, ct);
 
             if (dualRole.Count > 0)
             {
                 var combined = Combine(snapshot, await BuildResearcherSnapshotAsync(ct));
-                await ApplyAsync(dualRole, HakimQueueKey, HakimQueueTitle,
+                await ApplyAsync(dualRole, HakimQueueKey, hakimQueue: true,
                     PushNotificationData.ReviewQueueHakim, combined, ct);
                 // أي صف باحث قديم عندهم بيتمسح من البادج: المدمج هو الوحيد
-                await ApplyAsync(dualRole, ResearcherQueueKey, ResearcherQueueTitle,
+                await ApplyAsync(dualRole, ResearcherQueueKey, hakimQueue: false,
                     PushNotificationData.ReviewQueueResearcher,
                     ReviewQueueSnapshot.Empty, ct);
             }
@@ -92,7 +97,7 @@ public class ReviewQueueNotifier(
             var researcherOnly = researchers.Where(u => !hakimIds.Contains(u.Id)).ToList();
             var dualRole = researchers.Where(u => hakimIds.Contains(u.Id)).ToList();
 
-            await ApplyAsync(researcherOnly, ResearcherQueueKey, ResearcherQueueTitle,
+            await ApplyAsync(researcherOnly, ResearcherQueueKey, hakimQueue: false,
                 PushNotificationData.ReviewQueueResearcher, snapshot, ct);
 
             if (dualRole.Count > 0)
@@ -100,9 +105,9 @@ public class ReviewQueueNotifier(
                 // نفس الدمج من الناحية التانية: طلب بحث جديد ما يعملش
                 // إشعار باحث منفصل للي هو حكيم أصلًا، بيحدّث المدمج بس.
                 var combined = Combine(await BuildHakimSnapshotAsync(ct), snapshot);
-                await ApplyAsync(dualRole, HakimQueueKey, HakimQueueTitle,
+                await ApplyAsync(dualRole, HakimQueueKey, hakimQueue: true,
                     PushNotificationData.ReviewQueueHakim, combined, ct);
-                await ApplyAsync(dualRole, ResearcherQueueKey, ResearcherQueueTitle,
+                await ApplyAsync(dualRole, ResearcherQueueKey, hakimQueue: false,
                     PushNotificationData.ReviewQueueResearcher,
                     ReviewQueueSnapshot.Empty, ct);
             }
@@ -157,12 +162,12 @@ public class ReviewQueueNotifier(
 
         return new ReviewQueueSnapshot(new[]
         {
-            ("تبرعات مالية بانتظار المراجعة", donations.Count),
-            ("تعهدات عينية بانتظار المراجعة", pendingPledges.Count),
-            ("إثباتات تسليم بانتظار التأكيد", pendingProofs.Count),
-            ("حالات جديدة بانتظار المراجعة", newCases.Count),
-            ("تقارير ميدانية بانتظار القرار", researchedCases.Count),
-            ("هويات بانتظار المراجعة", identities.Count),
+            (NotificationTemplates.QueueFinancialDonations, donations.Count),
+            (NotificationTemplates.QueueInKindPledges, pendingPledges.Count),
+            (NotificationTemplates.QueueDeliveryProofs, pendingProofs.Count),
+            (NotificationTemplates.QueueNewCases, newCases.Count),
+            (NotificationTemplates.QueueFieldReports, researchedCases.Count),
+            (NotificationTemplates.QueueIdentities, identities.Count),
         }, oldest);
     }
 
@@ -173,7 +178,7 @@ public class ReviewQueueNotifier(
 
         return new ReviewQueueSnapshot(new[]
         {
-            ("طلبات بحث بانتظار الباحث", researchRequests.Count),
+            (NotificationTemplates.QueueResearchRequests, researchRequests.Count),
         }, Oldest(researchRequests.Select(c => (DateTime?)c.CreatedAt)));
     }
 
@@ -186,7 +191,7 @@ public class ReviewQueueNotifier(
     private async Task ApplyAsync(
         IReadOnlyList<User> recipients,
         string queueKey,
-        string title,
+        bool hakimQueue,
         string pushType,
         ReviewQueueSnapshot snapshot,
         CancellationToken ct)
@@ -195,7 +200,7 @@ public class ReviewQueueNotifier(
         {
             try
             {
-                await ApplyToRecipientAsync(recipient, queueKey, title, pushType, snapshot, ct);
+                await ApplyToRecipientAsync(recipient, queueKey, hakimQueue, pushType, snapshot, ct);
             }
             catch (Exception ex)
             {
@@ -208,15 +213,28 @@ public class ReviewQueueNotifier(
     private async Task ApplyToRecipientAsync(
         User recipient,
         string queueKey,
-        string title,
+        bool hakimQueue,
         string pushType,
         ReviewQueueSnapshot snapshot,
         CancellationToken ct)
     {
         var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
-        var message = snapshot.ToNumericMessage();
+        // العنوان والنص بلغة المستلم المحفوظة. الصف القائم ممكن يكون
+        // اتكتب بلغة تانية قبل ما يبدّل لغته، فبندور بالعنوانين عشان
+        // ما يتفتحش صف تاني لنفس الطابور.
+        var title = NotificationTemplates.ReviewQueueTitle(
+            hakimQueue, recipient.PreferredLanguage);
+        var message = snapshot.ToNumericMessage(recipient.PreferredLanguage);
         var existing = await notificationRepository.GetLatestUnreadByTitleAsync(
             recipient.Id, title, ct);
+        if (existing is null)
+        {
+            var otherTitle = NotificationTemplates.ReviewQueueTitle(
+                hakimQueue,
+                recipient.PreferredLanguage == "en" ? "ar" : "en");
+            existing = await notificationRepository.GetLatestUnreadByTitleAsync(
+                recipient.Id, otherTitle, ct);
+        }
 
         Notification? notification = existing;
         var changed = false;
@@ -224,8 +242,12 @@ public class ReviewQueueNotifier(
         if (snapshot.Total == 0)
         {
             if (existing is null) return;
-            existing.UpdateMessage(message);
+            existing.UpdateContent(title, message);
             existing.MarkAsRead();
+            // الطابور فضي: أي push مستني في الـoutbox يتلغي،
+            // تنبيه عن شغل خلص إزعاج على الفاضي.
+            if (existing.PushState == NotificationPushState.Scheduled)
+                existing.MarkPushCancelled("queue_empty");
             changed = true;
         }
         else if (existing is null)
@@ -234,9 +256,25 @@ public class ReviewQueueNotifier(
             await notificationRepository.AddAsync(notification, ct);
             changed = true;
         }
-        else if (existing.Message != message)
+        else if (existing.Title != title || existing.Message != message)
         {
-            existing.UpdateMessage(message);
+            existing.UpdateContent(title, message);
+            changed = true;
+        }
+
+        // صف مجدول في الـoutbox وعدده اتغير: نص الـpush المستني
+        // يتحدّث لآخر عدد، فاللي يطلع هو الطابور الحقيقي.
+        if (changed && notification is not null
+            && notification.PushState == NotificationPushState.Scheduled)
+            notification.UpdatePushText(title, message);
+
+        // هوية ثابتة لصف الطابور المجمّع: نفس الطابور لنفس الشخص
+        // حدث واحد بيتحدّث مكانه، وطابور الحكيم غير طابور الباحث.
+        // مالوش مرشح بانر، فمفيش SurfaceKey ومفيش قمع بادج.
+        if (notification is not null
+            && notification.EventKey != $"review_queue:{queueKey}")
+        {
+            notification.SetIdentity(pushType, $"review_queue:{queueKey}");
             changed = true;
         }
 
@@ -246,7 +284,9 @@ public class ReviewQueueNotifier(
 
             // إشارة إعادة تحميل القائمة والبادج عند الموبايل، بعد الحفظ بس.
             await caseUpdateService.NotifyNotificationCreatedAsync(
-                recipient.Id, notification!.Id, notification.Title, notification.Message);
+                recipient.Id, notification!.Id, notification.Title, notification.Message,
+                notification.Type, notification.EventKey,
+                notification.SurfaceKey, notification.CaseId);
         }
 
         if (snapshot.Total == 0 || notification is null) return;
@@ -277,6 +317,9 @@ public class ReviewQueueNotifier(
                 NotificationPriority.Operational,
                 EventKey: $"{pushType}:{queueKey}",
                 NotificationsEnabled: recipient.NotificationsEnabled,
+                Language: recipient.PreferredLanguage,
+                PushTitle: title,
+                PushBody: message,
                 OperationalQueueCount: snapshot.Total), ct);
 
         // اتبعت أو اتجدول: نسجّل عشان الـcooldown ما يعيدش القرار

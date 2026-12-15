@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -35,10 +36,10 @@ public class RejectCaseCommandHandler(
 
         if (beneficiary != null)
         {
-            var title = "تم رفض حالتك";
-            var message = $"الحالة «{@case.Title}» اترفضت. السبب: {request.Reason}";
+            var text = NotificationTemplates.CaseRejected(
+                beneficiary.PreferredLanguage, @case.Title, request.Reason);
 
-            var notification = new Notification(beneficiary.Id, title, message, @case.Id);
+            var notification = new Notification(beneficiary.Id, text.Title, text.Message, @case.Id);
             await notificationRepository.AddAsync(notification, ct);
             createdNotification = notification;
 
@@ -48,7 +49,8 @@ public class RejectCaseCommandHandler(
                     NotificationRecipientRelation.CaseOwner,
                     NotificationPriority.Personal,
                     EventKey: $"{PushNotificationData.CaseRejected}:{@case.Id}",
-                    NotificationsEnabled: beneficiary.NotificationsEnabled), ct);
+                    NotificationsEnabled: beneficiary.NotificationsEnabled,
+                    Language: beneficiary.PreferredLanguage), ct);
         }
 
         await unitOfWork.SaveChangesAsync(ct);
@@ -61,7 +63,9 @@ public class RejectCaseCommandHandler(
         {
             await caseUpdateService.NotifyNotificationCreatedAsync(
                 createdNotification.UserId, createdNotification.Id,
-                createdNotification.Title, createdNotification.Message);
+                createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
         }
 
         // الحالة خرجت من طابور الحكيم: العدد المجمّع يتحدّث على طول

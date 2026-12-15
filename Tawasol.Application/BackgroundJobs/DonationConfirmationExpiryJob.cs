@@ -1,5 +1,6 @@
 using Coravel.Invocable;
 using Microsoft.Extensions.Logging;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -77,13 +78,11 @@ public class DonationConfirmationExpiryJob(
             : null;
 
         var hoursLeft = donation.HoursLeftToConfirm(DateTime.UtcNow);
-        var title = isFinal ? "آخر تذكير: تعهدك هيتلغي قريب" : "تذكير: تعهدك مستني تأكيد التحويل";
-        var message = $"تعهدك بـ ({donation.Amount}) جنيه"
-                      + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" على حالة «{caseTitle}»")
-                      + $" لسه مستني تأكيد وصول التحويل، وفاضل {hoursLeft} ساعة وبعدها هيتلغي تلقائياً."
-                      + (isFinal ? " لو حوّلت فعلاً ابعت الإيصال أو كلّم فريق واصل." : " لو مش هتقدر تكمّل كلّم فريق واصل.");
+        var text = NotificationTemplates.DonationReminder(
+            donor.PreferredLanguage, isFinal, donation.Amount, caseTitle,
+            hoursLeft);
 
-        var notification = new Notification(donor.Id, title, message, donation.CaseId);
+        var notification = new Notification(donor.Id, text.Title, text.Message, donation.CaseId);
         await notificationRepository.AddAsync(notification, ct);
 
         donation.MarkReminderSent(isFinal);
@@ -91,7 +90,10 @@ public class DonationConfirmationExpiryJob(
 
         try
         {
-            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, title, message);
+            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message,
+                PushNotificationData.DonationReminder,
+                $"{PushNotificationData.DonationReminder}:{donation.Id}:{(isFinal ? "final" : "first")}",
+                $"confirm:{donation.Id}", notification.CaseId);
         }
         catch (Exception ex)
         {
@@ -104,8 +106,10 @@ public class DonationConfirmationExpiryJob(
                 NotificationRecipientRelation.Pledger,
                 isFinal ? NotificationPriority.Critical : NotificationPriority.Personal,
                 EventKey: $"{PushNotificationData.DonationReminder}:{donation.Id}:{(isFinal ? "final" : "first")}",
+                SurfaceKey: $"confirm:{donation.Id}",
                 ExpiresAtUtc: donation.ConfirmDeadline,
-                NotificationsEnabled: donor.NotificationsEnabled), ct);
+                NotificationsEnabled: donor.NotificationsEnabled,
+                Language: donor.PreferredLanguage), ct);
 
         logger.LogInformation("اتبعت تذكير {Kind} للتعهد {DonationId} وفاضل {Hours} ساعة",
             isFinal ? "أخير" : "أول", donation.Id, hoursLeft);
@@ -157,16 +161,18 @@ public class DonationConfirmationExpiryJob(
             : null;
             if (donor != null)
             {
-                var title = "اتلغى تعهدك";
-                var message = $"تعهدك بـ ({donation.Amount}) جنيه"
-                              + (owningCase == null ? string.Empty : $" على حالة «{owningCase.Title}»")
-                              + " اتلغى لأن التحويل ماتأكدش خلال المهلة. لو حوّلت فعلاً كلّم فريق واصل.";
+                var text = NotificationTemplates.DonationExpired(
+                    donor.PreferredLanguage, donation.Amount,
+                    owningCase?.Title);
 
-                var notification = new Notification(donor.Id, title, message, donation.CaseId);
+                var notification = new Notification(donor.Id, text.Title, text.Message, donation.CaseId);
                 await notificationRepository.AddAsync(notification, ct);
                 await unitOfWork.SaveChangesAsync(ct);
 
-                await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, title, message);
+                await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message,
+                PushNotificationData.DonationExpired,
+                $"{PushNotificationData.DonationExpired}:{donation.Id}",
+                null, notification.CaseId);
 
                 await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
                     new NotificationEventContext(
@@ -174,7 +180,8 @@ public class DonationConfirmationExpiryJob(
                         NotificationRecipientRelation.Pledger,
                         NotificationPriority.Personal,
                         EventKey: $"{PushNotificationData.DonationExpired}:{donation.Id}",
-                        NotificationsEnabled: donor.NotificationsEnabled), ct);
+                        NotificationsEnabled: donor.NotificationsEnabled,
+                Language: donor.PreferredLanguage), ct);
             }
 
             // الشاشات المفتوحة: المبلغ رجع للمتبقي

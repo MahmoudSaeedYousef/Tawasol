@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Features.Notifications.Decision;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -11,12 +12,15 @@ namespace Tawasol.Application.Features.Notifications;
 /// <summary>
 /// تطبيق قرار المحرك على مسارات الإرسال الحالية من غير كسر عقودها:
 /// الإشعار المحفوظ زي ما هو، والقرار بيحكم الـpush الخارجي بس.
-/// القرار وحالته بيتحفظوا على صف الإشعار نفسه، فالتأجيل والتجميع
-/// بيكملوا من الموزّع حتى لو العملية اتعادت أو السيرفر قام.
+/// صف الإشعار نفسه هو صف الـoutbox: القرار وحالة الإرسال ونص
+/// الـpush بيتحفظوا عليه مع العملية الأصلية في نفس الترانزاكشن،
+/// والإرسال الفعلي من عامل خلفي (NotificationDispatchJob) بعد
+/// الحفظ بس. كده مفيش push عن عملية لسه ما اتحفظتش أو اترجع
+/// فيها، وفشل الإرسال أو البث ما يبوظش عملية نجحت، والتأجيل
+/// والتجميع وإعادة المحاولة بيكملوا من العامل حتى لو السيرفر قام.
 /// </summary>
 public class SmartNotificationService(
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
     IUnitOfWork unitOfWork,
     ILogger<SmartNotificationService> logger,
     // اختياري عشان اختبارات البناء اليدوي القديمة، وDI بيحقنه في
@@ -114,6 +118,9 @@ public class SmartNotificationService(
                     && h.Priority == NotificationPriority.Operational) + 1,
             ExistingSameEventPriority = sameEventOtherRole?.Priority,
             ExistingSameEventRelation = sameEventOtherRole?.Relation,
+            // الـpush ما بيطلعش إلا من العامل بعد الحفظ، فالنسخة
+            // اللي لسه مجدولة في الـoutbox لسه ما وصلتش خارجيًا:
+            // الأعلى أولوية يقدر يستبدلها بدل ما الاتنين يطلعوا.
             ExistingSameEventPushSent = sameEventOtherRole?.PushState == NotificationPushState.Sent
         };
 
@@ -133,10 +140,21 @@ public class SmartNotificationService(
             ? now
             : decision.ScheduledForUtc;
 
+        // شاشة القفل بصياغة عامة آمنة من القوالب المركزية بلغة
+        // المستلم، وبتتحفظ على صف الـoutbox: عنوان ونص المحفوظ
+        // فيهم تفاصيل ما تطلعش بره التطبيق، ونص صريح من المتصل
+        // بيسبق القالب لو موجود.
+        var lockScreen = NotificationTemplates.LockScreen(
+            context.Type,
+            context.Language ?? recipient?.PreferredLanguage);
+
         notification.ApplyDecision(
             context.Type, context.Priority, context.Relation,
             groupKey, eventKey, context.ExpiresAtUtc,
-            pushState, scheduledFor, decision.Reason);
+            pushState, scheduledFor, decision.Reason,
+            context.PushTitle ?? lockScreen.Title,
+            context.PushBody ?? lockScreen.Message,
+            context.SurfaceKey);
 
         // نسخة مكررة بصفة تانية: ما تزودش البادج، الحدث وصل مرة.
         if (decision.Reason == NotificationDecisionReasons.DuplicateSameEventOtherRole)
@@ -145,8 +163,10 @@ public class SmartNotificationService(
         if (decision.SupersedeExistingSameEvent)
             SupersedeSilentCopies(history, eventKey, context.Relation, now);
 
-        // حفظ القرار على الصف: جوه ترانزاكشن المتصل بيبقى جزء
-        // منها، وبعد حفظ سابق بيقفل الحالة بدل ما تضيع.
+        // حفظ القرار على الصف: جوه ترانزاكشن المتصل ده مجرد
+        // flush جواها والـcommit بتاعه هو اللي بيخلي الـoutbox
+        // باين للعامل الخلفي، فالإرسال مستحيل قبل حفظ العملية.
+        // وبعد حفظ سابق بيقفل الحالة بدل ما تضيع.
         await unitOfWork.SaveChangesAsync(ct);
 
         logger.LogInformation(
@@ -154,17 +174,9 @@ public class SmartNotificationService(
             context.Type, notification.UserId, decision.Outcome, decision.Reason,
             context.Priority, context.Relation);
 
-        if (decision.Outcome == NotificationDecisionOutcome.PushNow
-            && !string.IsNullOrEmpty(deviceToken))
-        {
-            await fcmService.SendNotificationAsync(
-                deviceToken,
-                context.PushTitle ?? notification.Title,
-                context.PushBody ?? notification.Message,
-                PushNotificationData.For(notification, context.Type));
-            notification.MarkPushSent(DateTime.UtcNow);
-            await unitOfWork.SaveChangesAsync(ct);
-        }
+        // مفيش إرسال فوري هنا حتى لو القرار PushNow: الصف مجدول
+        // مستحق دلوقتي، والعامل الخلفي بياخده في أول دقيقة بعد
+        // ما العملية تتحفظ، ويراجع القرار ويسجل المحاولة.
 
         _scoped.Add(new ScopedDelivery(
             notification.Id, notification.UserId, eventKey, groupKey,

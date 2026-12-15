@@ -1,5 +1,6 @@
 using Coravel.Invocable;
 using Microsoft.Extensions.Logging;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -111,15 +112,11 @@ public class PledgeExpirationJob(
         var itemName = item?.Name ?? "العنصر";
         var caseTitle = owningCase?.Title;
 
-        var title = isFinal ? "آخر تذكير: تعهدك هيتلغي قريب" : "تذكير: تعهدك لسه تحت المراجعة";
-        var message = $"تعهدك بـ ({pledge.Quantity}) من «{itemName}»"
-                      + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" على حالة «{caseTitle}»")
-                      + $" لسه تحت المراجعة، وفاضل {hoursLeft} ساعة وبعدها هيتلغي تلقائياً."
-                      + (isFinal
-                          ? " سلّمه في أقرب وقت أو كلّم فريق واصل."
-                          : " تقدر تلغي التعهد من شاشة تعهداتي لو مش هتقدر تكمّل.");
+        var text = NotificationTemplates.PledgeReminder(
+            donor.PreferredLanguage, isFinal, pledge.Quantity, itemName,
+            caseTitle, hoursLeft);
 
-        var notification = new Notification(donor.Id, title, message, owningCase?.Id);
+        var notification = new Notification(donor.Id, text.Title, text.Message, owningCase?.Id);
         await notificationRepository.AddAsync(notification, ct);
 
         pledge.MarkReminderSent(isFinal);
@@ -129,7 +126,10 @@ public class PledgeExpirationJob(
         // الشاشة المفتوحة تعرف إن فيه إشعار جديد من غير refresh
         try
         {
-            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, title, message);
+            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message,
+                PushNotificationData.PledgeReminder,
+                $"{PushNotificationData.PledgeReminder}:{pledge.Id}:{(isFinal ? "final" : "first")}",
+                $"confirm:{pledge.Id}", notification.CaseId);
         }
         catch (Exception ex)
         {
@@ -144,8 +144,10 @@ public class PledgeExpirationJob(
                 NotificationRecipientRelation.Pledger,
                 isFinal ? NotificationPriority.Critical : NotificationPriority.Personal,
                 EventKey: $"{PushNotificationData.PledgeReminder}:{pledge.Id}:{(isFinal ? "final" : "first")}",
+                SurfaceKey: $"confirm:{pledge.Id}",
                 ExpiresAtUtc: pledge.CreatedAt.AddHours(CancellationHours),
-                NotificationsEnabled: donor.NotificationsEnabled), ct);
+                NotificationsEnabled: donor.NotificationsEnabled,
+                Language: donor.PreferredLanguage), ct);
 
         logger.LogInformation("اتبعت تذكير {Kind} للتعهد {PledgeId} وفاضل {Hours} ساعة",
             isFinal ? "أخير" : "24 ساعة", pledge.Id, hoursLeft);
@@ -192,13 +194,15 @@ public class PledgeExpirationJob(
             if (donor != null)
             {
                 var itemName = item?.Name ?? "عنصر";
-                var title = "تحديث حالة التعهد";
-                var message = $"التعهد الخاص بك لـ ({itemName}) بعدد ({donation.Quantity}) تم إلغاؤه تلقائياً لعدم التسليم خلال 48 ساعة. نرجو أن تكون بخير.";
+                // التعهد كان مستني قبول الحكيم، فالنص بيشرح انتهاء
+                // المهلة من غير لوم على تسليم ما اتطلبش أصلًا.
+                var text = NotificationTemplates.PledgeExpired(
+                    donor.PreferredLanguage, itemName, donation.Quantity);
 
                 // خط الدفاع المعماري لكسر لغم الـ TKey Compilation
                 Guid donorId = donor.Id;
 
-                var notification = new Notification(donorId, title, message, owningCase?.Id);
+                var notification = new Notification(donorId, text.Title, text.Message, owningCase?.Id);
                 await notificationRepository.AddAsync(notification, ct);
 
                 await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
@@ -207,7 +211,8 @@ public class PledgeExpirationJob(
                         NotificationRecipientRelation.Pledger,
                         NotificationPriority.Personal,
                         EventKey: $"{PushNotificationData.PledgeExpired}:{donation.Id}",
-                        NotificationsEnabled: donor.NotificationsEnabled), ct);
+                        NotificationsEnabled: donor.NotificationsEnabled,
+                Language: donor.PreferredLanguage), ct);
             }
 
             await unitOfWork.CommitTransactionAsync(ct);

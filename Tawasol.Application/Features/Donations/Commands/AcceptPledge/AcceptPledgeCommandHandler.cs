@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -73,10 +74,10 @@ public class AcceptPledgeCommandHandler(
             Notification? createdNotification = null;
             if (donor != null)
             {
-                var title = "تم قبول تعهدك";
-                var message = $"تم قبول تعهدك بـ ({pledge.Quantity}) من «{item.Name}». شكراً لك، وهنتواصل معاك لترتيب التسليم.";
+                var text = NotificationTemplates.PledgeAccepted(
+                    donor.PreferredLanguage, pledge.Quantity, item.Name);
 
-                var notification = new Notification(donor.Id, title, message, @case.Id);
+                var notification = new Notification(donor.Id, text.Title, text.Message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 
@@ -86,7 +87,9 @@ public class AcceptPledgeCommandHandler(
                         NotificationRecipientRelation.Pledger,
                         NotificationPriority.Personal,
                         EventKey: $"{PushNotificationData.PledgeAccepted}:{pledge.Id}",
-                        NotificationsEnabled: donor.NotificationsEnabled), ct);
+                        SurfaceKey: $"proof:{pledge.Id}",
+                        NotificationsEnabled: donor.NotificationsEnabled,
+                        Language: donor.PreferredLanguage), ct);
             }
 
             await unitOfWork.CommitTransactionAsync(ct);
@@ -95,7 +98,9 @@ public class AcceptPledgeCommandHandler(
             {
                 await caseUpdateService.NotifyNotificationCreatedAsync(
                     createdNotification.UserId, createdNotification.Id,
-                    createdNotification.Title, createdNotification.Message);
+                    createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
             }
 
             // اسم المتبرع واسم البند: بيتحطوا في نسخة الحدث اللي بتروح للحكيم

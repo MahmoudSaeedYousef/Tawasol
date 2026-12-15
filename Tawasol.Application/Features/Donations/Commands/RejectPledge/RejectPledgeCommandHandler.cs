@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -76,13 +77,11 @@ public class RejectPledgeCommandHandler(
         if (donor != null)
         {
             var itemName = item?.Name ?? "العنصر";
-            var title = "تم رفض تعهدك";
-            var message = $"تم رفض تعهدك بـ ({pledge.Quantity}) من «{itemName}»."
-                          + (string.IsNullOrWhiteSpace(pledge.RejectionReason)
-                              ? " لو حابب تعرف السبب كلّم فريق واصل."
-                              : $" السبب: {pledge.RejectionReason}");
+            var text = NotificationTemplates.PledgeRejected(
+                donor.PreferredLanguage, pledge.Quantity, itemName,
+                pledge.RejectionReason);
 
-            var notification = new Notification(donor.Id, title, message, item?.CaseId);
+            var notification = new Notification(donor.Id, text.Title, text.Message, item?.CaseId);
             await notificationRepository.AddAsync(notification, ct);
             await unitOfWork.SaveChangesAsync(ct);
             createdNotification = notification;
@@ -93,14 +92,18 @@ public class RejectPledgeCommandHandler(
                     NotificationRecipientRelation.Pledger,
                     NotificationPriority.Personal,
                     EventKey: $"{PushNotificationData.PledgeRejected}:{pledge.Id}",
-                    NotificationsEnabled: donor.NotificationsEnabled), ct);
+                    SurfaceKey: $"returned:{pledge.Id}",
+                    NotificationsEnabled: donor.NotificationsEnabled,
+                    Language: donor.PreferredLanguage), ct);
         }
 
         if (createdNotification != null)
         {
             await caseUpdateService.NotifyNotificationCreatedAsync(
                 createdNotification.UserId, createdNotification.Id,
-                createdNotification.Title, createdNotification.Message);
+                createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
         }
 
         if (@case != null && item != null)

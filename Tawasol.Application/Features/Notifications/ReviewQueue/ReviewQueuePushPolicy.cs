@@ -1,3 +1,5 @@
+using Tawasol.Application.Features.Notifications.Templates;
+
 namespace Tawasol.Application.Features.Notifications.ReviewQueue;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace Tawasol.Application.Features.Notifications.ReviewQueue;
 /// فمفيش اسم ولا مبلغ ولا سبب بيطلع على شاشة القفل.
 /// </summary>
 public sealed record ReviewQueueSnapshot(
-    IReadOnlyList<(string Label, int Count)> Categories,
+    IReadOnlyList<(string Category, int Count)> Categories,
     DateTime? OldestPendingAtUtc)
 {
     public int Total => Categories.Sum(c => c.Count);
@@ -14,18 +16,12 @@ public sealed record ReviewQueueSnapshot(
     public static ReviewQueueSnapshot Empty { get; } =
         new(Array.Empty<(string, int)>(), null);
 
-    /// <summary>نص عددي واحد: «٣ تبرعات مستنية مراجعتك، وحالتين...» بأرقام صريحة.</summary>
-    public string ToNumericMessage()
-    {
-        var parts = Categories
-            .Where(c => c.Count > 0)
-            .Select(c => $"{c.Count} {c.Label}")
-            .ToList();
-
-        return parts.Count == 0
-            ? "مفيش حاجة مستنية مراجعتك دلوقتي."
-            : "مستني مراجعتك: " + string.Join("، ", parts) + ".";
-    }
+    /// <summary>
+    /// نص عددي واحد بلغة المستلم من القوالب المركزية: «٥ تبرعات
+    /// مالية بانتظار المراجعة» بأرقام صريحة، من غير أسماء ولا مبالغ.
+    /// </summary>
+    public string ToNumericMessage(string? language = null) =>
+        NotificationTemplates.ReviewQueueMessage(Categories, language);
 }
 
 /// <summary>

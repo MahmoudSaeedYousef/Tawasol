@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Realtime;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Cases.Queries.GetVillageStats;
@@ -16,20 +17,36 @@ namespace Tawasol.Infrastructure.Services
 
         private readonly IHubContext<CaseHub, ICaseClient> _hubContext;
         private readonly IMediator _mediator;
+        private readonly ILogger<CaseUpdateService>? _logger;
 
-        public CaseUpdateService(IHubContext<CaseHub, ICaseClient> hubContext, IMediator mediator)
+        public CaseUpdateService(
+            IHubContext<CaseHub, ICaseClient> hubContext, IMediator mediator,
+            ILogger<CaseUpdateService>? logger = null)
         {
             _hubContext = hubContext;
             _mediator = mediator;
+            _logger = logger;
         }
 
-        // كل بث بيمر من هنا: بدون Clients.All لما تكون في مجموعات مستهدفة
+        // كل بث بيمر من هنا: بدون Clients.All لما تكون في مجموعات مستهدفة.
+        // البث طرفي دايمًا: العملية اتحفظت قبل ما نوصل هنا، ففشل
+        // البث يتسجل ويمشي، عمره ما يرجع «فشل» لعملية نجحت فيخلي
+        // صاحبها يعيدها. اللي فاته البث بيلاقي الحقيقة لما يفتح.
         public async Task PublishAsync(CaseEventEnvelope envelope, params string[] groups)
         {
-            if (groups is { Length: > 0 })
-                await _hubContext.Clients.Groups(groups).ReceiveCaseEvent(envelope);
-            else
-                await _hubContext.Clients.All.ReceiveCaseEvent(envelope);
+            try
+            {
+                if (groups is { Length: > 0 })
+                    await _hubContext.Clients.Groups(groups).ReceiveCaseEvent(envelope);
+                else
+                    await _hubContext.Clients.All.ReceiveCaseEvent(envelope);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex,
+                    "تعذر بث حدث {EventType} لحالة {CaseId}",
+                    envelope.EventType, envelope.CaseId);
+            }
         }
 
         // معاه وقت الاكتمال وعنوان الحالة: وقت للترتيب في شاشة «مكتملة»،
@@ -327,10 +344,29 @@ namespace Tawasol.Infrastructure.Services
                 RealtimeGroups.Donation(donationId));
         }
 
-        public Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message) =>
+        public Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message,
+            string? type = null, string? eventKey = null, string? surfaceKey = null, Guid? caseId = null) =>
             PublishAsync(
-                new CaseEventEnvelope("NotificationCreated", null, DateTime.UtcNow, EnvelopeVersion,
-                    new { NotificationId = notificationId, UserId = userId, Title = title, Message = message }),
+                new CaseEventEnvelope("NotificationCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new
+                    {
+                        NotificationId = notificationId,
+                        UserId = userId,
+                        Title = title,
+                        Message = message,
+                        Type = type,
+                        EventKey = eventKey,
+                        SurfaceKey = surfaceKey,
+                        CaseId = caseId
+                    }),
+                RealtimeGroups.User(userId));
+
+        // مزامنة بانر الرئيسية بين أجهزة نفس الحساب: إشارة بس
+        // لمجموعة صاحب الحساب، والموبايل يعيد جلب الحالة من REST.
+        public Task NotifyHomeBannerStateChangedAsync(Guid userId) =>
+            PublishAsync(
+                new CaseEventEnvelope("HomeBannerStateChanged", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { UserId = userId }),
                 RealtimeGroups.User(userId));
 
         // تأكيد التسليم: اسم البند والكمية لكل اللي شايفين الحالة (مش بيانات شخصية)،

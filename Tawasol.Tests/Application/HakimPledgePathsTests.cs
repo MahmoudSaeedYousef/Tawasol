@@ -53,7 +53,7 @@ public class HakimPledgePathsTests
             wallets.Object,
             Mock.Of<IUserRepository>(),
             Mock.Of<INotificationRepository>(),
-            Mock.Of<IFcmService>(),
+            Mock.Of<ISmartNotificationService>(),
             Mock.Of<IUnitOfWork>(),
             Mock.Of<IPointsService>(),
             events.Object);

@@ -58,7 +58,7 @@ public class VerifyDonationCommandHandlerTests
             walletRepository.Object,
             userRepository.Object,
             Mock.Of<INotificationRepository>(),
-            Mock.Of<IFcmService>(),
+            Mock.Of<ISmartNotificationService>(),
             unitOfWork.Object,
             Mock.Of<IPointsService>(),
             Mock.Of<ICaseUpdateService>());

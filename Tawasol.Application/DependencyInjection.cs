@@ -4,6 +4,8 @@ using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Tawasol.Application.Common.Behaviors;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
+using Tawasol.Application.Features.Notifications;
+using Tawasol.Application.Interfaces.Services;
 
 namespace Tawasol.Application;
 
@@ -18,6 +20,8 @@ public static class DependencyInjection
             cfg.RegisterServicesFromAssembly(assembly);
             cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
         });
+
+        services.AddScoped<ISmartNotificationService, SmartNotificationService>();
 
         services.AddAutoMapper(assembly);
         services.AddValidatorsFromAssembly(assembly);

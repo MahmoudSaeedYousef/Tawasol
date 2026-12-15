@@ -27,7 +27,7 @@ public class ConfirmDeliveryCommandHandler(
     IInKindDonationRepository inKindDonationRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IPointsService pointsService,
     ICaseUpdateService caseUpdateService,
     IOptions<LocationVerificationOptions> locationVerificationOptions,
@@ -216,11 +216,15 @@ public class ConfirmDeliveryCommandHandler(
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotifications.Add(notification);
 
-                if (!string.IsNullOrEmpty(donor.DeviceToken))
-                {
-                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
-                        PushNotificationData.For(notification, PushNotificationData.DeliveryConfirmed));
-                }
+                // تسليمات متعددة لنفس المتعهد والحالة بتتجمع في ملخص
+                // واحد بدل push لكل جزء، بقرار المحرك.
+                await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+                    new NotificationEventContext(
+                        PushNotificationData.DeliveryConfirmed,
+                        NotificationRecipientRelation.Pledger,
+                        NotificationPriority.Personal,
+                        EventKey: $"{PushNotificationData.DeliveryConfirmed}:{pledge.Id}:{donor.Id}",
+                        NotificationsEnabled: donor.NotificationsEnabled), ct);
             }
 
             // تفاصيل مش واضحة من تغيير الكيان لوحده: الكمية المسلّمة في الحركة دي واسم البند

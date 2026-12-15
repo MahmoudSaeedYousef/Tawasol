@@ -16,7 +16,7 @@ public class AcceptPledgeCommandHandler(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
     IReviewQueueNotifier? reviewQueueNotifier = null)
@@ -80,11 +80,13 @@ public class AcceptPledgeCommandHandler(
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 
-                if (!string.IsNullOrEmpty(donor.DeviceToken))
-                {
-                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
-                    PushNotificationData.For(notification, PushNotificationData.PledgeAccepted));
-                }
+                await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+                    new NotificationEventContext(
+                        PushNotificationData.PledgeAccepted,
+                        NotificationRecipientRelation.Pledger,
+                        NotificationPriority.Personal,
+                        EventKey: $"{PushNotificationData.PledgeAccepted}:{pledge.Id}",
+                        NotificationsEnabled: donor.NotificationsEnabled), ct);
             }
 
             await unitOfWork.CommitTransactionAsync(ct);

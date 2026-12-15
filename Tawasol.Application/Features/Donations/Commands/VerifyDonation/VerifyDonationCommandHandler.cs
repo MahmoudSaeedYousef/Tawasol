@@ -16,7 +16,7 @@ public class VerifyDonationCommandHandler(
     IWalletRepository walletRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     IPointsService pointsService,
     ICaseUpdateService caseUpdateService,
@@ -144,12 +144,14 @@ public class VerifyDonationCommandHandler(
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 
-                // إرسال الـ Push Notification للموبايل فوراً عبر Firebase
-                if (!string.IsNullOrEmpty(donor.DeviceToken))
-                {
-                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
-                        PushNotificationData.For(notification, PushNotificationData.DonationVerified));
-                }
+                // القرار قبل أي إرسال: المحرك يحكم الـpush، والمحفوظ ثابت.
+                await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+                    new NotificationEventContext(
+                        PushNotificationData.DonationVerified,
+                        NotificationRecipientRelation.Donor,
+                        NotificationPriority.Personal,
+                        EventKey: $"{PushNotificationData.DonationVerified}:{donation.Id}",
+                        NotificationsEnabled: donor.NotificationsEnabled), ct);
             }
 
             // 🏁 اعتماد وحفظ كل العمليات دي في الداتابيز كـ كتلة واحدة

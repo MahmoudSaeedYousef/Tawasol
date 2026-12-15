@@ -13,7 +13,7 @@ public class ApproveCaseCommandHandler(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
     IReviewQueueNotifier? reviewQueueNotifier = null)
@@ -40,7 +40,8 @@ public class ApproveCaseCommandHandler(
         // نفس الحدث ما يوصلش لنفس الشخص مرتين بصفتين: اللي صاحب حالة
         // وباحثها معًا بيوصله واحد بس بصفة صاحب الحالة (الأولوية
         // الأعلى)، واللي نشر بنفسه ما بيتنبهش بصفة مستخدم عادي.
-        var createdNotifications = new List<(User Recipient, Notification Notification)>();
+        var createdNotifications = new List<(User Recipient, Notification Notification,
+            NotificationRecipientRelation Relation, NotificationPriority Priority)>();
         var notifiedUserIds = new HashSet<Guid>();
 
         if (@case.CreatedBy != request.ApprovedBy)
@@ -54,7 +55,8 @@ public class ApproveCaseCommandHandler(
                     $"حالتك '{@case.Title}' اتنشرت وبقت متاحة للتبرعات.",
                     @case.Id);
                 await notificationRepository.AddAsync(ownerNotification, ct);
-                createdNotifications.Add((owner, ownerNotification));
+                createdNotifications.Add((owner, ownerNotification,
+                    NotificationRecipientRelation.CaseOwner, NotificationPriority.Personal));
             }
         }
 
@@ -69,7 +71,8 @@ public class ApproveCaseCommandHandler(
 
                 var notification = new Notification(researcher.Id, title, message, @case.Id);
                 await notificationRepository.AddAsync(notification, ct);
-                createdNotifications.Add((researcher, notification));
+                createdNotifications.Add((researcher, notification,
+                    NotificationRecipientRelation.Researcher, NotificationPriority.Operational));
             }
         }
 
@@ -77,14 +80,16 @@ public class ApproveCaseCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         // الـpush بعد الحفظ بس، مش قبله: مفيش تنبيه شبحي عن نشر ما حصلش.
-        foreach (var (recipient, notification) in createdNotifications)
+        // وبقرار المحرك: صاحب الحالة شخصي فوري، والباحث تشغيلي مجمّع.
+        foreach (var (recipient, notification, relation, priority) in createdNotifications)
         {
-            if (!string.IsNullOrEmpty(recipient.DeviceToken))
-            {
-                await fcmService.SendNotificationAsync(
-                    recipient.DeviceToken, notification.Title, notification.Message,
-                    PushNotificationData.For(notification, PushNotificationData.CasePublished));
-            }
+            await smartNotifications.NotifyAsync(notification, recipient.DeviceToken,
+                new NotificationEventContext(
+                    PushNotificationData.CasePublished,
+                    relation,
+                    priority,
+                    EventKey: $"{PushNotificationData.CasePublished}:{@case.Id}",
+                    NotificationsEnabled: recipient.NotificationsEnabled), ct);
         }
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
@@ -95,7 +100,7 @@ public class ApproveCaseCommandHandler(
         await caseUpdateService.NotifyCasePublishedAsync(@case.Id, @case.Title);
 
         // إشعارات صاحب الحالة والباحث، بعد الحفظ فقط
-        foreach (var (_, notification) in createdNotifications)
+        foreach (var (_, notification, _, _) in createdNotifications)
         {
             await caseUpdateService.NotifyNotificationCreatedAsync(
                 notification.UserId, notification.Id, notification.Title, notification.Message);

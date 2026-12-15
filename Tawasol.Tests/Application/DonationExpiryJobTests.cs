@@ -48,7 +48,7 @@ public class DonationExpiryJobTests
             cases.Object,
             Mock.Of<IUserRepository>(),
             Mock.Of<INotificationRepository>(),
-            Mock.Of<IFcmService>(),
+            Mock.Of<ISmartNotificationService>(),
             Mock.Of<ICaseUpdateService>(),
             Mock.Of<IUnitOfWork>(),
             NullLogger<DonationConfirmationExpiryJob>.Instance);

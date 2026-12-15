@@ -12,7 +12,7 @@ public class RejectCaseCommandHandler(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService)
     : IRequestHandler<RejectCaseCommand, Result<bool>>
@@ -40,11 +40,13 @@ public class RejectCaseCommandHandler(
             await notificationRepository.AddAsync(notification, ct);
             createdNotification = notification;
 
-            if (!string.IsNullOrEmpty(beneficiary.DeviceToken))
-            {
-                await fcmService.SendNotificationAsync(beneficiary.DeviceToken, title, message,
-                    PushNotificationData.For(notification, PushNotificationData.CaseRejected));
-            }
+            await smartNotifications.NotifyAsync(notification, beneficiary.DeviceToken,
+                new NotificationEventContext(
+                    PushNotificationData.CaseRejected,
+                    NotificationRecipientRelation.CaseOwner,
+                    NotificationPriority.Personal,
+                    EventKey: $"{PushNotificationData.CaseRejected}:{@case.Id}",
+                    NotificationsEnabled: beneficiary.NotificationsEnabled), ct);
         }
 
         await unitOfWork.SaveChangesAsync(ct);

@@ -84,7 +84,7 @@ public class ConfirmDeliveryPointsTests
             inKindRepository.Object,
             userRepository.Object,
             Mock.Of<INotificationRepository>(),
-            Mock.Of<IFcmService>(),
+            Mock.Of<ISmartNotificationService>(),
             pointsService.Object,
             Mock.Of<ICaseUpdateService>(),
             Options.Create(new LocationVerificationOptions { Enabled = false }),

@@ -31,7 +31,7 @@ public class ApprovePendingCaseTests
 
         var handler = new ApproveCaseCommandHandler(
             cases.Object, users.Object, notifications.Object,
-            Mock.Of<IFcmService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>());
+            Mock.Of<ISmartNotificationService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>());
 
         var result = await handler.Handle(
             new ApproveCaseCommand(@case.Id, Guid.NewGuid()), CancellationToken.None);

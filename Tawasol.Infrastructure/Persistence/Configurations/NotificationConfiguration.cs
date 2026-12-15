@@ -22,6 +22,16 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
             .HasForeignKey(n => n.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        builder.Property(n => n.Type).HasMaxLength(64);
+        builder.Property(n => n.GroupKey).HasMaxLength(160);
+        builder.Property(n => n.EventKey).HasMaxLength(160);
+        builder.Property(n => n.DecisionReason).HasMaxLength(64);
+
+        // الموزّع بيدور على المستحق، والمحرك على سياق مستلم وحدث.
+        builder.HasIndex(n => new { n.PushState, n.PushScheduledForUtc });
+        builder.HasIndex(n => new { n.UserId, n.EventKey });
+        builder.HasIndex(n => new { n.UserId, n.GroupKey });
+
         // الحذف النهائي للحالة بيمسح إشعاراتها. مفيش FK مقصود:
         // الإشعار عمره ما يمنع حذف حالة، والحذف بيتم صريح في نفس الترانزاكشن.
         builder.HasIndex(n => n.CaseId);

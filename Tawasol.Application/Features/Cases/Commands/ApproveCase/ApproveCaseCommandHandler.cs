@@ -12,7 +12,7 @@ public class ApproveCaseCommandHandler(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService)
     : IRequestHandler<ApproveCaseCommand, Result<bool>>
@@ -49,12 +49,15 @@ public class ApproveCaseCommandHandler(
                 await notificationRepository.AddAsync(notification, ct);
                 createdNotification = notification;
 
-                // إرسال الـ Push Notification عبر Firebase FCM في صمت
-                if (!string.IsNullOrEmpty(researcher.DeviceToken))
-                {
-                    await fcmService.SendNotificationAsync(researcher.DeviceToken, title, message,
-                        PushNotificationData.For(notification, PushNotificationData.CasePublished));
-                }
+                // للباحث ده حدث تشغيلي: محفوظ وبادج، وpush مجمع لو
+                // الطابور كبر أو عدى وقت، بقرار المحرك.
+                await smartNotifications.NotifyAsync(notification, researcher.DeviceToken,
+                    new NotificationEventContext(
+                        PushNotificationData.CasePublished,
+                        NotificationRecipientRelation.Researcher,
+                        NotificationPriority.Operational,
+                        EventKey: $"{PushNotificationData.CasePublished}:{@case.Id}",
+                        NotificationsEnabled: researcher.NotificationsEnabled), ct);
             }
         }
 

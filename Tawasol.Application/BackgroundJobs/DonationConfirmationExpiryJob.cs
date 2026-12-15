@@ -16,7 +16,7 @@ public class DonationConfirmationExpiryJob(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     ICaseUpdateService caseUpdateService,
     IUnitOfWork unitOfWork,
     ILogger<DonationConfirmationExpiryJob> logger) : IInvocable
@@ -98,9 +98,14 @@ public class DonationConfirmationExpiryJob(
             logger.LogWarning(ex, "تعذر بث إشعار التذكير {NotificationId}", notification.Id);
         }
 
-        if (!string.IsNullOrEmpty(donor.DeviceToken))
-            await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
-                PushNotificationData.For(notification, PushNotificationData.DonationReminder));
+        await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+            new NotificationEventContext(
+                PushNotificationData.DonationReminder,
+                NotificationRecipientRelation.Pledger,
+                isFinal ? NotificationPriority.Critical : NotificationPriority.Personal,
+                EventKey: $"{PushNotificationData.DonationReminder}:{donation.Id}:{(isFinal ? "final" : "first")}",
+                ExpiresAtUtc: donation.ConfirmDeadline,
+                NotificationsEnabled: donor.NotificationsEnabled), ct);
 
         logger.LogInformation("اتبعت تذكير {Kind} للتعهد {DonationId} وفاضل {Hours} ساعة",
             isFinal ? "أخير" : "أول", donation.Id, hoursLeft);
@@ -163,9 +168,13 @@ public class DonationConfirmationExpiryJob(
 
                 await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, title, message);
 
-                if (!string.IsNullOrEmpty(donor.DeviceToken))
-                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
-                    PushNotificationData.For(notification, PushNotificationData.DonationExpired));
+                await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+                    new NotificationEventContext(
+                        PushNotificationData.DonationExpired,
+                        NotificationRecipientRelation.Pledger,
+                        NotificationPriority.Personal,
+                        EventKey: $"{PushNotificationData.DonationExpired}:{donation.Id}",
+                        NotificationsEnabled: donor.NotificationsEnabled), ct);
             }
 
             // الشاشات المفتوحة: المبلغ رجع للمتبقي

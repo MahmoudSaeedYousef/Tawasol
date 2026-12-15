@@ -49,7 +49,7 @@ public class VerifyDonationPointsTests
             walletRepository.Object,
             userRepository.Object,
             Mock.Of<INotificationRepository>(),
-            Mock.Of<IFcmService>(),
+            Mock.Of<ISmartNotificationService>(),
             unitOfWork.Object,
             pointsService.Object,
             Mock.Of<ICaseUpdateService>());

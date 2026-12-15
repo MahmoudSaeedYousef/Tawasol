@@ -15,7 +15,7 @@ public class RejectPledgeCommandHandler(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService)
     : IRequestHandler<RejectPledgeCommand, Result<bool>>
@@ -85,11 +85,13 @@ public class RejectPledgeCommandHandler(
             await unitOfWork.SaveChangesAsync(ct);
             createdNotification = notification;
 
-            if (!string.IsNullOrEmpty(donor.DeviceToken))
-            {
-                await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
-                    PushNotificationData.For(notification, PushNotificationData.PledgeRejected));
-            }
+            await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+                new NotificationEventContext(
+                    PushNotificationData.PledgeRejected,
+                    NotificationRecipientRelation.Pledger,
+                    NotificationPriority.Personal,
+                    EventKey: $"{PushNotificationData.PledgeRejected}:{pledge.Id}",
+                    NotificationsEnabled: donor.NotificationsEnabled), ct);
         }
 
         if (createdNotification != null)

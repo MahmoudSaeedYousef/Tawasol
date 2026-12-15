@@ -172,6 +172,7 @@ public static class CaseEndpoints
                 }
 
                 command.CreatedBy = Guid.Parse(userIdClaim);
+                command.IdempotencyKey = request.Headers["Idempotency-Key"].FirstOrDefault();
 
                 var result = await mediator.Send(command);
 

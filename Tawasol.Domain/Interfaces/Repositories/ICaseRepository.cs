@@ -35,6 +35,7 @@ public interface ICaseRepository
     // حالات لسه مستنية تأكيد هوية صاحبها: بتتفك أول ما الحكيم يوافق على الهوية
     Task<List<Case>> GetAwaitingIdentityByCreatorAsync(Guid createdBy, CancellationToken ct = default);
     Task AddAsync(Case @case, CancellationToken ct = default);
+    Task<Case?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default);
     void Update(Case @case);
     void Delete(Case @case);
 

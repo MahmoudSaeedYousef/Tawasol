@@ -14,4 +14,5 @@ public record DonateCommand(
     FileModel? ProofImage,
     bool IsAnonymous = false,
     DonationPurpose Purpose = DonationPurpose.Sadaqa,
-    FileModel? Receipt = null) : IRequest<Result<Guid>>;
+    FileModel? Receipt = null,
+    string? IdempotencyKey = null) : IRequest<Result<Guid>>;

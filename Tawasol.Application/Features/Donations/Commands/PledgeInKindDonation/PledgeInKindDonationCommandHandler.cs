@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Donations;
+using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -22,6 +23,11 @@ public class PledgeInKindDonationCommandHandler(
 {
     public async Task<Result<Guid>> Handle(PledgeInKindDonationCommand request, CancellationToken ct)
     {
+        var idempotencyKey = IdempotencyKey.Scope($"pledge:{request.DonorId}", request.IdempotencyKey);
+        if (idempotencyKey != null
+            && await inKindDonationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
+            return Result<Guid>.Success(existing.Id, "تم تسجيل التعهد، وهو مستني قبول الحكيم.");
+
         // قفل صف البند جوه ترانزاكشن قبل قراءة المتاح: تعهدان متزامنان على
         // نفس البند بيتنفذوا واحد ورا التاني، فالتاني بيشوف تعهد الأول
         // المعلّق في الحساب وما يتعداش الكمية المطلوبة.
@@ -96,11 +102,20 @@ public class PledgeInKindDonationCommandHandler(
             referenceCode
         );
 
+        donation.SetIdempotencyKey(idempotencyKey);
         await inKindDonationRepository.AddAsync(donation, ct);
 
         // الحفظ والـ commit جوه نفس الترانزاكشن اللي ماسكة قفل البند، فالقفل
         // ما بيتفكش إلا والتعهد الجديد بقى ظاهر لأي تعهد بعده.
         await unitOfWork.CommitTransactionAsync(ct);
+        }
+        catch (Exception ex) when (idempotencyKey != null && IdempotencyKey.IsUniqueViolation(ex))
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            var winner = await inKindDonationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
+            if (winner != null)
+                return Result<Guid>.Success(winner.Id, "تم تسجيل التعهد، وهو مستني قبول الحكيم.");
+            return Result<Guid>.Failure($"Pledge failed: {ex.Message}");
         }
         catch (Exception ex)
         {

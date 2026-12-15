@@ -40,6 +40,11 @@ public class CaseConfiguration : IEntityTypeConfiguration<Case>
         // فهرس لقوائم الحالات حسب الحالة والأحدث
         builder.HasIndex(c => new { c.Status, c.CreatedAt });
 
+        builder.Property(c => c.IdempotencyKey).HasMaxLength(200);
+        builder.HasIndex(c => c.IdempotencyKey)
+            .IsUnique()
+            .HasFilter("[IdempotencyKey] IS NOT NULL");
+
         builder.Property(c => c.CaseType)
             .IsRequired()
             .HasMaxLength(50);

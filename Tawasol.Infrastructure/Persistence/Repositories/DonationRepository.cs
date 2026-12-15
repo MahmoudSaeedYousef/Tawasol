@@ -16,6 +16,9 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
     // قفل صف على التبرع: SQL Server مفيهوش FOR UPDATE، فالمكافئ هو تلميح
     // UPDLOCK مع ROWLOCK على القراءة جوه الترانزاكشن. القفل بيفضل لحد الـ commit،
     // فأي اعتماد تاني لنفس التبرع بيستنى وبعدين يقرا الحالة الجديدة.
+    public Task<Donation?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default) =>
+        context.Donations.AsNoTracking().FirstOrDefaultAsync(d => d.IdempotencyKey == key, ct);
+
     public async Task<Donation?> GetByIdForUpdateAsync(Guid donationId, CancellationToken ct = default)
     {
         return await context.Donations

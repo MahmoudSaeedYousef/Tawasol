@@ -19,6 +19,7 @@ public class CreateCaseCommand : IRequest<Result<CaseResponseDto>>
 
     public List<IFormFile>? Attachments { get; set; }
     public Guid CreatedBy { get; set; }
+    public string? IdempotencyKey { get; set; }
     public double Latitude { get; set; }
     public double Longitude { get; set; }
 

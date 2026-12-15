@@ -10,6 +10,10 @@ namespace Tawasol.Infrastructure.Persistence.Repositories;
 
 public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context), ICaseRepository
 {
+    public Task<Case?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default) =>
+        Context.Cases.AsNoTracking().Include(c => c.Items).Include(c => c.Attachments)
+            .FirstOrDefaultAsync(c => c.IdempotencyKey == key, ct);
+
     public async Task<List<Case>> GetAwaitingIdentityByCreatorAsync(Guid createdBy, CancellationToken ct = default)
     {
         return await Context.Cases

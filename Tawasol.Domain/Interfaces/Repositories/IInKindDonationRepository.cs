@@ -14,6 +14,7 @@ public interface IInKindDonationRepository
     Task<IEnumerable<InKindDonation>> GetByCaseItemIdAsync(Guid caseItemId, CancellationToken ct = default);
     Task<IEnumerable<InKindDonation>> GetAllAsync(System.Linq.Expressions.Expression<Func<InKindDonation, bool>>? predicate = null, CancellationToken ct = default);
     Task AddAsync(InKindDonation donation, CancellationToken ct = default);
+    Task<InKindDonation?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default);
     Task Update(InKindDonation donation, CancellationToken ct = default);
     Task<IEnumerable<InKindDonation>> GetByDonorIdWithCasesAsync(Guid donorId, CancellationToken ct);
 

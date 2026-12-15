@@ -1,5 +1,6 @@
 using AutoMapper;
 using MediatR;
+using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
@@ -46,6 +47,11 @@ public class CreateCaseCommandHandler(
             return Result<CaseResponseDto>.Failure(IdentityRejected,
                 "صورة بطاقتك اترفضت، ارفع صورة تانية الأول." + reason);
         }
+
+        var idempotencyKey = IdempotencyKey.Scope($"case:{request.CreatedBy}", request.IdempotencyKey);
+        if (idempotencyKey != null
+            && await caseRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existingCase)
+            return Result<CaseResponseDto>.Success(mapper.Map<CaseResponseDto>(existingCase));
 
         Location? location = null;
         if (request.Latitude != 0 || request.Longitude != 0)
@@ -99,10 +105,20 @@ public class CreateCaseCommandHandler(
         if (!isHakim && !requester.IsIdentityVerified)
             @case.HoldForIdentity();
 
+        @case.SetIdempotencyKey(idempotencyKey);
         await caseRepository.AddAsync(@case, ct);
         
-        // حفظ كل شيء في سياق AppDbContext الموحد والنظيف 💎
-        await unitOfWork.SaveChangesAsync(ct);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (idempotencyKey != null && IdempotencyKey.IsUniqueViolation(ex))
+        {
+            var winnerCase = await caseRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
+            if (winnerCase != null)
+                return Result<CaseResponseDto>.Success(mapper.Map<CaseResponseDto>(winnerCase));
+            throw;
+        }
 
         // بث بعد الحفظ فقط
         await caseUpdateService.NotifyCaseCreatedAsync(

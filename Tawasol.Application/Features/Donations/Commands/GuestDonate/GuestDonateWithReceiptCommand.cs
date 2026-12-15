@@ -12,5 +12,6 @@ public record GuestDonateWithReceiptCommand(
     Guid CaseId,
     decimal Amount,
     string? Fingerprint,
-    FileModel Receipt)
+    FileModel Receipt,
+    string? IdempotencyKey = null)
     : IRequest<Result<GuestDonationResponseDto>>;

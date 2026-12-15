@@ -93,6 +93,8 @@ public class User : IdentityUser<Guid>
 
     // مسار صورة البطاقة (/uploads/identity/<guid>.<ext>) ونوعها الحقيقي.
     // الصورة خاصة: الحكيم وصاحبها بس (FileAccessService)، ومش بتظهر في أي رد.
+    // بعد اعتماد الهوية المرجع بيتمسح من هنا والملف بيتحذف من التخزين،
+    // زي ما نص الخصوصية المنشور بيقول؛ اللي بيفضل هو حالة الاعتماد ووقته ومراجعه بس.
     public string? IdentityImageUrl { get; private set; }
     public string? IdentityImageContentType { get; private set; }
 
@@ -146,6 +148,13 @@ public class User : IdentityUser<Guid>
         {
             IdentityStatus = UserIdentityStatus.Verified;
             IdentityRejectedReason = null;
+
+            // الاعتماد بيخلّص الغرض من الصورة: المرجع بيتمسح في نفس الحفظ،
+            // والملف نفسه بيتحذف من التخزين عن طريق طابور الحذف في الـhandler.
+            // الرفض على العكس بيحتفظ بالصورة لحد ما المستخدم يرفع غيرها،
+            // وساعتها القديمة بتتشال (SubmitIdentityCommandHandler).
+            IdentityImageUrl = null;
+            IdentityImageContentType = null;
             return;
         }
 

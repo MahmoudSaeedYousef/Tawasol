@@ -13,5 +13,6 @@ public record DonationHistoryDto(
     Guid? CaseItemId = null,    // بند الحالة للتبرع العيني، عشان يفتح البند
     string? ReceiptUrl = null,  // إيصال التبرع المالي لو المتبرع رفعه
     DateTime? ConfirmDeadline = null, // آخر وقت لتأكيد التحويل (للتعهدات المعلقة)
-    int? HoursLeftToConfirm = null    // الساعات الباقية للتأكيد
+    int? HoursLeftToConfirm = null,   // الساعات الباقية للتأكيد
+    string? Purpose = null            // غرض التبرع المالي زي ما اختاره المتبرع
 );

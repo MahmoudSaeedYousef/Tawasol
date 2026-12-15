@@ -49,7 +49,8 @@ public class GetDonorHistoryQueryHandler(
                 null,
                 t.ReceiptUrl,
                 t.Status == DonationStatus.Pending ? t.ConfirmDeadline : null,
-                t.Status == DonationStatus.Pending ? t.HoursLeftToConfirm(DateTime.UtcNow) : null
+                t.Status == DonationStatus.Pending ? t.HoursLeftToConfirm(DateTime.UtcNow) : null,
+                t.DonationPurpose.ToString()
             ));
         }
 

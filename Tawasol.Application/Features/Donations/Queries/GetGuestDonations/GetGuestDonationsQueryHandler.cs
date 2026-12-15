@@ -37,7 +37,8 @@ public class GetGuestDonationsQueryHandler(IDonationRepository donationRepositor
                 r.Donation.Status.ToString(),
                 r.Donation.CaseId,
                 r.CaseTitle,
-                r.Donation.RejectionReason))
+                r.Donation.RejectionReason,
+                r.Donation.DonationPurpose.ToString()))
             .ToList();
 
         // المؤكد بس هو اللي دخل فعلًا؛ المعلّق بيتعرض لوحده

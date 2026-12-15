@@ -41,6 +41,7 @@ public class GetPendingDonationsQueryHandler(
                 ReferenceCode = donation.ReferenceCode,
                 IsAnonymous = donation.IsAnonymous,
                 Amount = donation.Amount ?? 0,
+                Purpose = donation.DonationPurpose.ToString(),
                 CaseId = donation.CaseId,
                 CaseTitle = caseTitle,
                 ProofPictureUrl = donation.ProofPictureUrl,

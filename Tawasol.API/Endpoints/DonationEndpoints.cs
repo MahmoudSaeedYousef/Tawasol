@@ -3,6 +3,7 @@ using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Donations;
@@ -60,6 +61,7 @@ public static class DonationEndpoints
                 // الحالة اختيارية: Guid.Empty = تبرع عام للصندوق العام
                 Guid caseId = Guid.Empty;
                 decimal amount;
+                string? purposeRaw = null;
                 FileModel? receipt = null;
 
                 // multipart لو فيه إيصال، أو JSON لو التبرع من غير إيصال (زي B121)
@@ -69,6 +71,7 @@ public static class DonationEndpoints
 
                     Guid.TryParse(form["caseId"], out caseId);
                     decimal.TryParse(form["amount"], NumberStyles.Number, CultureInfo.InvariantCulture, out amount);
+                    purposeRaw = form["purpose"].ToString();
 
                     // proofImage هو الاسم اللي الموبايل بيبعته (ونفس اسم /fund)،
                     // وreceipt اسم بديل مقبول. لو الاتنين موجودين، proofImage بيكسب.
@@ -81,6 +84,7 @@ public static class DonationEndpoints
                     var body = await request.ReadFromJsonAsync<GuestDonateRequestDto>(ct);
                     caseId = body?.CaseId ?? Guid.Empty;
                     amount = body?.Amount ?? 0;
+                    purposeRaw = body?.Purpose;
                 }
 
                 // بصمة تقنية (هاش) للسقف اليومي: العنوان، ومعرّف الجهاز لو الموبايل بعته
@@ -89,10 +93,19 @@ public static class DonationEndpoints
                     http.Request.Headers["X-Device-Id"].FirstOrDefault());
 
                 // الإيصال اختياري: الطلب من غيره بيروح للكوماند القديم زي ما هو
+                // الغرض زي ما الضيف اختاره من كارت نوع التبرع؛ غير المعروف
+                // بيترفض بدل ما يتسجل صدقة/عام بصمت
+                if (!DonationPurposeParser.TryParse(purposeRaw, out var purpose))
+                    return Results.Json(
+                        Result<GuestDonationResponseDto>.Failure(
+                            DonationPurposeParser.InvalidPurpose,
+                            DonationPurposeParser.InvalidPurposeMessage),
+                        statusCode: StatusCodes.Status400BadRequest);
+
                 var idempotencyKey = request.Headers["Idempotency-Key"].FirstOrDefault();
                 var result = receipt is null
-                    ? await mediator.Send(new GuestDonateCommand(caseId, amount, fingerprint, idempotencyKey), ct)
-                    : await mediator.Send(new GuestDonateWithReceiptCommand(caseId, amount, fingerprint, receipt, idempotencyKey), ct);
+                    ? await mediator.Send(new GuestDonateCommand(caseId, amount, fingerprint, idempotencyKey, purpose), ct)
+                    : await mediator.Send(new GuestDonateWithReceiptCommand(caseId, amount, fingerprint, receipt, idempotencyKey, purpose), ct);
 
                 if (result.IsSuccess)
                     return Results.Ok(result);
@@ -256,11 +269,14 @@ public static class DonationEndpoints
             // اختياري: افتراضياً الاسم ظاهر، ولو isAnonymous=true بيتحجب عن الناس
             var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
 
-            // غرض التبرع: زكاة مال / زكاة فطر / صدقة / تشغيل المنصة (الافتراضي صدقة)
-            var purpose = Enum.TryParse<DonationPurpose>(form["purpose"], true, out var parsedPurpose)
-                          && Enum.IsDefined(parsedPurpose)
-                ? parsedPurpose
-                : DonationPurpose.Sadaqa;
+            // غرض التبرع زي ما اختاره المتبرع؛ غير المعروف بيترفض بدل ما
+            // يتحول صدقة بصمت ويتوجّه لخزنة غلط
+            if (!DonationPurposeParser.TryParse(form["purpose"].ToString(), out var purpose))
+                return Results.Json(
+                    Result<Guid>.Failure(
+                        DonationPurposeParser.InvalidPurpose,
+                        DonationPurposeParser.InvalidPurposeMessage),
+                    statusCode: StatusCodes.Status400BadRequest);
 
             var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous, purpose, receiptModel,
                 request.Headers["Idempotency-Key"].FirstOrDefault());
@@ -303,12 +319,14 @@ public static class DonationEndpoints
             var amount = decimal.Parse(form["amount"]!);
             Guid? caseId = Guid.TryParse(form["caseId"], out var parsedCaseId) ? parsedCaseId : null;
 
-            // الغرض هو اللي بيحدد الخزنة (الافتراضي صدقة)، والقيمة الغريبة بترجع للافتراضي.
-            // خانة category القديمة مبقتش بتتقري أصلاً.
-            var purpose = Enum.TryParse<DonationPurpose>(form["purpose"], true, out var parsedPurpose)
-                          && Enum.IsDefined(parsedPurpose)
-                ? parsedPurpose
-                : DonationPurpose.Sadaqa;
+            // الغرض هو اللي بيحدد الخزنة، وغير المعروف بيترفض بدل ما
+            // يتحول صدقة بصمت. خانة category القديمة مبقتش بتتقري أصلاً.
+            if (!DonationPurposeParser.TryParse(form["purpose"].ToString(), out var purpose))
+                return Results.Json(
+                    Result<Guid>.Failure(
+                        DonationPurposeParser.InvalidPurpose,
+                        DonationPurposeParser.InvalidPurposeMessage),
+                    statusCode: StatusCodes.Status400BadRequest);
             
             // صورة الإثبات اختيارية هنا كمان
             var file = form.Files.GetFile("proofImage");

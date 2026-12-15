@@ -41,10 +41,10 @@ public class GuestDonateCommandHandler(
     private const int CodeAttempts = 5;
 
     public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct) =>
-        HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, request.IdempotencyKey, ct);
+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, request.IdempotencyKey, request.Purpose, ct);
 
     public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateWithReceiptCommand request, CancellationToken ct) =>
-        HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, request.IdempotencyKey, ct);
+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, request.IdempotencyKey, request.Purpose, ct);
 
     private async Task<Result<GuestDonationResponseDto>> HandleCore(
         Guid caseId,
@@ -52,6 +52,7 @@ public class GuestDonateCommandHandler(
         string? fingerprint,
         FileModel? receipt,
         string? clientKey,
+        DonationPurpose purpose,
         CancellationToken ct)
     {
         var settings = options.Value;
@@ -155,7 +156,7 @@ public class GuestDonateCommandHandler(
                 httpContextAccessor?.HttpContext?.Request.Headers["X-Device-Id"].FirstOrDefault());
 
             var donation = Donation.CreateGuest(
-                amount, @case?.Id, referenceCode, fingerprint, guestDeviceHash: deviceHash);
+                amount, @case?.Id, referenceCode, fingerprint, purpose: purpose, guestDeviceHash: deviceHash);
 
             donation.SetIdempotencyKey(idempotencyKey);
             if (savedReceipt is not null)

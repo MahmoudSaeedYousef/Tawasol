@@ -1,4 +1,5 @@
 using Moq;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
 using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
 using Tawasol.Domain.Entities;
@@ -128,5 +129,33 @@ public class DonationPurposesTests
         Assert.Equal(4, (int)DonationPurpose.PlatformOperations);
         Assert.Equal(5, (int)DonationPurpose.Feeding);
         Assert.Equal(6, (int)DonationPurpose.KaffaratYameen);
+    }
+
+    public static TheoryData<DonationPurpose> AllPurposes => new()
+    {
+        DonationPurpose.ZakatMal, DonationPurpose.ZakatFitr, DonationPurpose.Sadaqa,
+        DonationPurpose.PlatformOperations, DonationPurpose.Feeding, DonationPurpose.KaffaratYameen
+    };
+
+    [Theory]
+    [MemberData(nameof(AllPurposes))]
+    public void Every_known_purpose_parses_and_is_stored_as_chosen(DonationPurpose purpose)
+    {
+        Assert.True(DonationPurposeParser.TryParse(purpose.ToString(), out var parsed));
+        Assert.Equal(purpose, parsed);
+        var donation = Donation.CreateFinancial(
+            Guid.NewGuid(), 100m, proofPictureUrl: null, walletId: Guid.NewGuid(), purpose: parsed);
+        Assert.Equal(purpose, donation.DonationPurpose);
+        var guest = Donation.CreateGuest(100m, null, "ABC234", purpose: parsed);
+        Assert.Equal(purpose, guest.DonationPurpose);
+    }
+
+    [Fact]
+    public void An_unknown_purpose_is_rejected_not_turned_into_sadaqa()
+    {
+        Assert.False(DonationPurposeParser.TryParse("Education", out _));
+        Assert.False(DonationPurposeParser.TryParse("99", out _));
+        Assert.True(DonationPurposeParser.TryParse(null, out var fallback));
+        Assert.Equal(DonationPurpose.Sadaqa, fallback);
     }
 }

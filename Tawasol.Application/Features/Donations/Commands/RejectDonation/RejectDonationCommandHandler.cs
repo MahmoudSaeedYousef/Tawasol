@@ -19,9 +19,6 @@ public class RejectDonationCommandHandler(
     ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
-    // اختياري لاختبارات البناء اليدوي، وDI بيحقنه: الـpush بيعدي
-    // على محرك القرار وتفضيلات المتبرع قبل ما يطلع.
-    ISmartNotificationService? smartNotifications = null,
     IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<RejectDonationCommand, Result<bool>>
 {

@@ -27,9 +27,6 @@ public class ReviewIdentityCommandHandler(
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
     ILogger<ReviewIdentityCommandHandler> logger,
-    // اختياري لاختبارات البناء اليدوي، وDI بيحقنه: الـpush بيعدي
-    // على محرك القرار وتفضيلات صاحب الهوية قبل ما يطلع.
-    ISmartNotificationService? smartNotifications = null,
     IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<ReviewIdentityCommand, Result<ReviewIdentityResponseDto>>
 {

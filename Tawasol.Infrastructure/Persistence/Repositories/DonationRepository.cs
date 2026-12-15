@@ -39,6 +39,15 @@ public class DonationRepository(AppDbContext context) :BaseRepository<Donation>(
             .ToListAsync(ct);
     }
 
+    public async Task<List<Donation>> GetAllFinancialAsync(CancellationToken ct = default)
+    {
+        return await context.Donations
+            .AsNoTracking()
+            .Where(d => d.Type == DonationType.Financial)
+            .OrderByDescending(d => d.CreatedAt)
+            .ToListAsync(ct);
+    }
+
     public Task<bool> ReferenceCodeExistsAsync(string referenceCode, CancellationToken ct = default)
     {
         return context.Donations.AnyAsync(d => d.ReferenceCode == referenceCode, ct);

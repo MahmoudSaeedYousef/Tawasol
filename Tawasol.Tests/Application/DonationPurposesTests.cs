@@ -107,6 +107,8 @@ public class DonationPurposesTests
         var donationRepository = new Mock<IDonationRepository>();
         donationRepository.Setup(r => r.GetByStatusAsync(DonationStatus.Verified, It.IsAny<CancellationToken>()))
             .ReturnsAsync(donations);
+        donationRepository.Setup(r => r.GetByStatusAsync(DonationStatus.Pending, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Donation>());
 
         var result = await new GetFundsReportQueryHandler(
                 wallets.Object, transactions.Object, donationRepository.Object)

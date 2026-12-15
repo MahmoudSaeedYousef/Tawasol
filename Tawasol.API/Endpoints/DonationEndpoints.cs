@@ -23,6 +23,7 @@ using Tawasol.Application.Features.Donations.Commands.UploadDonationReceiptByCod
 using Tawasol.Application.Features.Donations.Commands.VerifyDonation;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetGuestDonations;
+using Tawasol.Application.Features.Donations.Queries.GetAdminDonations;
 using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
 using Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
 using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
@@ -406,6 +407,45 @@ public static class DonationEndpoints
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
         })
         .WithName("ExtendDonationDeadline");
+
+        // ───────── صفحة تبرعات الحكيم ─────────
+
+        // قائمة شاملة للتبرعات المالية (على حالة أو عامة) بفلترة وبحث
+        // وترقيم، وملخص على كل التبرعات. الحكيم بس، والباحث مالوش وصول.
+        // الرد هو الشكل نفسه من غير غلاف: { items, page, pageSize,
+        // totalCount, summary }، وحالة أو غرض غلط بيرجعوا 400.
+        group.MapGet("/admin", [Authorize(Roles = "Hakim")] async (
+            [FromQuery] string? status,
+            [FromQuery] string? purpose,
+            [FromQuery] bool? generalOnly,
+            [FromQuery] string? search,
+            [FromQuery] int? page,
+            [FromQuery] int? pageSize,
+            ClaimsPrincipal user,
+            ISender mediator,
+            CancellationToken ct) =>
+        {
+            var requesterIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(requesterIdClaim, out var requesterId))
+                return Results.Unauthorized();
+
+            var result = await mediator.Send(new GetAdminDonationsQuery(
+                requesterId,
+                status,
+                purpose,
+                generalOnly ?? false,
+                search,
+                page ?? 1,
+                pageSize ?? GetAdminDonationsQueryHandler.DefaultPageSize), ct);
+
+            if (!result.IsSuccess && result.Errors?.Contains(CaseAccess.ForbiddenError) == true)
+                return Results.Forbid();
+
+            return result.IsSuccess
+                ? Results.Ok(result.Data)
+                : Results.BadRequest(result.Errors);
+        })
+        .WithName("GetAdminDonations");
 
         // ───────── التبرعات المالية المستنية قرار الحكيم ─────────
 

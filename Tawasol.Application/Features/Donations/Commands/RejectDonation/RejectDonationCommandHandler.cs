@@ -109,7 +109,9 @@ public class RejectDonationCommandHandler(
                 if (donorNotification is not null)
                     await caseUpdateService.NotifyNotificationCreatedAsync(
                         donorNotification.UserId, donorNotification.Id,
-                        donorNotification.Title, donorNotification.Message);
+                        donorNotification.Title, donorNotification.Message,
+                        donorNotification.Type, donorNotification.EventKey,
+                        donorNotification.SurfaceKey, donorNotification.CaseId);
 
                 // الطابور نقص واحد: العدد المجمّع عند الحكيم يتحدّث على طول
                 if (reviewQueueNotifier is not null)

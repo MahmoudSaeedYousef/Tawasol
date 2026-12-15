@@ -61,7 +61,9 @@ public class RejectCaseCommandHandler(
         {
             await caseUpdateService.NotifyNotificationCreatedAsync(
                 createdNotification.UserId, createdNotification.Id,
-                createdNotification.Title, createdNotification.Message);
+                createdNotification.Title, createdNotification.Message,
+                createdNotification.Type, createdNotification.EventKey,
+                createdNotification.SurfaceKey, createdNotification.CaseId);
         }
 
         // الحالة خرجت من طابور الحكيم: العدد المجمّع يتحدّث على طول

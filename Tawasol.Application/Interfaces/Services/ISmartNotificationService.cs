@@ -24,7 +24,10 @@ public sealed record NotificationEventContext(
     // بيطلع بره عام من غير سبب ولا مبلغ. بيتحفظ على صف
     // الـoutbox مع القرار، والعامل الخلفي بيبعت بيه.
     string? PushTitle = null,
-    string? PushBody = null);
+    string? PushBody = null,
+    // مفتاح بانر الرئيسية لنفس الحدث لو له مرشح بانر، لقمع
+    // تكرار بادج الجرس مع البانر والشريط على الموبايل.
+    string? SurfaceKey = null);
 
 /// <summary>
 /// البوابة الوحيدة قبل أي push: كل مسارات الإرسال الحالية بتعدي

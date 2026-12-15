@@ -559,6 +559,37 @@ namespace Tawasol.Infrastructure.Migrations
                     b.ToTable("Donations");
                 });
 
+            modelBuilder.Entity("Tawasol.Domain.Entities.HomeBannerState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EventKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("SnoozedUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "EventKey")
+                        .IsUnique();
+
+                    b.ToTable("HomeBannerStates");
+                });
+
             modelBuilder.Entity("Tawasol.Domain.Entities.InKindDonation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -710,6 +741,10 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<int>("RecipientRelation")
                         .HasColumnType("int");
 
+                    b.Property<string>("SurfaceKey")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -733,6 +768,8 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasIndex("UserId", "EventKey");
 
                     b.HasIndex("UserId", "GroupKey");
+
+                    b.HasIndex("UserId", "SurfaceKey");
 
                     b.ToTable("Notifications");
                 });
@@ -1299,6 +1336,15 @@ namespace Tawasol.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("DonorId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Tawasol.Domain.Entities.HomeBannerState", b =>
+                {
+                    b.HasOne("Tawasol.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.Notification", b =>

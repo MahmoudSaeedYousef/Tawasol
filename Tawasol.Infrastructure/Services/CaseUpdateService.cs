@@ -344,10 +344,29 @@ namespace Tawasol.Infrastructure.Services
                 RealtimeGroups.Donation(donationId));
         }
 
-        public Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message) =>
+        public Task NotifyNotificationCreatedAsync(Guid userId, Guid notificationId, string title, string message,
+            string? type = null, string? eventKey = null, string? surfaceKey = null, Guid? caseId = null) =>
             PublishAsync(
-                new CaseEventEnvelope("NotificationCreated", null, DateTime.UtcNow, EnvelopeVersion,
-                    new { NotificationId = notificationId, UserId = userId, Title = title, Message = message }),
+                new CaseEventEnvelope("NotificationCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new
+                    {
+                        NotificationId = notificationId,
+                        UserId = userId,
+                        Title = title,
+                        Message = message,
+                        Type = type,
+                        EventKey = eventKey,
+                        SurfaceKey = surfaceKey,
+                        CaseId = caseId
+                    }),
+                RealtimeGroups.User(userId));
+
+        // مزامنة بانر الرئيسية بين أجهزة نفس الحساب: إشارة بس
+        // لمجموعة صاحب الحساب، والموبايل يعيد جلب الحالة من REST.
+        public Task NotifyHomeBannerStateChangedAsync(Guid userId) =>
+            PublishAsync(
+                new CaseEventEnvelope("HomeBannerStateChanged", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { UserId = userId }),
                 RealtimeGroups.User(userId));
 
         // تأكيد التسليم: اسم البند والكمية لكل اللي شايفين الحالة (مش بيانات شخصية)،

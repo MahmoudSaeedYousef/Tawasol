@@ -261,6 +261,7 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasColumnType("bit");
 
                     b.Property<decimal>("PledgedAmount")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<int?>("Priority")
@@ -762,8 +763,6 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasIndex("CaseId");
 
                     b.HasIndex("PushState", "PushScheduledForUtc");
-
-                    b.HasIndex("UserId");
 
                     b.HasIndex("UserId", "EventKey");
 

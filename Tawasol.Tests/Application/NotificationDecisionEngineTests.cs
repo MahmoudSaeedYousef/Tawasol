@@ -343,6 +343,13 @@ public class NotificationDecisionEngineTests
             return Task.CompletedTask;
         }
 
+        public Task<Notification?> GetLatestUnreadByTitleAsync(
+            Guid userId, string title, CancellationToken ct = default) =>
+            Task.FromResult(Items
+                .Where(n => n.UserId == userId && !n.IsRead && n.Title == title)
+                .OrderByDescending(n => n.CreatedAt)
+                .FirstOrDefault());
+
         public Task<List<Notification>> GetDecisionContextAsync(
             Guid userId, DateTime sinceUtc, CancellationToken ct = default) =>
             Task.FromResult(Items.Where(n => n.UserId == userId).ToList());

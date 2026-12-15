@@ -206,12 +206,14 @@ public static class NotificationDecisionEngine
         }
 
         // تجميع نفس النوع والحالة في نافذة قصيرة بدل push لكل واحد.
-        if (input.PendingSameGroupCount > 0)
+        // إلا لو النسخة دي بتستبدل صامتة بصفة أقل لنفس الحدث:
+        // الأعلى أولوية يوصل فورًا والصامت يتشال، مش يتجمع معاه.
+        if (!supersedeExisting && input.PendingSameGroupCount > 0)
             return Make(NotificationDecisionOutcome.Grouped, NotificationDecisionReasons.GroupedSameTypeAndCase,
                 AdjustForQuiet(input.PendingSameGroupScheduledForUtc.HasValue
                     ? AsUtc(input.PendingSameGroupScheduledForUtc.Value)
                     : now + GroupWindow), supersedeExisting);
-        if (input.RecentSameGroupPushAtUtc.HasValue
+        if (!supersedeExisting && input.RecentSameGroupPushAtUtc.HasValue
             && now - AsUtc(input.RecentSameGroupPushAtUtc.Value) < GroupWindow)
             return Make(NotificationDecisionOutcome.Grouped, NotificationDecisionReasons.GroupedSameTypeAndCase,
                 AdjustForQuiet(AsUtc(input.RecentSameGroupPushAtUtc.Value) + GroupWindow), supersedeExisting);

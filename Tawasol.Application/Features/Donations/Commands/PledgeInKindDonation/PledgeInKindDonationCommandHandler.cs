@@ -11,6 +11,7 @@ namespace Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 
 public class PledgeInKindDonationCommandHandler(
     ICaseRepository caseRepository,
+    ICaseItemRepository caseItemRepository,
     IInKindDonationRepository inKindDonationRepository,
     // فحص فرادة الكود المرجعي محتاج الجدولين، فبناخد ريبو التبرعات كمان
     IDonationRepository donationRepository,
@@ -21,22 +22,48 @@ public class PledgeInKindDonationCommandHandler(
 {
     public async Task<Result<Guid>> Handle(PledgeInKindDonationCommand request, CancellationToken ct)
     {
-        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
-        if (@case == null) return Result<Guid>.Failure("Case not found.");
+        // قفل صف البند جوه ترانزاكشن قبل قراءة المتاح: تعهدان متزامنان على
+        // نفس البند بيتنفذوا واحد ورا التاني، فالتاني بيشوف تعهد الأول
+        // المعلّق في الحساب وما يتعداش الكمية المطلوبة.
+        await unitOfWork.BeginTransactionAsync(ct);
 
-        var item = @case.Items.FirstOrDefault(i => i.Id == request.CaseItemId);
-        if (item == null) return Result<Guid>.Failure("Item not found in this case.");
+        CaseItem item;
+        InKindDonation donation;
+        try
+        {
+        var lockedItem = await caseItemRepository.GetByIdForUpdateAsync(request.CaseItemId, ct);
+        if (lockedItem == null || lockedItem.CaseId != request.CaseId)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            return Result<Guid>.Failure("Item not found in this case.");
+        }
+        item = lockedItem;
+
+        var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
+        if (@case == null)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            return Result<Guid>.Failure("Case not found.");
+        }
 
         // التعهد على الحالات المنشورة بس
         if (@case.Status != CaseStatus.Published)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
             return Result<Guid>.Failure("لا يمكن التعهد إلا على حالة منشورة.");
-
+        }
 
         if (request.Quantity <= 0)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
             return Result<Guid>.Failure("يجب أن تكون كمية التعهد أكبر من الصفر.");
+        }
 
         if (item.Status == CaseItemStatus.Delivered)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
             return Result<Guid>.Failure("هذا العنصر تم تسليمه بالكامل للمستفيد بالفعل.");
+        }
 
         // 🚀 التعهد بقى مايحجزش كمية في البند. الكمية بتتحجز في AcceptPledgeCommand
         // بعد قبول الحكيم. عشان كده المتاح للتعهد = المتبقي في البند ناقص
@@ -48,15 +75,18 @@ public class PledgeInKindDonationCommandHandler(
 
         var availableToPledge = item.RemainingAmount - pendingQuantity;
         if (request.Quantity > availableToPledge)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
             return Result<Guid>.Failure(
                 $"الكمية المطلوبة ({request.Quantity}) أكبر من الكمية المتاحة للتعهد ({availableToPledge}).");
+        }
 
         // كود مرجعي للتعهد: المتعهد بيرجع بيه للمنصة يتابع تعهده في «تابع تبرعك»،
         // زي كود التبرع المالي بالظبط.
         var referenceCode = await DonationReferenceCodeFactory.NextInKindAsync(
             donationRepository, inKindDonationRepository, ct);
 
-        var donation = new InKindDonation(
+        donation = new InKindDonation(
             request.DonorId,
             request.CaseItemId,
             request.Condition,
@@ -68,8 +98,15 @@ public class PledgeInKindDonationCommandHandler(
 
         await inKindDonationRepository.AddAsync(donation, ct);
 
-        // حفظ التغييرات في سياق واحد مجمع (AppDbContext الموحد)
-        await unitOfWork.SaveChangesAsync(ct);
+        // الحفظ والـ commit جوه نفس الترانزاكشن اللي ماسكة قفل البند، فالقفل
+        // ما بيتفكش إلا والتعهد الجديد بقى ظاهر لأي تعهد بعده.
+        await unitOfWork.CommitTransactionAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            return Result<Guid>.Failure($"Pledge failed: {ex.Message}");
+        }
 
         // إشعار فوري وتحديث فوري للموبايل عبر SignalR (صامت وسلس).
         // مع الحدث اسم المتعهد واسم البند والكمية، عشان الشريط الطاير يعرضهم

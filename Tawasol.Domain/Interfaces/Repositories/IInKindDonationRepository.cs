@@ -5,6 +5,11 @@ namespace Tawasol.Domain.Interfaces.Repositories; // أو الـ Namespace بت�
 public interface IInKindDonationRepository
 {
     Task<InKindDonation?> GetByIdAsync(Guid id, CancellationToken ct = default);
+
+    // قراءة التعهد بقفل صف (UPDLOCK, ROWLOCK) جوه ترانزاكشن مفتوحة، بعد قفل
+    // البند: قراران متزامنان على نفس التعهد (قبول/رفض/إلغاء/انتهاء) بيتنفذوا
+    // واحد ورا التاني، والتاني بيشوف الحالة الجديدة وبيترفض.
+    Task<InKindDonation?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default);
     Task<IEnumerable<InKindDonation>> GetByDonorIdAsync(Guid donorId, CancellationToken ct = default);
     Task<IEnumerable<InKindDonation>> GetByCaseItemIdAsync(Guid caseItemId, CancellationToken ct = default);
     Task<IEnumerable<InKindDonation>> GetAllAsync(System.Linq.Expressions.Expression<Func<InKindDonation, bool>>? predicate = null, CancellationToken ct = default);

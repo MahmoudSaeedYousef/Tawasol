@@ -18,6 +18,19 @@ public class CaseItemRepository(AppDbContext context) : ICaseItemRepository
         return await context.CaseItems.FindAsync(new object[] { id }, ct);
     }
 
+    public async Task<CaseItem?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default)
+    {
+        // لو البند متتبع أصلاً في السياق، EF بيرجع النسخة القديمة من غير ما
+        // يحدّث قيمها، فبنفصله الأول عشان القراءة المقفولة تجيب أحدث كميات.
+        var tracked = context.ChangeTracker.Entries<CaseItem>()
+            .FirstOrDefault(e => e.Entity.Id == id);
+        if (tracked != null) tracked.State = EntityState.Detached;
+
+        return await context.CaseItems
+            .FromSqlInterpolated($"SELECT * FROM [CaseItems] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}")
+            .FirstOrDefaultAsync(ct);
+    }
+
     public async Task<List<CaseItem>> GetAllAsync(Expression<Func<CaseItem, bool>>? predicate = null, CancellationToken cancellationToken = default)
     {
         var query = context.CaseItems.AsQueryable();

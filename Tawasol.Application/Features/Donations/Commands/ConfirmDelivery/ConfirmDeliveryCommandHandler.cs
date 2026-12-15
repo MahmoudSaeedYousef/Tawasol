@@ -42,7 +42,10 @@ public class ConfirmDeliveryCommandHandler(
 
         try
         {
-            var item = await caseItemRepository.GetByIdAsync(request.CaseItemId, ct);
+            // قفل صف البند من أول الترانزاكشن: تسليمان متزامنان على نفس
+            // البند بيتنفذوا واحد ورا التاني، فمفيش تسليم فوق المتعهد به
+            // ولا نقاط مكررة على نفس الكمية.
+            var item = await caseItemRepository.GetByIdForUpdateAsync(request.CaseItemId, ct);
             if (item == null)
             {
                 await unitOfWork.RollbackTransactionAsync(ct);

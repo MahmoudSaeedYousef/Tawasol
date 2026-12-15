@@ -22,22 +22,44 @@ public class AcceptPledgeCommandHandler(
 {
     public async Task<Result<bool>> Handle(AcceptPledgeCommand request, CancellationToken ct)
     {
-        var pledge = await inKindDonationRepository.GetByIdAsync(request.PledgeId, ct);
-        if (pledge == null) return Result<bool>.Failure("Pledge not found.");
-
-        if (pledge.Status != DonationStatus.Pending)
-            return Result<bool>.Failure("التعهد ده مش مستني قرار، حالته اتغيرت بالفعل.");
-
-        var item = await caseItemRepository.GetByIdAsync(pledge.CaseItemId, ct);
-        if (item == null) return Result<bool>.Failure("Case item not found.");
-
-        var @case = await caseRepository.GetByIdAsync(item.CaseId, ct);
-        if (@case == null) return Result<bool>.Failure("Case not found.");
+        // قراءة أولية عشان نعرف البند بس؛ القرار نفسه بيتبني على قراءة
+        // مقفولة جوه الترانزاكشن تحت.
+        var known = await inKindDonationRepository.GetByIdAsync(request.PledgeId, ct);
+        if (known == null) return Result<bool>.Failure("Pledge not found.");
 
         await unitOfWork.BeginTransactionAsync(ct);
 
         try
         {
+            // ترتيب قفل ثابت في كل المسارات: البند الأول وبعده التعهد، عشان
+            // قبولان متزامنان ما يحجزوش الكمية مرتين ولا يعملوا deadlock.
+            var item = await caseItemRepository.GetByIdForUpdateAsync(known.CaseItemId, ct);
+            if (item == null)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<bool>.Failure("Case item not found.");
+            }
+
+            var pledge = await inKindDonationRepository.GetByIdForUpdateAsync(request.PledgeId, ct);
+            if (pledge == null)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<bool>.Failure("Pledge not found.");
+            }
+
+            if (pledge.Status != DonationStatus.Pending)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<bool>.Failure("التعهد ده مش مستني قرار، حالته اتغيرت بالفعل.");
+            }
+
+            var @case = await caseRepository.GetByIdAsync(item.CaseId, ct);
+            if (@case == null)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<bool>.Failure("Case not found.");
+            }
+
             // 🚀 الكمية بتتحجز في البند هنا بس، بعد قبول الحكيم
             item.Pledge(pledge.Quantity);
             caseItemRepository.Update(item);

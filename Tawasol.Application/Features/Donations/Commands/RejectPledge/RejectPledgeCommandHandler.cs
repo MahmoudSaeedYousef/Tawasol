@@ -22,27 +22,52 @@ public class RejectPledgeCommandHandler(
 {
     public async Task<Result<bool>> Handle(RejectPledgeCommand request, CancellationToken ct)
     {
-        var pledge = await inKindDonationRepository.GetByIdAsync(request.PledgeId, ct);
-        if (pledge == null) return Result<bool>.Failure("Pledge not found.");
+        var known = await inKindDonationRepository.GetByIdAsync(request.PledgeId, ct);
+        if (known == null) return Result<bool>.Failure("Pledge not found.");
 
-        if (pledge.Status != DonationStatus.Pending)
-            return Result<bool>.Failure("التعهد ده مش مستني قرار، حالته اتغيرت بالفعل.");
+        // نفس ترتيب القفل: البند ثم التعهد. الرفض بيحرر كمية معلّقة، فمن غير
+        // القفل ممكن يسبق قبولاً متزامناً أو يقرأ تعهداً اتقبل خلاص.
+        await unitOfWork.BeginTransactionAsync(ct);
 
-        var item = await caseItemRepository.GetByIdAsync(pledge.CaseItemId, ct);
-        var @case = item == null ? null : await caseRepository.GetByIdAsync(item.CaseId, ct);
-
+        CaseItem? item;
+        InKindDonation pledge;
+        Case? @case;
         try
         {
+            item = await caseItemRepository.GetByIdForUpdateAsync(known.CaseItemId, ct);
+
+            var locked = await inKindDonationRepository.GetByIdForUpdateAsync(request.PledgeId, ct);
+            if (locked == null)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<bool>.Failure("Pledge not found.");
+            }
+            pledge = locked;
+
+            if (pledge.Status != DonationStatus.Pending)
+            {
+                await unitOfWork.RollbackTransactionAsync(ct);
+                return Result<bool>.Failure("التعهد ده مش مستني قرار، حالته اتغيرت بالفعل.");
+            }
+
+            @case = item == null ? null : await caseRepository.GetByIdAsync(item.CaseId, ct);
+
             // 🚀 التعهد المعلّق ماحجزش كمية، فمفيش RevertPledge هنا
             pledge.Reject(request.Reason);
+
+            await inKindDonationRepository.Update(pledge, ct);
+            await unitOfWork.CommitTransactionAsync(ct);
         }
         catch (DomainException ex)
         {
+            await unitOfWork.RollbackTransactionAsync(ct);
             return Result<bool>.Failure(ex.Message);
         }
-
-        await inKindDonationRepository.Update(pledge, ct);
-        await unitOfWork.SaveChangesAsync(ct);
+        catch (Exception ex)
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            return Result<bool>.Failure($"Reject pledge failed: {ex.Message}");
+        }
 
         var donor = await userRepository.GetByIdAsync(pledge.DonorId, ct);
         Notification? createdNotification = null;
@@ -57,6 +82,7 @@ public class RejectPledgeCommandHandler(
 
             var notification = new Notification(donor.Id, title, message, item?.CaseId);
             await notificationRepository.AddAsync(notification, ct);
+            await unitOfWork.SaveChangesAsync(ct);
             createdNotification = notification;
 
             if (!string.IsNullOrEmpty(donor.DeviceToken))

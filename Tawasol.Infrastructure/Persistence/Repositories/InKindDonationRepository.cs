@@ -21,6 +21,19 @@ public class InKindDonationRepository : IInKindDonationRepository
             .FirstOrDefaultAsync(x => x.Id == id, ct);
     }
 
+    public async Task<InKindDonation?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default)
+    {
+        // نفس سبب فصل البند: نسخة متتبعة قديمة كانت هتخفي تغيير حالة التعهد
+        // اللي حصل في ترانزاكشن تانية وخلصت قبل ما ناخد القفل.
+        var tracked = _context.ChangeTracker.Entries<InKindDonation>()
+            .FirstOrDefault(e => e.Entity.Id == id);
+        if (tracked != null) tracked.State = EntityState.Detached;
+
+        return await _context.InKindDonations
+            .FromSqlInterpolated($"SELECT * FROM [InKindDonations] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}")
+            .FirstOrDefaultAsync(ct);
+    }
+
     public async Task<IEnumerable<InKindDonation>> GetByDonorIdAsync(Guid donorId, CancellationToken ct = default)
     {
         return await _context.InKindDonations

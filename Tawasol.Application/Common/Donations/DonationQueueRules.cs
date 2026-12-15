@@ -80,6 +80,12 @@ public static class DonationQueueRules
         return new NormalizeResult(changed, newlyActivated, Ordered(liveEntries.Where(e => e.IsLive)));
     }
 
+    // وقت الانتهاء UTC دايماً، لكن اللي راجع من قاعدة البيانات
+    // Kind بتاعه Unspecified فبيتبعت من غير Z والموبايل كان بيقراه
+    // بتوقيت الجهاز فيبان منتهي. بنعلّمه UTC صراحة قبل الإرسال.
+    public static DateTime? Utc(DateTime? value) =>
+        value.HasValue ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : null;
+
     public static List<DonationQueueEntry> Ordered(IEnumerable<DonationQueueEntry> entries) =>
         entries.OrderBy(e => e.JoinedAtUtc).ThenBy(e => e.Id).ToList();
 
@@ -122,12 +128,12 @@ public static class DonationQueueRules
         return new DonationQueueStatusDto(
             @case.Id, queueRequired, queueRequired && !isActive, state,
             ownEntry?.Id, position, peopleAhead, isActive,
-            isActive ? ownEntry!.ExpiresAtUtc : null,
+            isActive ? Utc(ownEntry!.ExpiresAtUtc) : null,
             isActive && ownEntry!.ExpiresAtUtc.HasValue
                 ? Math.Max(0, (int)Math.Ceiling((ownEntry.ExpiresAtUtc.Value - nowUtc).TotalSeconds))
                 : 0,
             @case.TargetAmount, remaining, liveOrdered.Count,
-            active is not null, active?.ExpiresAtUtc,
+            active is not null, Utc(active?.ExpiresAtUtc),
             isAwaiting, isCompleted,
             suggestedCase?.Id, suggestedCase?.Title,
             ownEntry?.Status is DonationQueueEntryStatus.Expired or DonationQueueEntryStatus.Left
@@ -163,7 +169,7 @@ public static class DonationQueueRules
             @case.Id, reason,
             QueueRequired(@case, pendingPledgedAmount) && @case.Status == CaseStatus.Published,
             @case.TargetAmount, remaining, liveOrdered.Count,
-            active is not null, active?.ExpiresAtUtc,
+            active is not null, Utc(active?.ExpiresAtUtc),
             isAwaiting, @case.Status == CaseStatus.Fulfilled,
             suggestedCase?.Id, suggestedCase?.Title,
             message ?? reason switch
@@ -191,7 +197,7 @@ public static class DonationQueueRules
             if (newlyActivated?.DonorId is { } donorId)
             {
                 var turnTask = caseUpdateService.NotifyDonationQueueTurnStartedAsync(
-                    donorId, broadcast.CaseId, newlyActivated.ExpiresAtUtc);
+                    donorId, broadcast.CaseId, Utc(newlyActivated.ExpiresAtUtc));
                 if (turnTask is not null)
                     await turnTask;
             }
@@ -202,3 +208,4 @@ public static class DonationQueueRules
         }
     }
 }
+

@@ -50,6 +50,7 @@ public class SurplusResolutionTests
         public required GuestDonateCommandHandler Guest { get; init; }
         public required SurplusCommandHandler Surplus { get; init; }
         public required RejectDonationCommandHandler Reject { get; init; }
+        public required Mock<IDonationRepository> DonationRepo { get; init; }
 
         public Case AddCase(decimal target, decimal collected = 0m)
         {
@@ -210,7 +211,8 @@ public class SurplusResolutionTests
             Reject = new RejectDonationCommandHandler(
                 donationRepo.Object, caseRepo.Object, users.Object,
                 notificationRepo.Object, smart.Object, unitOfWork,
-                updates.Object, null, queueRepo.Object)
+                updates.Object, null, queueRepo.Object),
+            DonationRepo = donationRepo
         };
     }
 
@@ -412,6 +414,11 @@ public class SurplusResolutionTests
         var (first, _, _) = await TwoPhonesEachPayingTheRemaining(h);
         var firstPledge = h.Donations.Single(d => d.DonorId == first);
 
+        // استعلام الداتابيز قبل الحفظ لسه شايف التعهد معلّقاً
+        // (الرفض لسه ما اتحفظش)، زي ما بيحصل على السيرفر بالظبط
+        h.DonationRepo.Setup(r => r.SumPendingByCaseAsync(
+                h.Case.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1_000m);
         var rejected = await h.Reject.Handle(
             new RejectDonationCommand(firstPledge.Id, "إيصال غير واضح"),
             CancellationToken.None);
@@ -419,6 +426,13 @@ public class SurplusResolutionTests
         Assert.Contains(h.Broadcasts,
             b => b.Reason == "case_reopened" && b.RemainingAmount == 1_000m);
         Assert.Equal(0m, h.PendingOn(h.Case.Id));
+
+        // بعد الحفظ الاستعلام بيرجع يحسب من المعلّق فعلياً
+        h.DonationRepo.Setup(r => r.SumPendingByCaseAsync(
+                It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => h.Donations
+                .Where(d => d.CaseId == id && d.Status == DonationStatus.Pending)
+                .Sum(d => d.Amount ?? 0));
 
         // الحالة اتفتحت تاني: تبرع جديد قد المتبقي بيتقبل عليها عادي
         var third = await h.Donate.Handle(new DonateCommand(

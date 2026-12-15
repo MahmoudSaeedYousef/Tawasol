@@ -19,8 +19,10 @@ public sealed record NotificationEventContext(
     bool IsStale = false,
     bool NotificationsEnabled = true,
     bool IsExplicitFollower = false,
-    // لغة المستلم المحفوظة: صياغة شاشة القفل بتتكتب بيها. الافتراضي
-    // عربي، وأي قيمة مش معروفة بتتطبيع للعربي في القوالب.
+    // لغة المستلم المحفوظة: صياغة شاشة القفل بتتكتب بيها من
+    // القوالب المركزية. الافتراضي عربي، وأي قيمة مش معروفة
+    // بتتطبيع للعربي. مفيش نص قفل بيتبعت من المتصل: الصياغة
+    // العامة الآمنة مسؤولية القوالب وحدها.
     string? Language = null);
 
 /// <summary>

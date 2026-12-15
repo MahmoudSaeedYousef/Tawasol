@@ -12,7 +12,7 @@ using Tawasol.Infrastructure.Persistence;
 namespace Tawasol.Infrastructure.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261215210000_AddUserPreferredLanguage")]
+    [Migration("20261215220000_AddUserPreferredLanguage")]
     partial class AddUserPreferredLanguage
     {
         /// <inheritdoc />
@@ -960,6 +960,27 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<string>("NormalizedUserName")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<int>("NotificationDeliveryMode")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("NotificationGeneralEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NotificationPersonalEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("NotificationQuietEndHour")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NotificationQuietStartHour")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("NotificationRemindersEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NotificationReviewQueueEnabled")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("NotificationsEnabled")
                         .HasColumnType("bit");

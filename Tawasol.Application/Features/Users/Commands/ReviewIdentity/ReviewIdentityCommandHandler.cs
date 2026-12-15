@@ -27,6 +27,9 @@ public class ReviewIdentityCommandHandler(
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
     ILogger<ReviewIdentityCommandHandler> logger,
+    // اختياري لاختبارات البناء اليدوي، وDI بيحقنه: الـpush بيعدي
+    // على محرك القرار وتفضيلات صاحب الهوية قبل ما يطلع.
+    ISmartNotificationService? smartNotifications = null,
     IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<ReviewIdentityCommand, Result<ReviewIdentityResponseDto>>
 {
@@ -86,7 +89,23 @@ public class ReviewIdentityCommandHandler(
         // الـpush والبث بعد الحفظ بس، وفشلهم ما يوقعش قرار اتحفظ.
         try
         {
-            if (!string.IsNullOrEmpty(user.DeviceToken))
+            var identityType = request.Approve
+                ? PushNotificationData.IdentityApproved
+                : PushNotificationData.IdentityRejected;
+            if (smartNotifications is not null)
+            {
+                await smartNotifications.NotifyAsync(
+                    ownerNotification, user.DeviceToken,
+                    new NotificationEventContext(
+                        identityType,
+                        NotificationRecipientRelation.CaseOwner,
+                        NotificationPriority.Personal,
+                        EventKey: $"{identityType}:{user.Id}",
+                        NotificationsEnabled: user.NotificationsEnabled,
+                        Language: user.PreferredLanguage),
+                    ct);
+            }
+            else if (!string.IsNullOrEmpty(user.DeviceToken))
             {
                 var lockScreen = NotificationTemplates.LockScreen(
                     request.Approve
@@ -97,10 +116,7 @@ public class ReviewIdentityCommandHandler(
                     user.DeviceToken,
                     lockScreen.Title,
                     lockScreen.Message,
-                    PushNotificationData.For(ownerNotification,
-                        request.Approve
-                            ? PushNotificationData.IdentityApproved
-                            : PushNotificationData.IdentityRejected));
+                    PushNotificationData.For(ownerNotification, identityType));
             }
 
             await caseUpdateService.NotifyNotificationCreatedAsync(

@@ -24,6 +24,11 @@ public class DonationGuestConfiguration : IEntityTypeConfiguration<Donation>
             .HasFilter("[ReferenceCode] IS NOT NULL");
 
         // بصمة الجهاز/العنوان (هاش): سقف التبرعات اليومي لنفس الجهاز
+        builder.Property(x => x.IdempotencyKey).HasMaxLength(200);
+        builder.HasIndex(x => x.IdempotencyKey)
+            .IsUnique()
+            .HasFilter("[IdempotencyKey] IS NOT NULL");
+
         builder.Property(x => x.GuestFingerprint).HasMaxLength(64);
         builder.HasIndex(x => new { x.GuestFingerprint, x.CreatedAt });
     }

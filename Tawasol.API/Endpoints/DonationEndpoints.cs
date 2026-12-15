@@ -89,9 +89,10 @@ public static class DonationEndpoints
                     http.Request.Headers["X-Device-Id"].FirstOrDefault());
 
                 // الإيصال اختياري: الطلب من غيره بيروح للكوماند القديم زي ما هو
+                var idempotencyKey = request.Headers["Idempotency-Key"].FirstOrDefault();
                 var result = receipt is null
-                    ? await mediator.Send(new GuestDonateCommand(caseId, amount, fingerprint), ct)
-                    : await mediator.Send(new GuestDonateWithReceiptCommand(caseId, amount, fingerprint, receipt), ct);
+                    ? await mediator.Send(new GuestDonateCommand(caseId, amount, fingerprint, idempotencyKey), ct)
+                    : await mediator.Send(new GuestDonateWithReceiptCommand(caseId, amount, fingerprint, receipt, idempotencyKey), ct);
 
                 if (result.IsSuccess)
                     return Results.Ok(result);
@@ -233,7 +234,7 @@ public static class DonationEndpoints
             .WithName("UploadDonationReceiptByCode");
 
         // Existing Financial Donation
-        group.MapPost("/", [Authorize] async (IFormCollection form, ClaimsPrincipal user, ISender mediator) =>
+        group.MapPost("/", [Authorize] async (HttpRequest request, IFormCollection form, ClaimsPrincipal user, ISender mediator) =>
         {
             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var amount = decimal.Parse(form["amount"]!);
@@ -261,7 +262,8 @@ public static class DonationEndpoints
                 ? parsedPurpose
                 : DonationPurpose.Sadaqa;
 
-            var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous, purpose, receiptModel);
+            var command = new DonateCommand(donorId, amount, caseId, fileModel, isAnonymous, purpose, receiptModel,
+                request.Headers["Idempotency-Key"].FirstOrDefault());
             
             var result = await mediator.Send(command);
             return Results.Ok(result);
@@ -269,10 +271,11 @@ public static class DonationEndpoints
         .DisableAntiforgery();
 
         // In-Kind Pledge
-        group.MapPost("/pledge", [Authorize] async ([FromBody] PledgeRequestDto request, ClaimsPrincipal user, ISender mediator) =>
+        group.MapPost("/pledge", [Authorize] async (HttpRequest http, [FromBody] PledgeRequestDto request, ClaimsPrincipal user, ISender mediator) =>
         {
             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-            var command = new PledgeInKindDonationCommand(donorId, request.CaseId, request.CaseItemId,request.Quantity, request.Condition, request.EvidencePhotoUrl, request.IsAnonymous);
+            var command = new PledgeInKindDonationCommand(donorId, request.CaseId, request.CaseItemId,request.Quantity, request.Condition, request.EvidencePhotoUrl, request.IsAnonymous,
+                http.Headers["Idempotency-Key"].FirstOrDefault());
             var result = await mediator.Send(command);
             return Results.Ok(result);
         })
@@ -294,7 +297,7 @@ public static class DonationEndpoints
             .RequireAuthorization();
 
         // Donate to General Fund
-        group.MapPost("/fund", [Authorize] async (IFormCollection form, ClaimsPrincipal user, ISender mediator) =>
+        group.MapPost("/fund", [Authorize] async (HttpRequest request, IFormCollection form, ClaimsPrincipal user, ISender mediator) =>
         {
             var donorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var amount = decimal.Parse(form["amount"]!);
@@ -321,7 +324,8 @@ public static class DonationEndpoints
 
             var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
 
-            var command = new DonateToFundCommand(donorId, caseId, amount, fileModel, isAnonymous, purpose, receiptModel);
+            var command = new DonateToFundCommand(donorId, caseId, amount, fileModel, isAnonymous, purpose, receiptModel,
+                request.Headers["Idempotency-Key"].FirstOrDefault());
             
             var result = await mediator.Send(command);
             return Results.Ok(result);

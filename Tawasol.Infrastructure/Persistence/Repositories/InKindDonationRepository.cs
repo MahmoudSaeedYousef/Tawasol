@@ -21,6 +21,9 @@ public class InKindDonationRepository : IInKindDonationRepository
             .FirstOrDefaultAsync(x => x.Id == id, ct);
     }
 
+    public Task<InKindDonation?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default) =>
+        _context.InKindDonations.AsNoTracking().FirstOrDefaultAsync(x => x.IdempotencyKey == key, ct);
+
     public async Task<InKindDonation?> GetByIdForUpdateAsync(Guid id, CancellationToken ct = default)
     {
         // نفس سبب فصل البند: نسخة متتبعة قديمة كانت هتخفي تغيير حالة التعهد

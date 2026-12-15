@@ -11,5 +11,6 @@ public record PledgeInKindDonationCommand(
     int Quantity, // 🚀 القطعة الناقصة: الكمية اللي المتبرع اختار يتعهد بيها
     ItemCondition Condition,
     string? EvidencePhotoUrl = null,
-    bool IsAnonymous = false
+    bool IsAnonymous = false,
+    string? IdempotencyKey = null
 ) : IRequest<Result<Guid>>;

@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.AspNetCore.Http;
 using Tawasol.Application.Common.Security;
 using Microsoft.Extensions.Options;
+using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Uploads;
@@ -40,19 +41,25 @@ public class GuestDonateCommandHandler(
     private const int CodeAttempts = 5;
 
     public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct) =>
-        HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, ct);
+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, request.IdempotencyKey, ct);
 
     public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateWithReceiptCommand request, CancellationToken ct) =>
-        HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, ct);
+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, request.IdempotencyKey, ct);
 
     private async Task<Result<GuestDonationResponseDto>> HandleCore(
         Guid caseId,
         decimal amount,
         string? fingerprint,
         FileModel? receipt,
+        string? clientKey,
         CancellationToken ct)
     {
         var settings = options.Value;
+        var idempotencyKey = IdempotencyKey.Scope("guest", clientKey);
+        if (idempotencyKey != null
+            && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
+            return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
+                existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString()));
 
         if (amount < settings.GuestMinAmount || amount > settings.GuestMaxAmount)
             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
@@ -150,6 +157,7 @@ public class GuestDonateCommandHandler(
             var donation = Donation.CreateGuest(
                 amount, @case?.Id, referenceCode, fingerprint, guestDeviceHash: deviceHash);
 
+            donation.SetIdempotencyKey(idempotencyKey);
             if (savedReceipt is not null)
                 donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
 
@@ -166,6 +174,15 @@ public class GuestDonateCommandHandler(
                 donation.Id,
                 donation.ReferenceCode ?? referenceCode,
                 donation.Status.ToString()));
+        }
+        catch (Exception ex) when (idempotencyKey != null && IdempotencyKey.IsUniqueViolation(ex))
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            var existing = await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
+            if (existing != null)
+                return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
+                    existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString()));
+            throw;
         }
         catch
         {

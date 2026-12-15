@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.ValueObjects;
@@ -58,6 +58,9 @@ public class Case
 
     // New Administrative Fields
     public Guid CreatedBy { get; private set; }
+    public string? IdempotencyKey { get; private set; }
+
+    public void SetIdempotencyKey(string? key) => IdempotencyKey = key;
     public Guid? ApprovedBy { get; private set; }
     public DateTime? ApprovedAt { get; private set; }
     public Guid? RejectedBy { get; private set; }

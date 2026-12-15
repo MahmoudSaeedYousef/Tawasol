@@ -6,6 +6,7 @@ namespace Tawasol.Domain.Interfaces.Repositories;
 public interface IDonationRepository
 {
     Task AddAsync(Donation donation, CancellationToken ct = default);
+    Task<Donation?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default);
     Task<Donation> GetByIdAsync(Guid donationId, CancellationToken ct);
 
     // قراءة التبرع بقفل صف (UPDLOCK, ROWLOCK) جوه ترانزاكشن مفتوحة: اعتمادين

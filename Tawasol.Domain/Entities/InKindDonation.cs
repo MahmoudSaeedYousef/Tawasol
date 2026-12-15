@@ -12,6 +12,9 @@ public class InKindDonation
     // للمنصة يتابع تعهده وصل لفين — نفس كود التبرع المالي بالظبط، ونفس الأبجدية.
     // الصفوف القديمة اتولدت لها أكواد في الـmigration.
     public string? ReferenceCode { get; private set; }
+    public string? IdempotencyKey { get; private set; }
+
+    public void SetIdempotencyKey(string? key) => IdempotencyKey = key;
     public Guid DonorId { get; private set; }
     public Guid CaseItemId { get; private set; }
     public ItemCondition ItemCondition { get; private set; }

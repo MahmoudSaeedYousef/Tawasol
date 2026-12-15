@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Donations;
+using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Uploads;
@@ -27,6 +28,11 @@ public class DonateToFundCommandHandler(
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
     {
+        var idempotencyKey = IdempotencyKey.Scope($"donate:{request.DonorId}", request.IdempotencyKey);
+        if (idempotencyKey != null
+            && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
+            return Result<Guid>.Success(existing.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
+
         // إيصال التحويل إلزامي مع التعهد على حالة لما الإعداد يتفتح
         if (request.CaseId.HasValue
             && donationOptions.Value.RequireReceiptForCaseDonation
@@ -85,6 +91,7 @@ public class DonateToFundCommandHandler(
                 referenceCode: referenceCode);
 
             // مهلة تأكيد التحويل بتبدأ من لحظة التعهد
+            donation.SetIdempotencyKey(idempotencyKey);
             donation.StartConfirmationWindow();
 
             if (receiptUrl != null)
@@ -112,6 +119,14 @@ public class DonateToFundCommandHandler(
         {
             await unitOfWork.RollbackTransactionAsync(ct);
             return Result<Guid>.Failure(UploadErrors.ToArabic(ex));
+        }
+        catch (Exception ex) when (idempotencyKey != null && IdempotencyKey.IsUniqueViolation(ex))
+        {
+            await unitOfWork.RollbackTransactionAsync(ct);
+            var existing = await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct);
+            if (existing != null)
+                return Result<Guid>.Success(existing.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
+            throw;
         }
         catch
         {

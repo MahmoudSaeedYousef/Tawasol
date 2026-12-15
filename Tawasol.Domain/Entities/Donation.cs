@@ -21,6 +21,12 @@ public class Donation
     // يتابع تبرعه وصل لفين. التبرعات القديمة اتولدت لها أكواد في migration.
     public string? ReferenceCode { get; private set; }
 
+    // مفتاح منع تكرار الإنشاء من العميل (مسبوق بنطاق صاحبه). null = طلب قديم
+    // من غير مفتاح، وبيفضل شغال زي ما هو.
+    public string? IdempotencyKey { get; private set; }
+
+    public void SetIdempotencyKey(string? key) => IdempotencyKey = key;
+
     // بصمة تقنية للجهاز/العنوان (هاش مش بيانات شخصية، ومبتظهرش في أي رد):
     // بتمنع نفس الجهاز يعمل تبرعات ضيف بالمئات في يوم واحد.
     public string? GuestFingerprint { get; private set; }

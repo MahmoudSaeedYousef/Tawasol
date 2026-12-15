@@ -99,7 +99,8 @@ public class DonationConfirmationExpiryJob(
         }
 
         if (!string.IsNullOrEmpty(donor.DeviceToken))
-            await fcmService.SendNotificationAsync(donor.DeviceToken, title, message);
+            await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
+                PushNotificationData.For(notification, PushNotificationData.DonationReminder));
 
         logger.LogInformation("اتبعت تذكير {Kind} للتعهد {DonationId} وفاضل {Hours} ساعة",
             isFinal ? "أخير" : "أول", donation.Id, hoursLeft);
@@ -163,7 +164,8 @@ public class DonationConfirmationExpiryJob(
                 await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, title, message);
 
                 if (!string.IsNullOrEmpty(donor.DeviceToken))
-                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message);
+                    await fcmService.SendNotificationAsync(donor.DeviceToken, title, message,
+                    PushNotificationData.For(notification, PushNotificationData.DonationExpired));
             }
 
             // الشاشات المفتوحة: المبلغ رجع للمتبقي

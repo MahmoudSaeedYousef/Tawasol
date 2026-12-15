@@ -1,0 +1,55 @@
+using Tawasol.Domain.Entities;
+
+namespace Tawasol.Application.Interfaces.Services;
+
+/// <summary>
+/// بيانات التنقل اللي بتتبعت مع الـpush في حقل <c>data</c> بتاع FCM، عشان
+/// الضغط على الإشعار يودّي للمكان الصح بدل ما يفتح التطبيق وخلاص.
+///
+/// العقد مع الموبايل:
+/// <list type="bullet">
+/// <item><c>type</c>: نوع الحدث (ثوابت الكلاس ده).</item>
+/// <item><c>target</c>: ‏<c>case</c> لفتح الحالة، أو <c>notifications</c>
+/// لقائمة الإشعارات.</item>
+/// <item><c>caseId</c>: الحالة المرتبطة لو موجودة.</item>
+/// <item><c>notificationId</c>: الإشعار المحفوظ نفسه، عشان الموبايل
+/// يعلّمه مقروء عند الضغط.</item>
+/// </list>
+///
+/// رفض الحالة بيودّي لقائمة الإشعارات مش للحالة: الحالة المرفوضة ممكن
+/// ما تبقاش قابلة للفتح أصلًا، وسبب الرفض موجود في نص الإشعار هناك.
+/// وأي إشعار من غير حالة (تبرع عام مثلًا) بيودّي للقائمة برضه.
+/// </summary>
+public static class PushNotificationData
+{
+    public const string DonationVerified = "donation_verified";
+    public const string PledgeAccepted = "pledge_accepted";
+    public const string PledgeRejected = "pledge_rejected";
+    public const string DeliveryConfirmed = "delivery_confirmed";
+    public const string CasePublished = "case_published";
+    public const string CaseRejected = "case_rejected";
+    public const string PledgeReminder = "pledge_reminder";
+    public const string PledgeExpired = "pledge_expired";
+    public const string DonationReminder = "donation_reminder";
+    public const string DonationExpired = "donation_expired";
+
+    public const string TargetCase = "case";
+    public const string TargetNotifications = "notifications";
+
+    public static Dictionary<string, string> For(Notification notification, string type)
+    {
+        var toCase = type != CaseRejected && notification.CaseId.HasValue;
+
+        var data = new Dictionary<string, string>
+        {
+            ["type"] = type,
+            ["target"] = toCase ? TargetCase : TargetNotifications,
+            ["notificationId"] = notification.Id.ToString(),
+        };
+
+        if (notification.CaseId.HasValue)
+            data["caseId"] = notification.CaseId.Value.ToString();
+
+        return data;
+    }
+}

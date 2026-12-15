@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Domain.Enums;
 
 namespace Tawasol.Application.Features.Donations.Commands.GuestDonate;
 
@@ -13,5 +14,6 @@ public record GuestDonateWithReceiptCommand(
     decimal Amount,
     string? Fingerprint,
     FileModel Receipt,
-    string? IdempotencyKey = null)
+    string? IdempotencyKey = null,
+    DonationPurpose Purpose = DonationPurpose.Sadaqa)
     : IRequest<Result<GuestDonationResponseDto>>;

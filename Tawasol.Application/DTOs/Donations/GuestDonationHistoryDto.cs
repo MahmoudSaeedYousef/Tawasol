@@ -9,7 +9,8 @@ public record GuestDonationHistoryItemDto(
     string Status,
     Guid? CaseId,
     string? CaseTitle,
-    string? RejectionReason);
+    string? RejectionReason,
+    string? Purpose = null);
 
 // ملخص الأثر: المؤكد هو اللي اتحسب فعلًا، والمعلّق لسه مستني الحكيم.
 public record GuestDonationHistoryDto(

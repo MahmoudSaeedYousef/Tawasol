@@ -188,6 +188,7 @@ public class PledgeFlowTests
         var handler = new PledgeInKindDonationCommandHandler(
             caseRepository.Object,
             inKind.Object,
+            Mock.Of<IDonationRepository>(),
             Mock.Of<IUserRepository>(),
             Mock.Of<IUnitOfWork>(),
             Mock.Of<ICaseUpdateService>());

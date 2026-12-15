@@ -14,7 +14,7 @@ public class GetTransferMethodsQueryHandler(ITransferMethodRepository repository
 
         var result = methods
             .Select(m => new TransferMethodDto(
-                m.Id, m.Kind, m.Number, m.RecipientName, m.DisplayOrder, m.IsEnabled))
+                m.Id, m.Kind, m.Number, m.RecipientName, m.DisplayOrder, m.IsEnabled, m.NoteInstruction))
             .ToList();
 
         // قايمة فاضية مش خطأ: معناها كل الطرق مقفولة، والتطبيق بيخفي بلوك التحويل.

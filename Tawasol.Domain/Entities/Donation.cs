@@ -80,6 +80,24 @@ public class Donation
     // الافتراضي صدقة، والغرض هو اللي بيحدد الخزنة (WalletRouting).
     public DonationPurpose DonationPurpose { get; private set; } = DonationPurpose.Sadaqa;
 
+    // قناة الدفع اللي المتبرع اختارها قبل التحويل (إنستاباي / فودافون كاش...).
+    // اختياري في العقد عشان العملاء القدام ما يتكسروش: null = التبرع اتعمل
+    // من غير اختيار قناة. النوع snapshot وقت التبرع، فلو الطريقة اتعدلت أو
+    // اتوقفت بعدين، الحكيم لسه شايف القناة اللي التحويل اتعمل عليها فعلاً.
+    public Guid? TransferMethodId { get; private set; }
+    public string? TransferMethodKind { get; private set; }
+
+    // تسجيل قناة الدفع المختارة على التبرع. القناة لازم تكون موجودة ومفعّلة
+    // وقت التبرع؛ التحقق من وجودها مسؤولية الـhandler، وهنا بنحفظ الـsnapshot.
+    public void RecordTransferMethod(TransferMethod method)
+    {
+        if (method is null || method.Id == Guid.Empty || !method.IsEnabled)
+            throw new DomainException("قناة الدفع المختارة مش متاحة. اختار قناة تانية وحاول تاني.");
+
+        TransferMethodId = method.Id;
+        TransferMethodKind = method.Kind;
+    }
+
     private Donation() { }
     // التبرع المالي: نفس تعيينات CreateFinancial بالظبط، من غير فحوصات (الفحص مسؤولية الـ factory)
     public Donation(Guid donorId, decimal amount, string? proofPictureUrl, Guid? caseId = null, Guid? walletId = null, bool isAnonymous = false,

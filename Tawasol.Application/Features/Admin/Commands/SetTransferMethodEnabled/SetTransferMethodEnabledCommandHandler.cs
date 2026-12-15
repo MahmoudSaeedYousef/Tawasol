@@ -24,7 +24,8 @@ public class SetTransferMethodEnabledCommandHandler(
         await caseUpdateService.NotifyAppSettingChangedAsync("transferMethods");
 
         var dto = new TransferMethodDto(
-            method.Id, method.Kind, method.Number, method.RecipientName, method.DisplayOrder, method.IsEnabled);
+            method.Id, method.Kind, method.Number, method.RecipientName, method.DisplayOrder, method.IsEnabled,
+            method.NoteInstruction);
 
         return Result<TransferMethodDto>.Success(
             dto, request.IsEnabled ? "تم تشغيل طريقة التحويل" : "تم إيقاف طريقة التحويل");

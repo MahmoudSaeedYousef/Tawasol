@@ -532,6 +532,13 @@ namespace Tawasol.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<Guid?>("TransferMethodId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TransferMethodKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -544,6 +551,8 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasIndex("CaseId");
 
                     b.HasIndex("DonorId");
+
+                    b.HasIndex("TransferMethodId");
 
                     b.HasIndex("ReferenceCode")
                         .IsUnique()
@@ -963,8 +972,12 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<string>("Number")
                         .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("NoteInstruction")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
 
                     b.Property<string>("RecipientName")
                         .HasMaxLength(120)
@@ -1341,6 +1354,11 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasOne("Tawasol.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("DonorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Tawasol.Domain.Entities.TransferMethod", null)
+                        .WithMany()
+                        .HasForeignKey("TransferMethodId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

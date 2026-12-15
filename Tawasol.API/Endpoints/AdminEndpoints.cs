@@ -24,7 +24,9 @@ public record UpdateUserRequest(string FullName, string PhoneNumber, string? Rol
 // سبب التعطيل اختياري: بيتحفظ مع وقت التعطيل وبيظهر في قايمة المستخدمين
 public record SetUserActiveRequest(bool IsActive, string? Reason = null);
 // طرق التحويل: نفس الحقول اللي بتتعدّل من لوحة الحكيم
-public record SaveTransferMethodRequest(string Kind, string Number, string? RecipientName, int DisplayOrder);
+// NoteInstruction كلمة/تعليمة الملاحظة الاختيارية لخانة ملاحظة التحويل
+public record SaveTransferMethodRequest(string Kind, string Number, string? RecipientName, int DisplayOrder,
+    string? NoteInstruction = null);
 public record SetTransferMethodEnabledRequest(bool IsEnabled);
 
 public static class AdminEndpoints
@@ -147,7 +149,7 @@ public static class AdminEndpoints
         {
             var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var result = await mediator.Send(new SaveTransferMethodCommand(
-                null, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId));
+                null, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId, body.NoteInstruction));
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("CreateTransferMethod");
@@ -157,7 +159,7 @@ public static class AdminEndpoints
         {
             var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var result = await mediator.Send(new SaveTransferMethodCommand(
-                id, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId));
+                id, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId, body.NoteInstruction));
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("UpdateTransferMethod");

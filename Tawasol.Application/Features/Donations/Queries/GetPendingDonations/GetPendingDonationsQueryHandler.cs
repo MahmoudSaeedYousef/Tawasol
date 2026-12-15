@@ -53,7 +53,9 @@ public class GetPendingDonationsQueryHandler(
                 ConfirmDeadline = donation.ConfirmDeadline,
                 HoursLeftToConfirm = donation.HoursLeftToConfirm(DateTime.UtcNow),
                 IsExpired = donation.IsExpired(DateTime.UtcNow),
-                ExtendedAt = donation.ExtendedAt
+                ExtendedAt = donation.ExtendedAt,
+                TransferMethodId = donation.TransferMethodId,
+                TransferMethodKind = donation.TransferMethodKind
             });
         }
 

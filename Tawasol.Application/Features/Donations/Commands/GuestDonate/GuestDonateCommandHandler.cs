@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Http;
+using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Security;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Idempotency;
@@ -28,7 +29,8 @@ public class GuestDonateCommandHandler(
     IOptions<DonationOptions> options,
     // الهيدر X-Device-Id مصدره الطلب نفسه، والكوماند بيفضل زي ما هو
     IHttpContextAccessor? httpContextAccessor = null,
-    IReviewQueueNotifier? reviewQueueNotifier = null)
+    IReviewQueueNotifier? reviewQueueNotifier = null,
+    ITransferMethodRepository? transferMethodRepository = null)
     : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>,
       IRequestHandler<GuestDonateWithReceiptCommand, Result<GuestDonationResponseDto>>
 {
@@ -39,14 +41,17 @@ public class GuestDonateCommandHandler(
     public const string TooMany = "TOO_MANY_GUEST_DONATIONS";
     public const string AmountExceedsRemaining = "AMOUNT_EXCEEDS_REMAINING";
     public const string ReceiptInvalid = "RECEIPT_INVALID";
+    public const string TransferMethodInvalid = TransferMethodSelection.InvalidError;
 
     private const int CodeAttempts = 5;
 
     public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateCommand request, CancellationToken ct) =>
-        HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, request.IdempotencyKey, request.Purpose, ct);
+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, null, request.IdempotencyKey, request.Purpose,
+            request.TransferMethodId, ct);
 
     public Task<Result<GuestDonationResponseDto>> Handle(GuestDonateWithReceiptCommand request, CancellationToken ct) =>
-        HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, request.IdempotencyKey, request.Purpose, ct);
+        HandleCore(request.CaseId, request.Amount, request.Fingerprint, request.Receipt, request.IdempotencyKey, request.Purpose,
+            request.TransferMethodId, ct);
 
     private async Task<Result<GuestDonationResponseDto>> HandleCore(
         Guid caseId,
@@ -55,6 +60,7 @@ public class GuestDonateCommandHandler(
         FileModel? receipt,
         string? clientKey,
         DonationPurpose purpose,
+        Guid? transferMethodId,
         CancellationToken ct)
     {
         var settings = options.Value;
@@ -63,6 +69,13 @@ public class GuestDonateCommandHandler(
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
             return Result<GuestDonationResponseDto>.Success(new GuestDonationResponseDto(
                 existing.Id, existing.ReferenceCode ?? string.Empty, existing.Status.ToString()));
+
+        // قناة الدفع المختارة: لو اتبعتت لازم تكون موجودة ومفعّلة
+        var (transferMethod, transferMethodError) = await TransferMethodSelection.ResolveAsync(
+            transferMethodRepository, transferMethodId, ct);
+        if (transferMethodError is not null)
+            return Result<GuestDonationResponseDto>.Failure(
+                TransferMethodInvalid, TransferMethodSelection.InvalidMessage);
 
         if (amount < settings.GuestMinAmount || amount > settings.GuestMaxAmount)
             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
@@ -159,6 +172,9 @@ public class GuestDonateCommandHandler(
 
             var donation = Donation.CreateGuest(
                 amount, @case?.Id, referenceCode, fingerprint, purpose: purpose, guestDeviceHash: deviceHash);
+
+            if (transferMethod is not null)
+                donation.RecordTransferMethod(transferMethod);
 
             donation.SetIdempotencyKey(idempotencyKey);
             if (savedReceipt is not null)

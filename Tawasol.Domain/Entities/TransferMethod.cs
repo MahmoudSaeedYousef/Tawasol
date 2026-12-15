@@ -16,6 +16,10 @@ public class TransferMethod
     // اسم المستلم كما يظهر للمتبرع. فاضي معناها مفيش اسم بنعرضه.
     public string? RecipientName { get; private set; }
 
+    // كلمة/تعليمة الملاحظة اللي المتبرع يكتبها في خانة ملاحظة التحويل لو
+    // القناة بتطلبها. اختياري: فاضي معناها مفيش كلمة ملاحظة مطلوبة.
+    public string? NoteInstruction { get; private set; }
+
     public bool IsEnabled { get; private set; } = true;
 
     // ترتيب العرض بين الطرق: الأصغر الأول
@@ -26,11 +30,13 @@ public class TransferMethod
 
     private TransferMethod() { }
 
-    public TransferMethod(string kind, string number, string? recipientName, int displayOrder, Guid? updatedBy = null)
+    public TransferMethod(string kind, string number, string? recipientName, int displayOrder, Guid? updatedBy = null,
+        string? noteInstruction = null)
     {
         Kind = kind.Trim();
         Number = number.Trim();
         RecipientName = NormalizeName(recipientName);
+        NoteInstruction = NormalizeName(noteInstruction);
         DisplayOrder = displayOrder;
         UpdatedBy = updatedBy;
         UpdatedAt = DateTime.UtcNow;
@@ -38,11 +44,13 @@ public class TransferMethod
 
     // تعديل بيانات الطريقة. التشغيل/الإيقاف ليه ميثود لوحده، عشان يبان في الكود
     // إن تغيير الرقم مش هو تغيير حالة.
-    public void Update(string kind, string number, string? recipientName, int displayOrder, Guid? updatedBy)
+    public void Update(string kind, string number, string? recipientName, int displayOrder, Guid? updatedBy,
+        string? noteInstruction = null)
     {
         Kind = kind.Trim();
         Number = number.Trim();
         RecipientName = NormalizeName(recipientName);
+        NoteInstruction = NormalizeName(noteInstruction);
         DisplayOrder = displayOrder;
         UpdatedBy = updatedBy;
         UpdatedAt = DateTime.UtcNow;

@@ -25,7 +25,8 @@ public class DonateToFundCommandHandler(
     ICaseUpdateService caseUpdateService,
     ICaseRepository caseRepository,
     IOptions<DonationOptions> donationOptions,
-    IReviewQueueNotifier? reviewQueueNotifier = null)
+    IReviewQueueNotifier? reviewQueueNotifier = null,
+    ITransferMethodRepository? transferMethodRepository = null)
     : IRequestHandler<DonateToFundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
@@ -34,6 +35,13 @@ public class DonateToFundCommandHandler(
         if (idempotencyKey != null
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
             return Result<Guid>.Success(existing.Id, "تم تسجيل تعهدك، ومستني تأكيد الحكيم.");
+
+        // قناة الدفع المختارة: لو اتبعتت لازم تكون موجودة ومفعّلة
+        var (transferMethod, transferMethodError) = await TransferMethodSelection.ResolveAsync(
+            transferMethodRepository, request.TransferMethodId, ct);
+        if (transferMethodError is not null)
+            return Result<Guid>.Failure(
+                TransferMethodSelection.InvalidError, TransferMethodSelection.InvalidMessage);
 
         // إيصال التحويل إلزامي مع التعهد على حالة لما الإعداد يتفتح
         if (request.CaseId.HasValue
@@ -91,6 +99,9 @@ public class DonateToFundCommandHandler(
                 caseId: request.CaseId, walletId: wallet.Id,
                 isAnonymous: request.IsAnonymous, purpose: request.Purpose,
                 referenceCode: referenceCode);
+
+            if (transferMethod is not null)
+                donation.RecordTransferMethod(transferMethod);
 
             // مهلة تأكيد التحويل بتبدأ من لحظة التعهد
             donation.SetIdempotencyKey(idempotencyKey);

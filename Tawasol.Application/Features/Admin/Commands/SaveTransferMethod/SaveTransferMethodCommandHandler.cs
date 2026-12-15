@@ -23,19 +23,26 @@ public class SaveTransferMethodCommandHandler(
                 "تحقق من البيانات");
         }
 
-        // الرقم بيتعرض للمتبرع زي ما هو، فبنقبل أرقام بس (ومعاها + أو - أو مسافة)
+        // الرقم بيتعرض للمتبرع زي ما هو. فودافون كاش والمحفظة أرقام بس
+        // (ومعاها + أو - أو مسافة) زي ما كانوا، وإنستاباي كمان بيقبل
+        // يوزرنيم/IPA بحروف و@ و. و- و_، أو رقم موبايل زي ما هو.
         var number = (request.Number ?? string.Empty).Trim();
-        if (number.Length < 6 || number.Length > 32)
+        if (!IsValidNumber(kind, number))
         {
             return Result<TransferMethodDto>.Failure(
-                "رقم التحويل لازم يكون من 6 لـ32 خانة.",
+                kind == TransferMethodKinds.InstaPay
+                    ? "معرّف إنستاباي لازم يكون يوزرنيم/IPA بحروف وأرقام و@ و. و- و_، أو رقم موبايل، من 3 لـ64 خانة."
+                    : "رقم التحويل لازم يكون أرقام بس (وممكن + أو - أو مسافة)، من 6 لـ32 خانة.",
                 "تحقق من البيانات");
         }
 
-        if (number.Any(c => !char.IsDigit(c) && c != '+' && c != '-' && c != ' '))
+        var noteInstruction = string.IsNullOrWhiteSpace(request.NoteInstruction)
+            ? null
+            : request.NoteInstruction.Trim();
+        if (noteInstruction is { Length: > 120 })
         {
             return Result<TransferMethodDto>.Failure(
-                "رقم التحويل بيتقبل أرقام بس (وممكن + أو - أو مسافة).",
+                "كلمة الملاحظة لازم تكون 120 خانة أو أقل.",
                 "تحقق من البيانات");
         }
 
@@ -51,12 +58,12 @@ public class SaveTransferMethodCommandHandler(
                     "مش موجود");
             }
 
-            existing.Update(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId);
+            existing.Update(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId, noteInstruction);
             method = existing;
         }
         else
         {
-            method = new TransferMethod(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId);
+            method = new TransferMethod(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId, noteInstruction);
             await repository.AddAsync(method, ct);
         }
 
@@ -64,8 +71,47 @@ public class SaveTransferMethodCommandHandler(
         await caseUpdateService.NotifyAppSettingChangedAsync("transferMethods");
 
         var dto = new TransferMethodDto(
-            method.Id, method.Kind, method.Number, method.RecipientName, method.DisplayOrder, method.IsEnabled);
+            method.Id, method.Kind, method.Number, method.RecipientName, method.DisplayOrder, method.IsEnabled,
+            method.NoteInstruction);
 
         return Result<TransferMethodDto>.Success(dto, "تم حفظ طريقة التحويل");
+    }
+
+    // التحقق حسب النوع: الطرق الرقمية زي ما هي بالحرف، وإنستاباي أوسع
+    // عشان اليوزرنيم/IPA. اليوزرنيم مفيهوش مسافات ولا +، و@ واحدة بس
+    // وبطرفين مش فاضيين، ومبيبدأش ولا ينتهي بـ. أو - أو @.
+    private static bool IsValidNumber(string kind, string number)
+    {
+        if (kind != TransferMethodKinds.InstaPay)
+        {
+            return number.Length is >= 6 and <= 32
+                && number.All(c => char.IsDigit(c) || c is '+' or '-' or ' ');
+        }
+
+        if (number.Length is < 3 or > 64)
+            return false;
+
+        // رقم موبايل لإنستاباي: نفس قاعدة الطرق الرقمية
+        if (number.All(c => char.IsDigit(c) || c is '+' or '-' or ' '))
+            return number.Count(char.IsDigit) >= 6;
+
+        if (number.Any(c => !char.IsLetterOrDigit(c) && c is not ('@' or '.' or '-' or '_')))
+            return false;
+
+        if (number[0] is '.' or '-' or '@' || number[^1] is '.' or '-' or '@')
+            return false;
+
+        var atParts = number.Split('@');
+        if (atParts.Length > 2)
+            return false;
+
+        // IPA: يوزرنيم@جهة، والجهة حروف/أرقام (ونقطة/شرطة جواها) من خانتين
+        if (atParts.Length == 2
+            && (atParts[0].Length == 0
+                || atParts[1].Length < 2
+                || atParts[1].Any(c => !char.IsLetterOrDigit(c) && c is not ('.' or '-'))))
+            return false;
+
+        return number.Any(char.IsLetter);
     }
 }

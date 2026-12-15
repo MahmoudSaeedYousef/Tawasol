@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Security;
+using Tawasol.Application.Features.Notifications.Decision;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
@@ -31,7 +32,7 @@ public class ReviewQueueNotifier(
     IDonationRepository donationRepository,
     IInKindDonationRepository inKindDonationRepository,
     ICaseRepository caseRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     ICaseUpdateService caseUpdateService,
     IUnitOfWork unitOfWork,
     ReviewQueuePushState pushState,
@@ -249,8 +250,6 @@ public class ReviewQueueNotifier(
         }
 
         if (snapshot.Total == 0 || notification is null) return;
-        if (string.IsNullOrEmpty(recipient.DeviceToken) || !recipient.NotificationsEnabled)
-            return;
 
         var (lastPushAt, lastTotal, pushesToday) = pushState.Read(recipient.Id, queueKey, nowUtc);
         // تفضيلات الحساب قبل الإرسال: كتم تصنيف الطوابير وهدوء
@@ -262,11 +261,30 @@ public class ReviewQueueNotifier(
                 recipient.IsNotificationCategoryEnabled(NotificationCategory.ReviewQueue)))
             return;
 
-        // push خارجي عددي بس: لا أسماء ولا مبالغ ولا أسباب على شاشة
-        // القفل. وده وحده اللي بيتحسب في سقف العشرة؛ المحفوظ والبادج
-        // وإشارة SignalR اللي فوق صامتين وبرّه الحساب.
-        await fcmService.SendNotificationAsync(recipient.DeviceToken, title, message,
-            PushNotificationData.For(notification, pushType));
-        pushState.RecordPush(recipient.Id, queueKey, snapshot.Total, nowUtc);
+        // المستحق عند سياسة الطابور بيعدي على محرك القرار قبل أي
+        // push: تشغيلي للدور بعدّاد الطابور الحقيقي، بيحترم سقف
+        // العشرة على مستوى المستخدم كله والمنافسة والملخص،
+        // والمحرك يجمّعه أو يأجّله أو يبعته. النص عددي بس: لا
+        // أسماء ولا مبالغ ولا أسباب على شاشة القفل، والمحفوظ
+        // والبادج وSignalR صامتين وبرّه سقف العشرة.
+        var decision = await smartNotifications.NotifyAsync(
+            notification, recipient.DeviceToken,
+            new NotificationEventContext(
+                pushType,
+                queueKey == HakimQueueKey
+                    ? NotificationRecipientRelation.Hakim
+                    : NotificationRecipientRelation.Researcher,
+                NotificationPriority.Operational,
+                EventKey: $"{pushType}:{queueKey}",
+                NotificationsEnabled: recipient.NotificationsEnabled,
+                OperationalQueueCount: snapshot.Total), ct);
+
+        // اتبعت أو اتجدول: نسجّل عشان الـcooldown ما يعيدش القرار
+        // كل تحديث ويأجّل المستحق على طول. المحفوظ بس (سقف أو
+        // منافسة أو كتم) ما بيتسجلش، فيتراجع في الجوب الجاي.
+        if (decision.Outcome is NotificationDecisionOutcome.PushNow
+            or NotificationDecisionOutcome.Grouped
+            or NotificationDecisionOutcome.Deferred)
+            pushState.RecordPush(recipient.Id, queueKey, snapshot.Total, nowUtc);
     }
 }

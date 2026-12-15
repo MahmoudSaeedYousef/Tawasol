@@ -22,7 +22,8 @@ public sealed record NotificationEventContext(
     // نص شاشة القفل لو مختلف عن المحفوظ: سبب الرفض كامل جوه
     // التطبيق، واللي بيطلع بره عام من غير سبب ولا مبلغ.
     string? PushTitle = null,
-    string? PushBody = null);
+    string? PushBody = null,
+    int? OperationalQueueCount = null);
 
 /// <summary>
 /// البوابة الوحيدة قبل أي push: كل مسارات الإرسال الحالية بتعدي

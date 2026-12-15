@@ -140,8 +140,11 @@ public static class NotificationDecisionEngine
             PushNotificationData.DonationVerified or PushNotificationData.PledgeAccepted
                 or PushNotificationData.PledgeRejected or PushNotificationData.DeliveryConfirmed
                 or PushNotificationData.CaseRejected or PushNotificationData.PledgeExpired
-                or PushNotificationData.DonationExpired
+                or PushNotificationData.DonationExpired or PushNotificationData.DonationRejected
+                or PushNotificationData.IdentityApproved or PushNotificationData.IdentityRejected
                 => NotificationPriority.Personal,
+            PushNotificationData.ReviewQueueHakim or PushNotificationData.ReviewQueueResearcher
+                => NotificationPriority.Operational,
             _ => NotificationPriority.Social
         };
 

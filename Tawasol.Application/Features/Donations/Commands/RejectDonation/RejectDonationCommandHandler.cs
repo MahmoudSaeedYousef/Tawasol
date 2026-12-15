@@ -15,12 +15,9 @@ public class RejectDonationCommandHandler(
     ICaseRepository caseRepository,
     IUserRepository userRepository,
     INotificationRepository notificationRepository,
-    IFcmService fcmService,
+    ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
-    // اختياري لاختبارات البناء اليدوي، وDI بيحقنه: الـpush بيعدي
-    // على محرك القرار وتفضيلات المتبرع قبل ما يطلع.
-    ISmartNotificationService? smartNotifications = null,
     IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<RejectDonationCommand, Result<bool>>
 {
@@ -93,32 +90,20 @@ public class RejectDonationCommandHandler(
             {
                 try
                 {
-                    if (smartNotifications is not null)
-                    {
-                        // بقرار المحرك وتفضيلات المتبرع: كتم الشخصي
-                        // أو الهدوء أو الملخص بيحكموه، ونص القفل
-                        // عام من غير سبب ولا مبلغ.
-                        await smartNotifications.NotifyAsync(
-                            donorNotification, donor.DeviceToken,
-                            new NotificationEventContext(
-                                PushNotificationData.DonationRejected,
-                                NotificationRecipientRelation.Donor,
-                                NotificationPriority.Personal,
-                                EventKey: $"{PushNotificationData.DonationRejected}:{donation.Id}",
-                                NotificationsEnabled: donor.NotificationsEnabled,
-                                PushTitle: "تحديث على تبرعك",
-                                PushBody: "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
-                            ct);
-                    }
-                    else if (!string.IsNullOrEmpty(donor.DeviceToken))
-                    {
-                        await fcmService.SendNotificationAsync(
-                            donor.DeviceToken,
-                            "تحديث على تبرعك",
-                            "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق.",
-                            PushNotificationData.For(
-                                donorNotification, PushNotificationData.DonationRejected));
-                    }
+                    // بقرار المحرك وتفضيلات المتبرع: كتم الشخصي
+                    // أو الهدوء أو الملخص أو سقف العشرة بيحكموه،
+                    // ونص القفل عام من غير سبب ولا مبلغ.
+                    await smartNotifications.NotifyAsync(
+                        donorNotification, donor.DeviceToken,
+                        new NotificationEventContext(
+                            PushNotificationData.DonationRejected,
+                            NotificationRecipientRelation.Donor,
+                            NotificationPriority.Personal,
+                            EventKey: $"{PushNotificationData.DonationRejected}:{donation.Id}",
+                            NotificationsEnabled: donor.NotificationsEnabled,
+                            PushTitle: "تحديث على تبرعك",
+                            PushBody: "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
+                        ct);
 
                     await caseUpdateService.NotifyNotificationCreatedAsync(
                         donorNotification.UserId, donorNotification.Id,

@@ -253,7 +253,13 @@ public class ReviewQueueNotifier(
             return;
 
         var (lastPushAt, lastTotal, pushesToday) = pushState.Read(recipient.Id, queueKey, nowUtc);
-        if (!ReviewQueuePushPolicy.ShouldPush(snapshot, nowUtc, lastPushAt, lastTotal, pushesToday))
+        // تفضيلات الحساب قبل الإرسال: كتم تصنيف الطوابير وهدوء
+        // المستخدم بيوقفوا الـpush بس، والمحفوظ والبادج وصلوا فوق.
+        if (!ReviewQueuePushPolicy.ShouldPush(
+                snapshot, nowUtc, lastPushAt, lastTotal, pushesToday,
+                recipient.NotificationQuietStartHour,
+                recipient.NotificationQuietEndHour,
+                recipient.IsNotificationCategoryEnabled(NotificationCategory.ReviewQueue)))
             return;
 
         // push خارجي عددي بس: لا أسماء ولا مبالغ ولا أسباب على شاشة

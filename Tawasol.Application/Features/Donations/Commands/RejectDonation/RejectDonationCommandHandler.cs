@@ -3,6 +3,7 @@ using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -17,6 +18,9 @@ public class RejectDonationCommandHandler(
     IFcmService fcmService,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
+    // اختياري لاختبارات البناء اليدوي، وDI بيحقنه: الـpush بيعدي
+    // على محرك القرار وتفضيلات المتبرع قبل ما يطلع.
+    ISmartNotificationService? smartNotifications = null,
     IReviewQueueNotifier? reviewQueueNotifier = null)
     : IRequestHandler<RejectDonationCommand, Result<bool>>
 {
@@ -89,7 +93,24 @@ public class RejectDonationCommandHandler(
             {
                 try
                 {
-                    if (!string.IsNullOrEmpty(donor.DeviceToken))
+                    if (smartNotifications is not null)
+                    {
+                        // بقرار المحرك وتفضيلات المتبرع: كتم الشخصي
+                        // أو الهدوء أو الملخص بيحكموه، ونص القفل
+                        // عام من غير سبب ولا مبلغ.
+                        await smartNotifications.NotifyAsync(
+                            donorNotification, donor.DeviceToken,
+                            new NotificationEventContext(
+                                PushNotificationData.DonationRejected,
+                                NotificationRecipientRelation.Donor,
+                                NotificationPriority.Personal,
+                                EventKey: $"{PushNotificationData.DonationRejected}:{donation.Id}",
+                                NotificationsEnabled: donor.NotificationsEnabled,
+                                PushTitle: "تحديث على تبرعك",
+                                PushBody: "فيه تحديث على تبرعك، راجع التفاصيل داخل التطبيق."),
+                            ct);
+                    }
+                    else if (!string.IsNullOrEmpty(donor.DeviceToken))
                     {
                         await fcmService.SendNotificationAsync(
                             donor.DeviceToken,

@@ -3,9 +3,12 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Tawasol.Application.Features.Notifications.Commands.MarkAllNotificationsAsRead;
 using Tawasol.Application.Features.Notifications.Commands.MarkNotificationAsRead;
+using Tawasol.Application.DTOs.Notifications;
 using Tawasol.Application.Features.Notifications.Commands.UpdateNotificationPreference;
+using Tawasol.Application.Features.Notifications.Commands.UpdateNotificationPreferences;
 using Tawasol.Application.Features.Notifications.Queries.GetMyNotifications;
 using Tawasol.Application.Features.Notifications.Queries.GetNotificationPreference;
+using Tawasol.Application.Features.Notifications.Queries.GetNotificationPreferences;
 
 namespace Tawasol.API.Endpoints;
 
@@ -58,6 +61,25 @@ public static class NotificationEndpoints
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("UpdateNotificationPreference");
+
+        // التفضيلات المفصلة: تصنيفات وهدوء وفوري/ملخص على الحساب.
+        // endpoint منفصل عشان /preference القديم (bool) يفضل شغال
+        // للنسخ القديمة من التطبيق.
+        group.MapGet("/preferences", [Authorize] async (ClaimsPrincipal user, ISender mediator) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new GetNotificationPreferencesQuery(userId));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("GetNotificationPreferences");
+
+        group.MapPatch("/preferences", [Authorize] async (NotificationPreferencesDto request, ClaimsPrincipal user, ISender mediator) =>
+        {
+            var userId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await mediator.Send(new UpdateNotificationPreferencesCommand(userId, request));
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("UpdateNotificationPreferences");
     }
 }
 

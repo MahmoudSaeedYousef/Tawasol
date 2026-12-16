@@ -80,11 +80,17 @@ public static class HomeBannerStateMapping
         return value;
     }
 
+    // الأوقات UTC دايماً، لكن اللي راجع من قاعدة البيانات Kind
+    // بتاعه Unspecified فبيتبعت من غير Z والموبايل كان بيقراه
+    // بتوقيت الجهاز (القاهرة +٢): تأجيل الساعتين يبان منتهي لحظة
+    // وصول اللقطة والكارت المؤجل يرجع فوراً. بنعلّمها UTC صراحة.
     public static HomeBannerStateEntryDto ToDto(HomeBannerState state) => new(
         state.EventKey,
         KindName(state.Kind),
-        state.SnoozedUntilUtc,
-        state.UpdatedAtUtc);
+        state.SnoozedUntilUtc.HasValue
+            ? DateTime.SpecifyKind(state.SnoozedUntilUtc.Value, DateTimeKind.Utc)
+            : null,
+        DateTime.SpecifyKind(state.UpdatedAtUtc, DateTimeKind.Utc));
 
     public static HomeBannerStateSnapshotDto Snapshot(IEnumerable<HomeBannerState> states) =>
         new(states.Select(ToDto).ToList());

@@ -12,6 +12,11 @@ public interface IDonationQueueRepository
     // بيطبّق الانتهاء والترقية تحت قفل صف الحالة.
     Task<List<DonationQueueEntry>> ListLiveByCaseAsync(Guid caseId, CancellationToken ct = default);
 
+    // أحدث مكان لصاحبه على الحالة بأي حالة (حي أو منتهي أو مكتمل)،
+    // قراءة بس: GET الحالة بعد انتهاء الدور لازم يقول «منتهي» مش
+    // يبص على الأحياء بس ويرجّع waiting وهمية بصفر قدامه.
+    Task<DonationQueueEntry?> GetLatestByOwnerAsync(Guid caseId, string ownerKey, CancellationToken ct = default);
+
     // حالات عندها أماكن حية، للجوب الخلفي اللي بيحرّك الطابور بنفسه
     Task<List<Guid>> ListCaseIdsWithLiveEntriesAsync(int take, CancellationToken ct = default);
 

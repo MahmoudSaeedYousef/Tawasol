@@ -313,6 +313,12 @@ public class NotificationPreferencesTests
             snapshot, DaytimeUtc, null, 0, 0, 11, 13, categoryEnabled: true));
     }
 
+    private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() =>
+            new(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc));
+    }
+
     private sealed class FakeFcm : IFcmService
     {
         public List<(string Title, string Body)> Sent { get; } = new();
@@ -377,9 +383,12 @@ public class NotificationPreferencesTests
         users.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
         var fcm = new FakeFcm();
+        // وقت ثابت الضهر بتوقيت القاهرة عشان الهدوء بالليل ما
+        // يغيّرش نتيجة الملخص حسب ساعة تشغيل الاختبار.
         var service = new SmartNotificationService(
             EmptyNotifications().Object, Mock.Of<IUnitOfWork>(),
-            NullLogger<SmartNotificationService>.Instance, users.Object);
+            NullLogger<SmartNotificationService>.Instance, users.Object,
+            new FixedTimeProvider(DaytimeUtc));
 
         var notification = new Notification(user.Id, "تبرعك اتأكد", "نص");
         var decision = await service.NotifyAsync(notification, "token",
@@ -392,7 +401,8 @@ public class NotificationPreferencesTests
         Assert.Equal(NotificationDecisionReasons.SummaryMode, decision.Reason);
         Assert.Empty(fcm.Sent);
         Assert.Equal(NotificationPushState.Scheduled, notification.PushState);
-        Assert.True(notification.PushScheduledForUtc > DateTime.UtcNow);
+        Assert.Equal(new DateTime(2026, 12, 15, 18, 0, 0, DateTimeKind.Utc),
+            notification.PushScheduledForUtc);
     }
 
     private static Notification DueNotification(

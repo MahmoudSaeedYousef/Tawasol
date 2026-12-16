@@ -1,6 +1,5 @@
 using FluentValidation;
 using MediatR;
-using Tawasol.Application.Common.Exceptions;
 
 namespace Tawasol.Application.Common.Behaviors;
 
@@ -28,7 +27,7 @@ public class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TReq
                 // بيمسكه وبيحوّله 400 بالرسائل العربية. قبل كده كان بيترمي
                 // FluentValidation.ValidationException فبيعدي من الـmiddleware
                 // وبيطلع 500 والمستخدم ما يشوفش سبب الرفض.
-                throw new ValidationException(failures);
+                throw new Tawasol.Application.Common.Exceptions.ValidationException(failures);
             }
         }
 

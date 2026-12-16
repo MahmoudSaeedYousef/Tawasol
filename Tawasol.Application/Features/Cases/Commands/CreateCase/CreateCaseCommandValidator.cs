@@ -153,7 +153,7 @@ public class CreateCaseCommandValidator : AbstractValidator<CreateCaseCommand>
 
         // بنود عينية سليمة الشكل والحدود (اسم طويل كان بيوقع الحفظ 500).
         RuleFor(v => v.CaseItemsJson)
-            .Must((command, _) => command.TryGetCaseItems(out _))
+            .Must((command, _) => command.TryGetCaseItems(out List<CaseItemRequest> _))
             .WithMessage("صيغة بنود الحالة غير صحيحة.")
             .Must((command, _) => !command.TryGetCaseItems(out var items) || items.Count <= MaxItems)
             .WithMessage($"أقصى عدد بنود للحالة {MaxItems} بند.")
@@ -162,7 +162,7 @@ public class CreateCaseCommandValidator : AbstractValidator<CreateCaseCommand>
 
         // ExtraDetails: JSON سليم الشكل، مفاتيح معروفة بس، وقيم محدودة.
         RuleFor(v => v.ExtraDetailsJson)
-            .Must((command, _) => command.TryGetExtraDetails(out _))
+            .Must((command, _) => command.TryGetExtraDetails(out Dictionary<string, string> _))
             .WithMessage("صيغة البيانات الإضافية غير صحيحة.")
             .Must(json => json is null || json.Length <= 8192)
             .WithMessage("البيانات الإضافية أكبر من اللازم.")

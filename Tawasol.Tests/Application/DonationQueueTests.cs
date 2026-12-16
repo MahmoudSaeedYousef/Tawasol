@@ -497,8 +497,10 @@ public class DonationQueueTests
         await h.Queue.Handle(Join(h, active), CancellationToken.None);
         var deviceHash = GuestFingerprint.ComputeDevice("device-1");
 
+        // المبلغ أكبر من المتبقي (٢٠٠): ما ينفعش على الحالة، فبيبقى
+        // فائض بكود واختيارات. اللي ينفع على المتبقي بقى تعهد عادي.
         var result = await h.Guest.Handle(new GuestDonateWithReceiptCommand(
-            h.Case.Id, 200m, "fp", Receipt(),
+            h.Case.Id, 300m, "fp", Receipt(),
             TransferMethodId: h.Method.Id,
             AlreadyPaid: true,
             GuestDeviceHash: deviceHash), CancellationToken.None);
@@ -508,6 +510,58 @@ public class DonationQueueTests
         Assert.Equal(result.Data.ReferenceCode, result.Data.PaymentCode);
         Assert.Equal(DonationQueueConversion.SurplusOptions, result.Data.SurplusOptions);
         Assert.Contains("فلوسك ما راحتش", result.Message);
+    }
+
+    [Fact]
+    public async Task Two_simultaneous_transfers_both_fit_open_case_both_become_pledges()
+    {
+        // سيناريو محمود ٢٠٢٦-١٢-١٦ بالأرقام: هدف ٦٠٠٠٠ ومستلم
+        // ٥١١٨٠، فالمتبقي ٨٨٢٠ (أقل من ٢٥٪ والطابور شغال). اتنين
+        // حوّلوا ١٠٠٠ و١٠٠٠ في نفس الوقت: اللي عليه الدور سجّل
+        // عادي، والتاني كان مستني فسجّل «أتممت الدفع بالفعل»
+        // بالإيصال. الاتنين مع بعض ما يقفلوش الحالة، فالاتنين
+        // لازم يبقوا تعهدات عادية على الحالة، ولا واحد فائض.
+        var h = Build(target: 60_000m, collected: 51_180m);
+        var a = Guid.NewGuid(); var b = Guid.NewGuid();
+        var joinA = await h.Queue.Handle(Join(h, a), CancellationToken.None);
+        h.Time.Now = h.Time.Now.AddSeconds(1);
+        var joinB = await h.Queue.Handle(Join(h, b), CancellationToken.None);
+        Assert.Equal("active", joinA.Status!.State);
+        Assert.Equal("waiting", joinB.Status!.State);
+        Assert.Equal(8_820m, joinB.Status.RemainingAmount);
+
+        // ب حوّل فعلاً وهو مستني، وسجّل قبل ما أ يأكد دفعته
+        var paidB = await h.Donate.Handle(new DonateCommand(
+            b, 1_000m, h.Case.Id, null, Receipt: Receipt(),
+            TransferMethodId: h.Method.Id,
+            QueueEntryId: joinB.Status.QueueEntryId,
+            AlreadyPaid: true), CancellationToken.None);
+        Assert.True(paidB.IsSuccess);
+        var confirmationB = Assert.IsType<
+            Tawasol.Application.Common.Models.DonationConfirmationResult>(paidB);
+        Assert.False(confirmationB.NeedsDonorChoice);
+        Assert.False(confirmationB.IsSurplus);
+        Assert.Equal(h.Case.Id, confirmationB.CaseId);
+
+        // أ اللي عليه الدور أكد دفعته الألف بعده على طول
+        var paidA = await h.Donate.Handle(new DonateCommand(
+            a, 1_000m, h.Case.Id, null, Receipt: Receipt(),
+            TransferMethodId: h.Method.Id,
+            QueueEntryId: joinA.Status.QueueEntryId), CancellationToken.None);
+        Assert.True(paidA.IsSuccess);
+        var confirmationA = Assert.IsType<
+            Tawasol.Application.Common.Models.DonationConfirmationResult>(paidA);
+        Assert.False(confirmationA.NeedsDonorChoice);
+        Assert.False(confirmationA.IsSurplus);
+
+        // الاتنين تعهدات معلقة على الحالة، ومفيش أي فائض،
+        // والمتبقي بقى ٦٨٢٠ والحالة لسه مفتوحة
+        Assert.Equal(2, h.Donations.Count);
+        Assert.DoesNotContain(h.Donations, d => d.IsSurplus);
+        Assert.Equal(2_000m, h.Donations
+            .Where(d => d.CaseId == h.Case.Id && d.Status == DonationStatus.Pending)
+            .Sum(d => d.Amount ?? 0));
+        Assert.Equal(6_820m, DonationQueueRules.Remaining(h.Case, 2_000m));
     }
 
     [Fact]

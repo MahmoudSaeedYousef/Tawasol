@@ -20,9 +20,10 @@ namespace Tawasol.Application.Common.Donations;
 //
 // الاستثناء الوحيد: «مش دورك» والمبلغ لسه ينفع على الحالة — ده مش
 // رفض لطلب دفع، ده قفل طابور والمتبرع يستنى دوره، فبيفضل خطأ
-// NOT_YOUR_TURN من غير تسجيل، إلا لو اختار صراحة «أتممت الدفع
-// بالفعل» مع إيصال (حوّل فعلاً بره دوره/بعد انتهاء وقته) فساعتها
-// بيتسجل بنفس الكود والاختيارات.
+// NOT_YOUR_TURN من غير تسجيل. ولو اختار صراحة «أتممت الدفع
+// بالفعل» مع إيصال (حوّل فعلاً بره دوره/بعد انتهاء وقته) والمبلغ
+// لسه ينفع على المتبقي، بيبقى تعهد عادي على الحالة؛ الفائض بس
+// لما المبلغ ما عادش ينفع عليها.
 public static class DonationQueueConversion
 {
     public const string SurplusCaseCompleted = "CASE_COMPLETED";
@@ -122,6 +123,14 @@ public static class DonationQueueConversion
 
         if (explicitPaidClaim)
         {
+            // حوّل فعلاً بره دوره أو بعد انتهاء وقته، بس الحالة لسه
+            // مفتوحة والمبلغ ينفع على المتبقي: ده تعهد عادي على
+            // الحالة مش فائض. الفائض بس لما المبلغ ما عادش ينفع
+            // (الحالة اكتملت أو المبلغ أكبر من المتبقي). قرار محمود
+            // ٢٠٢٦-١٢-١٦: متبقي ٨٨٢٠ واتنين حوّلوا ١٠٠٠ و١٠٠٠ في
+            // نفس الوقت، الاتنين لازم يتسجلوا على الحالة.
+            if (amount <= remaining)
+                return Make(true, false, null);
             var reason = own?.Status is DonationQueueEntryStatus.Expired or DonationQueueEntryStatus.Left
                 ? SurplusTurnExpired : SurplusNotYourTurn;
             return Make(false, true, reason);

@@ -173,6 +173,22 @@ public class CaseSharePageTests
     }
 
     [Fact]
+    public void The_page_never_widens_past_the_phone_screen()
+    {
+        // موجات أعرض من الشاشة كانت بتوسّع الصفحة في متصفح فيسبوك على أندرويد
+        // فالمحتوى يتزاح ويتقص من اليمين، بينما آيفون بيقص الزيادة
+        var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
+
+        Assert.Contains("html, body { overflow-x: clip; }", html);
+        Assert.Contains("inset-inline: 0; width: 100%", html);
+        Assert.DoesNotContain("inset-inline: -12%", html);
+        Assert.Contains("img, svg { max-width: 100%; }", html);
+        Assert.Contains("grid-template-columns: repeat(3, minmax(0, 1fr))", html);
+        Assert.Contains(".trust-item { min-width: 0;", html);
+        Assert.Contains(".steps li { min-width: 0;", html);
+    }
+
+    [Fact]
     public void A_case_without_an_image_shows_the_village_placeholder()
     {
         var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
@@ -197,3 +213,4 @@ public class CaseSharePageTests
         Assert.DoesNotContain("class=\"village\"", html);
     }
 }
+

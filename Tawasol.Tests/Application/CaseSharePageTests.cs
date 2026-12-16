@@ -25,9 +25,12 @@ public class CaseSharePageTests
         var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
 
         Assert.Contains("wasel://case/11111111-2222-3333-4444-555555555555", html);
-        // زرار الفتح موجود كرابط للـdeep link، فيشتغل حتى لو الجافاسكريبت اتقفل
-        Assert.Contains("href=\"wasel://case/11111111-2222-3333-4444-555555555555\"", html);
-        Assert.Contains("افتح التطبيق", html);
+        // التحويل تلقائي وفوري: intent URL لأندرويد والسكيم لغيره،
+        // ومفيش زرار «افتح التطبيق» لأن الصفحة للي ما عندوش التطبيق بس
+        Assert.Contains(
+            "intent://case/11111111-2222-3333-4444-555555555555#Intent;scheme=wasel;package=com.tawasol.app;end",
+            html);
+        Assert.DoesNotContain("افتح التطبيق", html);
         Assert.Contains("نزّله", html);
     }
 

@@ -15,6 +15,30 @@ public static class CaseShareEndpoints
 
     public static void MapCaseShareEndpoints(this IEndpointRouteBuilder app)
     {
+        // تحقق ملكية الدومين لأندرويد App Links: من غير الملف ده اللينك
+        // بيفتح المتصفح بدل التطبيق حتى لو التطبيق متسطب.
+        // بصمات شهادة التوقيع من الإعدادات AppLinks:AndroidSha256Fingerprints
+        // (قيم مفصولة بفواصل)، ولو فاضية بيرجع قائمة فاضية من غير ما يكسر حاجة.
+        app.MapGet("/.well-known/assetlinks.json", (IConfiguration configuration) =>
+            {
+                var fingerprints = (configuration["AppLinks:AndroidSha256Fingerprints"] ?? string.Empty)
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var statements = fingerprints.Select(fp => new
+                {
+                    relation = new[] { "delegate_permission/common.handle_all_urls" },
+                    target = new
+                    {
+                        @namespace = "android_app",
+                        package_name = "com.tawasol.app",
+                        sha256_cert_fingerprints = new[] { fp }
+                    }
+                });
+                return Results.Json(statements);
+            })
+            .AllowAnonymous()
+            .ExcludeFromDescription()
+            .WithName("AndroidAssetLinks");
+
         // المسار عام بالكامل: مفيش [Authorize] ولا RequireAuthorization،
         // وAllowAnonymous صريحة عشان لو أي سياسة مصادقة عامة اتضافت بعدين الصفحة تفضل مفتوحة.
         app.MapGet("/c/{id}", async (

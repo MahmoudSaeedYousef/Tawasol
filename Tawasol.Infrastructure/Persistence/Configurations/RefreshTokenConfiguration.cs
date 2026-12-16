@@ -15,8 +15,19 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
             .IsRequired()
             .HasMaxLength(64);
 
+        // هاش معرّف الجهاز (SHA-256 hex) لا المعرّف نفسه
+        builder.Property(x => x.DeviceIdHash)
+            .HasMaxLength(64);
+
         builder.HasIndex(x => x.TokenHash).IsUnique();
         builder.HasIndex(x => x.UserId);
+
+        // عائلة الجلسة: كل تدوير بيصدر صف بنفس FamilyId، فالفهرس ده
+        // اللي بيستخدمه إبطال عائلة جهاز واحد.
+        builder.HasIndex(x => x.FamilyId);
+
+        // «كل جلسات المستخدم غير المبطلة» هو استعلام الإبطال الشائع
+        builder.HasIndex(x => new { x.UserId, x.RevokedAt });
 
         builder.HasOne<User>()
             .WithMany()

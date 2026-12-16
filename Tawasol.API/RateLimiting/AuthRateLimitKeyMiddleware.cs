@@ -54,6 +54,11 @@ public sealed class AuthRateLimitKeyMiddleware(RequestDelegate next)
         if (path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase))
             return ("refreshToken", false);
 
+        // الخروج بقى بالإبطال بالرمز نفسه (من غير access صالح)، فمفتاح
+        // حدّه زي التجديد: عنوان + هاش رمز التجديد.
+        if (path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase))
+            return ("refreshToken", false);
+
         return null;
     }
 

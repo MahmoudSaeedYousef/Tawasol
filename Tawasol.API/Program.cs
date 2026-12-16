@@ -197,6 +197,14 @@ var authRegisterLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthR
 var authRegisterWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthRegister:WindowSeconds") ?? 3600;
 var authRefreshLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthRefresh:PermitLimit") ?? 30;
 var authRefreshWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthRefresh:WindowSeconds") ?? 300;
+// الخروج بقى بالإبطال بالرمز نفسه (من غير access صالح)، فتقسيمه
+// زي التجديد: عنوان + هاش الرمز. الحد أعلى شوية لأن الخروج بيتكرر
+// مع إعادة المحاولة عند الشبكات الواقعة.
+var authLogoutLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthLogout:PermitLimit") ?? 60;
+var authLogoutWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthLogout:WindowSeconds") ?? 300;
+// تغيير كلمة السر: محاولات كلمة سر، فحدّه ضيق لكل مستخدم.
+var authPasswordLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthPassword:PermitLimit") ?? 10;
+var authPasswordWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthPassword:WindowSeconds") ?? 300;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -230,6 +238,8 @@ builder.Services.AddRateLimiter(options =>
         path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase) ? authLoginWindowSeconds
         : path.Equals("/api/auth/register", StringComparison.OrdinalIgnoreCase) ? authRegisterWindowSeconds
         : path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase) ? authRefreshWindowSeconds
+        : path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase) ? authLogoutWindowSeconds
+        : path.Equals("/api/auth/change-password", StringComparison.OrdinalIgnoreCase) ? authPasswordWindowSeconds
         // تبرع الضيف نافذته ساعة: الاحتياطي لازم يبقى نافذة الساعة
         // مش النافذة العامة (دقيقة)، وإلا الانتظار المعروض يبقى غلط.
         : GuestDonationRateLimit.FallbackRetryAfterSeconds(
@@ -267,6 +277,30 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = authRefreshLimit,
             Window = TimeSpan.FromSeconds(authRefreshWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        })));
+
+    // الخروج: نفس تقسيم التجديد (عنوان + هاش الرمز) عشان كل جلسة
+    // ليها عدّادها، والخروج ما يزحمش جلسات تانية على نفس العنوان.
+    options.AddPolicy("auth-logout", context => RateLimitPolicy(context, "auth-logout", () => RateLimitPartition.GetFixedWindowLimiter(
+        AuthRefreshKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authLogoutLimit,
+            Window = TimeSpan.FromSeconds(authLogoutWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        })));
+
+    // تغيير كلمة السر: محاولات كلمة سر حالية، فحدّه ضيق ولكل مستخدم
+    // لوحده، فوق قفل المحاولات بتاع Identity نفسه.
+    options.AddPolicy("auth-password", context => RateLimitPolicy(context, "auth-password", () => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authPasswordLimit,
+            Window = TimeSpan.FromSeconds(authPasswordWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
         })));
@@ -491,6 +525,7 @@ builder.Services.AddTransient<PendingFileCleanupJob>();
 builder.Services.AddTransient<ReviewQueuePushJob>();
 builder.Services.AddTransient<DonationQueueExpiryJob>();
 builder.Services.AddTransient<AccountDeletionJob>();
+builder.Services.AddTransient<RefreshTokenCleanupJob>();
 builder.Services.AddScoped<Tawasol.Application.Interfaces.Services.ILogMaintenanceService, LogMaintenanceService>();
 
 var app = builder.Build();
@@ -637,6 +672,12 @@ app.Services.UseScheduler(scheduler =>
              .Hourly()
              .PreventOverlapping("account-deletion")
              .RunOnceAtStart();
+
+    // تنضيف رموز التجديد اللي انتهى سقف عائلتها المطلق من أكثر من
+    // 30 يوم: مرة كل يوم، على دفعات، من غير لمس أي صف سارٍ.
+    scheduler.Schedule<RefreshTokenCleanupJob>()
+             .DailyAtHour(4)
+             .PreventOverlapping("refresh-token-cleanup");
 });
 
 // 4. Endpoint Mapping

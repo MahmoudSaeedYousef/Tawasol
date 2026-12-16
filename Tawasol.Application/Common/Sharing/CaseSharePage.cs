@@ -77,8 +77,8 @@ public static class CaseSharePage
             ? "لو التطبيق مش متسطب، نزّله الأول وبعدين افتح اللينك تاني."
             : "ما عندكش التطبيق؟ نزّله وثبّته، وبعدين افتح اللينك ده تاني عشان توصل للحالة.";
         var hintAfterTimeout = string.IsNullOrWhiteSpace(downloadUrl)
-            ? "التطبيق مفتحش لوحده؟ دوس «افتح التطبيق»."
-            : "التطبيق مفتحش؟ لو متسطب دوس «افتح التطبيق»، ولو مش عندك نزّله من زرار «نزّل التطبيق» وثبّته وبعدين افتح اللينك ده تاني.";
+            ? "لو التطبيق متسطب عندك هيفتح على الحالة على طول."
+            : "ما عندكش التطبيق؟ نزّله من زرار «نزّل التطبيق» وثبّته وبعدين افتح اللينك ده تاني عشان توصل للحالة.";
 
         var descriptionBlock = description.Length > 0
             ? $"<p class=\"desc\">{HtmlEncode(description)}</p>"
@@ -126,9 +126,8 @@ h1 { font-size: 20px; line-height: 1.6; margin: 0 0 10px; }
 .amounts { font-size: 14px; color: #cbd5e1; margin-bottom: 20px; }
 .open { display: block; width: 100%; padding: 14px; border: 0; border-radius: 12px; font-size: 16px;
   font-weight: 700; background: #22d3ee; color: #062a33; text-decoration: none; }
-.download { display: block; width: 100%; padding: 13px; margin-top: 10px; border: 1px solid #22d3ee;
-  border-radius: 12px; font-size: 15px; font-weight: 700; background: transparent; color: #22d3ee;
-  text-decoration: none; }
+.download { display: block; width: 100%; padding: 14px; border: 0; border-radius: 12px; font-size: 16px;
+  font-weight: 700; background: #22d3ee; color: #062a33; text-decoration: none; }
 .hint { font-size: 13px; color: #94a3b8; margin: 14px 0 0; line-height: 1.8; }
 </style>
 </head>
@@ -141,27 +140,23 @@ h1 { font-size: 20px; line-height: 1.6; margin: 0 0 10px; }
 <div class="pct">{{percent}}%</div>
 <div class="bar"><span></span></div>
 <div class="amounts">اتجمع {{collected}} من {{target}} ج.م</div>
-<a class="open" id="open" href="{{deepLink}}">افتح التطبيق</a>
 {{downloadBlock}}
 <p class="hint" id="hint">{{hintText}}</p>
 </main>
 <script>
 (function () {
+  // اللي عنده التطبيق يتحول على طول على تفاصيل الحالة من غير ما يشوف الصفحة.
+  // أندرويد: intent URL بيفتح التطبيق مباشرة وبيعدّي متصفحات فيسبوك وواتساب
+  // الداخلية اللي بتمنع السكيم العادي من غير دوسة. غير كده السكيم نفسه.
+  // لو التطبيق مش متسطب التحويل بيفشل في صمت والصفحة تفضل بزرار التحميل.
   var deepLink = "{{deepLink}}";
   var hint = document.getElementById("hint");
-  var openButton = document.getElementById("open");
-  var quiet = setTimeout(function () {
-    hint.textContent = "{{hintAfterTimeout}}";
-  }, 2500);
-  function openApp() {
-    clearTimeout(quiet);
+  setTimeout(function () { hint.textContent = "{{hintAfterTimeout}}"; }, 2500);
+  if (/Android/i.test(navigator.userAgent)) {
+    window.location.href = "intent://case/{{info.Id:D}}#Intent;scheme=wasel;package=com.tawasol.app;end";
+  } else {
     window.location.href = deepLink;
   }
-  openButton.addEventListener("click", function (event) {
-    event.preventDefault();
-    openApp();
-  });
-  setTimeout(openApp, 300);
 })();
 </script>
 </body>

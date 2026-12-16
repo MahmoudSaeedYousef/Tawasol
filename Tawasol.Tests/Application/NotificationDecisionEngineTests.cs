@@ -169,8 +169,11 @@ public class NotificationDecisionEngineTests
     {
         var userId = Guid.NewGuid();
         var repo = new FakeNotificationRepository();
+        // وقت ثابت الضهر بتوقيت القاهرة: الاختبار ما يعتمدش على
+        // ساعة تشغيل الـCI، لأن الهدوء بالليل بيأجل الـpush صح.
         var service = new SmartNotificationService(
-            repo, new FakeUnitOfWork(), NullLogger<SmartNotificationService>.Instance);
+            repo, new FakeUnitOfWork(), NullLogger<SmartNotificationService>.Instance,
+            timeProvider: new FixedTimeProvider(DaytimeUtc));
 
         // الأول بصفة تشغيلية: صامت مجمع، مفيش push.
         var silent = new Notification(userId, "اتنشرت", "نص", CaseId);
@@ -192,7 +195,7 @@ public class NotificationDecisionEngineTests
         // الـoutbox: مفيش إرسال جوه العملية، الصف مجدول مستحق
         // والعامل الخلفي بيبعت بعد الحفظ بس.
         Assert.Equal(NotificationPushState.Scheduled, owner.PushState);
-        Assert.True(owner.PushScheduledForUtc <= DateTime.UtcNow);
+        Assert.Equal(DaytimeUtc, owner.PushScheduledForUtc);
         Assert.Equal(0, owner.PushAttemptCount);
 
         // ولو وصل تالت بصفة عادية بعد الـpush: يتلغي من غير push.
@@ -325,6 +328,12 @@ public class NotificationDecisionEngineTests
         var (start, end) = NotificationDecisionEngine.CairoDayBoundsUtc(DaytimeUtc);
         Assert.Equal(new DateTime(2026, 12, 14, 22, 0, 0, DateTimeKind.Utc), start);
         Assert.Equal(new DateTime(2026, 12, 15, 22, 0, 0, DateTimeKind.Utc), end);
+    }
+
+    private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() =>
+            new(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc));
     }
 
     private sealed class FakeNotificationRepository : INotificationRepository

@@ -134,6 +134,16 @@ public class DonationQueueTests
         queueRepo.Setup(r => r.GetByIdempotencyKeyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string key, CancellationToken _) =>
                 entries.FirstOrDefault(e => e.IdempotencyKey == key));
+        queueRepo.Setup(r => r.GetLatestByOwnerAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, string ownerKey, CancellationToken _) =>
+            {
+                lock (entries)
+                    return entries
+                        .Where(e => e.CaseId == id && e.OwnerKey == ownerKey)
+                        .OrderByDescending(e => e.JoinedAtUtc)
+                        .FirstOrDefault();
+            });
         queueRepo.Setup(r => r.GetAudienceDonorIdsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => entries
                 .Where(e => e.CaseId == id && e.DonorId.HasValue)
@@ -357,6 +367,58 @@ public class DonationQueueTests
         Assert.Equal(DonationQueueEntryStatus.Expired, h.Entries[0].Status);
         Assert.Equal("active", beatB.Status!.State);
         Assert.Contains(h.Broadcasts, x => x.Reason == "turn_started");
+    }
+
+    [Fact]
+    public async Task Get_status_after_expiry_returns_expired_not_bogus_waiting()
+    {
+        var h = Build();
+        var a = Guid.NewGuid(); var b = Guid.NewGuid();
+        var joinA = await h.Queue.Handle(Join(h, a), CancellationToken.None);
+        h.Time.Now = h.Time.Now.AddSeconds(1);
+        var joinB = await h.Queue.Handle(Join(h, b), CancellationToken.None);
+
+        // ب مستني وبيبعت heartbeat، ووقت أ خلص فالدور راح لب
+        h.Time.Now = h.Time.Now.AddSeconds(60);
+        await h.Queue.Handle(new HeartbeatDonationQueueCommand(
+            h.Case.Id, joinB.Status!.QueueEntryId!.Value, b, null), CancellationToken.None);
+        h.Time.Now = h.Time.Now.AddSeconds(60);
+        await h.Queue.Handle(new HeartbeatDonationQueueCommand(
+            h.Case.Id, joinB.Status!.QueueEntryId!.Value, b, null), CancellationToken.None);
+        h.Time.Now = joinA.Status!.ExpiresAtUtc!.Value.AddSeconds(1);
+        await h.Queue.Handle(new HeartbeatDonationQueueCommand(
+            h.Case.Id, joinB.Status!.QueueEntryId!.Value, b, null), CancellationToken.None);
+        Assert.Equal(DonationQueueEntryStatus.Expired, h.Entries[0].Status);
+        Assert.Equal(DonationQueueEntryStatus.Active, h.Entries[1].Status);
+
+        // GET حالة أ بعد انتهاء مهلته: «منتهي» بحقولها، مش waiting
+        // وهمية بصفر قدامه ورقمه ١ و«في متبرع بيكمل» معلقة.
+        var status = await h.Queue.Handle(new GetDonationQueueStatusQuery(
+            h.Case.Id, a), CancellationToken.None);
+        Assert.True(status.IsSuccess);
+        Assert.Equal("expired", status.Status!.State);
+        Assert.Equal(joinA.Status.QueueEntryId, status.Status.QueueEntryId);
+        Assert.Null(status.Status.Position);
+        Assert.True(status.Status.HasActiveDonor);
+        Assert.True(status.Status.CanRegisterAlreadyPaid);
+        Assert.Equal(200m, status.Status.RemainingAmount);
+        Assert.False(status.Status.IsCompleted);
+        Assert.Contains("مهلة الدفع انتهت", status.Status.Message);
+
+        // ب كمّل المتبقي كله: حالة أ تفضل «منتهي» والمتبقي صفر
+        // واكتمال بالتعهدات باين، فبانر «أتممت الدفع بالفعل» يقول
+        // الحالة اكتملت بحد تاني عن حق.
+        var paidB = await h.Donate.Handle(new DonateCommand(
+            b, 200m, h.Case.Id, null, Receipt: Receipt(),
+            TransferMethodId: h.Method.Id,
+            QueueEntryId: joinB.Status.QueueEntryId), CancellationToken.None);
+        Assert.True(paidB.IsSuccess);
+        var after = await h.Queue.Handle(new GetDonationQueueStatusQuery(
+            h.Case.Id, a), CancellationToken.None);
+        Assert.Equal("expired", after.Status!.State);
+        Assert.Equal(0m, after.Status.RemainingAmount);
+        Assert.True(after.Status.IsAwaitingConfirmation);
+        Assert.True(after.Status.CanRegisterAlreadyPaid);
     }
 
     [Fact]

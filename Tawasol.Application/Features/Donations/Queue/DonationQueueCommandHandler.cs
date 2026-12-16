@@ -257,11 +257,9 @@ public class DonationQueueCommandHandler(
                     && lightEntries.Any(e => e.Status == DonationQueueEntryStatus.Waiting));
             if (!needsNormalize)
             {
-                var lightOwn = (request.DonorId.HasValue
-                        || !string.IsNullOrWhiteSpace(request.GuestDeviceHash))
-                    ? lightEntries.FirstOrDefault(
-                        e => e.IsOwnedBy(request.DonorId, request.GuestDeviceHash))
-                    : null;
+                var lightOwn = await OwnEntryAsync(
+                    lightCase.Id, request.DonorId, request.GuestDeviceHash,
+                    lightEntries, ct);
                 return DonationQueueOutcome.Ok(await BuildStatusAsync(
                     lightCase, lightPending, lightEntries, lightOwn, lightNow, ct));
             }
@@ -286,9 +284,12 @@ public class DonationQueueCommandHandler(
             await PublishIfChangedAsync(@case, pending, normalized.Live, normalized,
                 normalized.NewlyActivated is not null ? "turn_started" : "turn_expired");
 
-            var own = (request.DonorId.HasValue || !string.IsNullOrWhiteSpace(request.GuestDeviceHash))
-                ? normalized.Live.FirstOrDefault(e => e.IsOwnedBy(request.DonorId, request.GuestDeviceHash))
-                : null;
+            // entries قبل التطبيع فيها مكان صاحب الطلب لو كان حي
+            // وانتهى دلوقتي، وOwnEntryAsync بيكمل بأحدث مكان له لو
+            // انتهى من قبل، بدل waiting وهمية بصفر قدامه.
+            var own = await OwnEntryAsync(
+                @case.Id, request.DonorId, request.GuestDeviceHash,
+                entries, ct);
 
             return DonationQueueOutcome.Ok(
                 await BuildStatusAsync(@case, pending, normalized.Live, own, now, ct));
@@ -327,6 +328,28 @@ public class DonationQueueCommandHandler(
             await unitOfWork.RollbackTransactionAsync(ct);
             throw;
         }
+    }
+
+    // مكان صاحب الطلب: الحي لو موجود، وإلا أحدث مكان له لو انتهى
+    // أو اكتمل، عشان GET الحالة بعد انتهاء المهلة يقول «منتهي»
+    // بحقولها الكاملة (المتبقي واكتمال الحالة) بدل waiting وهمية
+    // بصفر قدامه ورقمه ١. اللي خرج أو اتحرر ما يرجعش كأنه لسه
+    // في الطابور.
+    private async Task<DonationQueueEntry?> OwnEntryAsync(
+        Guid caseId, Guid? donorId, string? guestDeviceHash,
+        IEnumerable<DonationQueueEntry> known, CancellationToken ct)
+    {
+        if (!donorId.HasValue && string.IsNullOrWhiteSpace(guestDeviceHash))
+            return null;
+        var own = known.FirstOrDefault(e => e.IsOwnedBy(donorId, guestDeviceHash));
+        if (own is not null)
+            return own;
+        var latest = await queueRepository.GetLatestByOwnerAsync(
+            caseId, DonationQueueEntry.OwnerKeyFor(donorId, guestDeviceHash), ct);
+        return latest?.Status is DonationQueueEntryStatus.Expired
+            or DonationQueueEntryStatus.Completed
+            ? latest
+            : null;
     }
 
     private DateTime NowUtc() => (timeProvider ?? TimeProvider.System).GetUtcNow().UtcDateTime;

@@ -162,7 +162,9 @@ public class CaseSharePageTests
 
         Assert.Contains("color-scheme: light", html);
         Assert.Contains("Baloo Bhaijaan 2", html);
-        Assert.Contains("واصل الخيري", html);
+        Assert.Contains("class=\"brand-name\">واصل</div>", html);
+        Assert.DoesNotContain("واصل الخيري", html);
+        Assert.Contains("data:image/png;base64,", html);
         Assert.Contains("لجنة زكاة زاوية البقلي", html);
         // المتبقي هو الرقم البارز: 60,000 - 40,430 = 19,570
         Assert.Contains("فاضل 19,570 ج.م", html);

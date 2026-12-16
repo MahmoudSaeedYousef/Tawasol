@@ -236,6 +236,15 @@ public class GuestDonateCommandHandler(
             donation.RecordTransferMethod(transferMethod!);
 
             donation.SetIdempotencyKey(idempotencyKey);
+
+            // مهلة تأكيد التحويل بتبدأ من لحظة التعهد زي المسجل بالظبط،
+            // والفائض مالوش مهلة: فلوس اتحوّلت ومستنية قرار الحكيم بس.
+            // من غير السطر ده تبرع الضيف كان بيتبني من غير مهلة أصلاً،
+            // فشاشة التتبع تقول «المهلة خلصت» من أول لحظة، والتعهد
+            // ما ينتهيش ولا يتحرر أبداً لو الحكيم ما راجعش.
+            if (!isSurplus)
+                donation.StartConfirmationWindow();
+
             if (savedReceipt is not null)
                 donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);
 

@@ -195,11 +195,19 @@ public class IdentityService(
 
         if (await userManager.IsLockedOutAsync(user))
         {
+            // القفل المؤقت عطل عابر، مش إلغاء جلسة: محاولات دخول فاشلة
+            // (يمكن من جهاز تاني) ما تطردش صاحب التطبيق الشغال نهائياً.
+            // ما بنبطلش العائلة ولا نمسح أي صف، والرد ACCOUNT_LOCKED
+            // بـ429 وRetry-After لحد نهاية القفل، وبعدها نفس الرمز
+            // بيجدّد عادي.
+            var retryAfterSeconds = LockoutRetryAfterSeconds(user);
             _logger.LogInformation(
-                "تجديد مرفوض: الحساب مقفول مؤقتاً ({UserId} {FamilyId} {ErrorCode})",
-                user.Id, FamilyOf(token), SessionErrorCodes.SessionRevoked);
+                "تجديد مؤجل: الحساب مقفول مؤقتاً ({UserId} {FamilyId} {ErrorCode} {RetryAfterSeconds})",
+                user.Id, FamilyOf(token), SessionErrorCodes.AccountLocked, retryAfterSeconds);
             return SessionFailure(
-                SessionErrorCodes.SessionRevoked, "الحساب مقفول مؤقتاً. جرّب تاني بعد 15 دقيقة.");
+                SessionErrorCodes.AccountLocked,
+                "الحساب مقفول مؤقتاً. جرّب تاني بعد انتهاء القفل.",
+                retryAfterSeconds);
         }
 
         var deviceIdHash = HashDeviceId(deviceId);
@@ -411,8 +419,23 @@ public class IdentityService(
 
     private static Guid FamilyOf(RefreshToken token) => token.FamilyId ?? token.Id;
 
-    private static Result<AuthResponseDto> SessionFailure(string code, string message) =>
-        Result<AuthResponseDto>.Failure(code, message, code: code);
+    private static Result<AuthResponseDto> SessionFailure(
+        string code, string message, int? retryAfterSeconds = null) =>
+        Result<AuthResponseDto>.Failure(code, message, retryAfterSeconds, code);
+
+    // الثواني المتبقية على نهاية القفل المؤقت من Identity نفسه
+    // (LockoutEnd)، عشان Retry-After يبقى حقيقي مش رقم ثابت.
+    // لو وقت النهاية مش متاح أو عدّى (اختلاف ساعة)، بنرجع null
+    // والعميل يعيد المحاولة بإيقاعه العادي من غير ما يمسح الجلسة.
+    private static int? LockoutRetryAfterSeconds(User user)
+    {
+        if (user.LockoutEnd is not { } lockoutEnd) return null;
+
+        var remaining = lockoutEnd - DateTimeOffset.UtcNow;
+        return remaining > TimeSpan.Zero
+            ? Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds))
+            : null;
+    }
 
     private sealed record RotationStep(Result<AuthResponseDto>? Result, bool Retry)
     {

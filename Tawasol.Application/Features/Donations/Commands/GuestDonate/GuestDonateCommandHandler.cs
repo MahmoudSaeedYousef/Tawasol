@@ -31,7 +31,10 @@ public class GuestDonateCommandHandler(
     IHttpContextAccessor? httpContextAccessor = null,
     IReviewQueueNotifier? reviewQueueNotifier = null,
     ITransferMethodRepository? transferMethodRepository = null,
-    IDonationQueueRepository? queueRepository = null)
+    IDonationQueueRepository? queueRepository = null,
+    // بوابة حدود المحاولات: مفتاح القواعد المؤقت واستثناءات
+    // التجربة (جهاز/حساب معتمد) بيعدّوا السقف اليومي
+    IRateLimitGate? rateLimitGate = null)
     : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>,
       IRequestHandler<GuestDonateWithReceiptCommand, Result<GuestDonationResponseDto>>
 {
@@ -174,7 +177,13 @@ public class GuestDonateCommandHandler(
             // نفسه ما اتغيرش. الرفض بيطلع معاه وقت الانتظار الحقيقي:
             // لحد ما أقدم سجل محسوب يخرج من نافذة الـ٢٤ ساعة، عشان
             // الموبايل يعرض انتظار صح بدل رقم تقريبي.
-            if (!string.IsNullOrEmpty(fingerprint))
+            // الاستثناء الوحيد: مفتاح قواعد حد المحاولات المؤقت
+            // مقفول عند الحكيم، أو الجهاز/الحساب في قائمة استثناءات
+            // التجربة المعتمدة — دول بيعدّوا السقف، وباقي قواعد
+            // التبرع (المتبقي والطابور والفائض والقناة) زي ما هي.
+            var bypassDailyCap = rateLimitGate is not null
+                && rateLimitGate.ShouldBypassDonationLimits(deviceHash, CurrentUserId());
+            if (!bypassDailyCap && !string.IsNullOrEmpty(fingerprint))
             {
                 var now = DateTime.UtcNow;
                 var since = now.AddHours(-24);
@@ -339,6 +348,17 @@ public class GuestDonateCommandHandler(
             ? (await caseRepository.GetByIdAsync(titleCaseId.Value, ct))?.Title
             : null;
         return BuildResponse(donation, title);
+    }
+
+    // الحساب المسجل لو الطلب جاي بتوكن (مسار الضيف مفتوح، بس
+    // صاحب حساب تجربة معتمد يقدر يجرّب منه من غير السقف اليومي)
+    private Guid? CurrentUserId()
+    {
+        var claim = httpContextAccessor?.HttpContext?.User
+            .FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        return Guid.TryParse(claim, out var userId) && userId != Guid.Empty
+            ? userId
+            : null;
     }
 
     // كود فريد لكل تبرع: بنجرّب كام مرة، والفهرس الفريد على العمود هو الضمان الأخير

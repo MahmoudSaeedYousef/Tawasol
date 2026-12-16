@@ -27,6 +27,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TransferMethod> TransferMethods => Set<TransferMethod>();
     public DbSet<TransferMethodChangeLog> TransferMethodChangeLogs => Set<TransferMethodChangeLog>();
     public DbSet<HomeBannerState> HomeBannerStates => Set<HomeBannerState>();
+    public DbSet<TestExemption> TestExemptions => Set<TestExemption>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

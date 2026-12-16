@@ -2,7 +2,10 @@ using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Tawasol.Application.Features.Admin.Commands.AddTestExemption;
 using Tawasol.Application.Features.Admin.Commands.ChangeUserRole;
+using Tawasol.Application.Features.Admin.Commands.RemoveTestExemption;
+using Tawasol.Application.Features.Admin.Commands.SetRateLimitSettings;
 using Tawasol.Application.Features.Admin.Commands.SaveTransferMethod;
 using Tawasol.Application.Features.Admin.Commands.SetTransferMethodEnabled;
 using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
@@ -13,6 +16,8 @@ using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Admin.Queries.GetAllTransferMethods;
 using Tawasol.Application.Features.Admin.Queries.GetTransferMethodChangeLogs;
 using Tawasol.Application.Features.Admin.Queries.GetErrorLogs;
+using Tawasol.Application.Features.Admin.Queries.GetRateLimitSettings;
+using Tawasol.Application.Features.Admin.Queries.GetTestExemptions;
 using Tawasol.Application.Features.Admin.Queries.GetSystemFinanceSummary;
 using Tawasol.Application.Features.Admin.Queries.GetUsers;
 using Tawasol.Application.Features.Admin.Queries.GetVillageStats;
@@ -29,6 +34,14 @@ public record SetUserActiveRequest(bool IsActive, string? Reason = null);
 public record SaveTransferMethodRequest(string Kind, string Number, string? RecipientName, int DisplayOrder,
     string? NoteInstruction = null);
 public record SetTransferMethodEnabledRequest(bool IsEnabled);
+// استثناء تجربة: type = "device" ومعاه fingerprint (نفس قيمة
+// X-Device-Id، وبتتخزن مهشّمة) أو "account" ومعاه
+// accountIdentifier (رقم موبايل أو معرّف حساب موجود)
+public record AddTestExemptionRequest(
+    string Type, string? Fingerprint, string? AccountIdentifier, string? Label);
+// مفتاح قواعد حد المحاولات المؤقت: enabled=false بيوقفها عن الكل
+// مؤقتاً وقت التجربة، وtrue بيرجّعها (الافتراضي true)
+public record RateLimitSettingsRequest(bool Enabled);
 
 public static class AdminEndpoints
 {
@@ -182,6 +195,80 @@ public static class AdminEndpoints
             return Results.Ok(result);
         })
         .WithName("GetTransferMethodChangeLogs");
+
+
+        // استثناءات التجربة المعتمدة (أجهزة وحسابات صاحب المنصة):
+        // بتعدّي حدود محاولات التبرع عشان التجربة ما تتوقفش،
+        // وحدود باقي الناس زي ما هي. الحكيم بس يدير القائمة،
+        // وبصمة الجهاز بتتخزن مهشّمة والمعاينة مقنّعة.
+        app.MapGet("/api/admin/test-exemptions", [Authorize(Roles = "Hakim")]
+                async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+                {
+                    var result = await mediator.Send(
+                        new GetTestExemptionsQuery(user.IsInRole("Hakim")), ct);
+                    return result.IsSuccess
+                        ? Results.Ok(result.Data)
+                        : Results.Json(result, statusCode: StatusCodes.Status403Forbidden);
+                })
+            .WithName("GetTestExemptions");
+
+        app.MapPost("/api/admin/test-exemptions", [Authorize(Roles = "Hakim")]
+                async ([FromBody] AddTestExemptionRequest body, ClaimsPrincipal user,
+                    ISender mediator, CancellationToken ct) =>
+                {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(new AddTestExemptionCommand(
+                        body.Type, body.Fingerprint, body.AccountIdentifier, body.Label,
+                        actorId, user.IsInRole("Hakim")), ct);
+                    if (result.IsSuccess) return Results.Ok(result.Data);
+                    return Results.Json(result, statusCode:
+                        result.Errors?.FirstOrDefault() == AddTestExemptionCommandHandler.Forbidden
+                            ? StatusCodes.Status403Forbidden
+                            : StatusCodes.Status400BadRequest);
+                })
+            .WithName("AddTestExemption");
+
+        app.MapDelete("/api/admin/test-exemptions/{id:guid}", [Authorize(Roles = "Hakim")]
+                async (Guid id, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+                {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(new RemoveTestExemptionCommand(
+                        id, actorId, user.IsInRole("Hakim")), ct);
+                    if (result.IsSuccess) return Results.NoContent();
+                    return Results.Json(result, statusCode:
+                        result.Errors?.FirstOrDefault() == RemoveTestExemptionCommandHandler.NotFound
+                            ? StatusCodes.Status404NotFound
+                            : StatusCodes.Status403Forbidden);
+                })
+            .WithName("RemoveTestExemption");
+
+        // مفتاح مؤقت لقواعد حد المحاولات كلها عند الحكيم: إيقافه
+        // بيوقف حدود المعدل وسقف تبرع الضيف اليومي عن الكل وقت
+        // التجربة، وتشغيله بيرجّعها واستثناءات التجربة شغالة في
+        // الحالتين. قواعد أمان الفلوس مش داخلة تحت المفتاح.
+        app.MapGet("/api/admin/rate-limit-settings", [Authorize(Roles = "Hakim")]
+                async (ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+                {
+                    var result = await mediator.Send(
+                        new GetRateLimitSettingsQuery(user.IsInRole("Hakim")), ct);
+                    return result.IsSuccess
+                        ? Results.Ok(result.Data)
+                        : Results.Json(result, statusCode: StatusCodes.Status403Forbidden);
+                })
+            .WithName("GetRateLimitSettings");
+
+        app.MapPut("/api/admin/rate-limit-settings", [Authorize(Roles = "Hakim")]
+                async ([FromBody] RateLimitSettingsRequest body, ClaimsPrincipal user,
+                    ISender mediator, CancellationToken ct) =>
+                {
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(new SetRateLimitSettingsCommand(
+                        body.Enabled, actorId, user.IsInRole("Hakim")), ct);
+                    return result.IsSuccess
+                        ? Results.Ok(result.Data)
+                        : Results.Json(result, statusCode: StatusCodes.Status403Forbidden);
+                })
+            .WithName("SetRateLimitSettings");
 
         // group.MapGet("/village-stats", async (ISender mediator) =>
         // {

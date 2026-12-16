@@ -21,6 +21,7 @@ using Tawasol.Application.BackgroundJobs;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.Common.Settings;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Infrastructure;
 using Tawasol.Infrastructure.Hubs;
 using Tawasol.Infrastructure.Persistence;
@@ -236,7 +237,7 @@ builder.Services.AddRateLimiter(options =>
 
     // دخول: لكل عنوان + رقم هاتف لوحده، فمستخدمين ورا نفس عنوان الشبكة
     // ما يزحموش بعض، وتخمين كلمة سر رقم معين من عنوان واحد بيتوقف.
-    options.AddPolicy("auth-login", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("auth-login", context => RateLimitPolicy(context, "auth-login", () => RateLimitPartition.GetFixedWindowLimiter(
         AuthPhoneKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -244,11 +245,11 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(authLoginWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // تسجيل (ومعه التحقق برقم الهاتف): نفس التقسيم، وحد بالساعة لأن
     // إنشاء الحساب مش حاجة بتتكرر كل دقيقة.
-    options.AddPolicy("auth-register", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("auth-register", context => RateLimitPolicy(context, "auth-register", () => RateLimitPartition.GetFixedWindowLimiter(
         AuthPhoneKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -256,11 +257,11 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(authRegisterWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // تجديد الجلسة: لكل عنوان + هاش رمز التجديد، ولو الرمز مش في الجسم
     // بنرجع للمستخدم المسجل لو التوكن موجود، وإلا للعنوان بس.
-    options.AddPolicy("auth-refresh", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("auth-refresh", context => RateLimitPolicy(context, "auth-refresh", () => RateLimitPartition.GetFixedWindowLimiter(
         AuthRefreshKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -268,11 +269,11 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(authRefreshWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // طلب حذف الحساب: محاولات كلمة سر، فحدّه ضيق ولكل حساب لوحده،
     // فوق قفل المحاولات بتاع Identity نفسه.
-    options.AddPolicy("account-deletion", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("account-deletion", context => RateLimitPolicy(context, "account-deletion", () => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -280,10 +281,10 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromMinutes(5),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // قراءة عامة: قايمة الحالات وتفاصيل الحالة وصفحة المشاركة
-    options.AddPolicy("public-read", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("public-read", context => RateLimitPolicy(context, "public-read", () => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -291,14 +292,14 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // تبرع الضيف: ٥/ساعة لكل عنوان + جهاز مع بعض (هيدر X-Device-Id،
     // نفس قناة السقف اليومي)، فأجهزة مختلفة ورا نفس العنوان ما
     // بتشاركش عدّاد واحد. من غير هيدر الجهاز بيبقى unknown وطلبات
     // نفس العنوان من غير جهاز بتشارك عدّادها (شوف GuestDonationRateLimit).
     // مفيش طابور (الطلب الزيادة بياخد 429 على طول ومعاه Retry-After).
-    options.AddPolicy("guest-donation", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("guest-donation", context => DonationRateLimitPolicy(context, "guest-donation", () => RateLimitPartition.GetFixedWindowLimiter(
         GuestDonationRateLimit.PartitionKey(
             context.Connection.RemoteIpAddress?.ToString(),
             context.Request.Headers["X-Device-Id"].FirstOrDefault()),
@@ -308,10 +309,10 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(guestDonationWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // «أثري» للزائر: صفحة بتتفتح وتتعمل refresh، فالحد أعلى من تبرع الضيف
-    options.AddPolicy("guest-history", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("guest-history", context => RateLimitPolicy(context, "guest-history", () => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions
         {
@@ -319,11 +320,11 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // «تابع تبرعك»: بحث بكود قصير، فالحماية هي قلة المحاولات. المسجل ليه
     // مفتاحه لوحده، والزائر بعنوانه (نفس PublicClientKey).
-    options.AddPolicy("donation-track", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("donation-track", context => RateLimitPolicy(context, "donation-track", () => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -331,12 +332,12 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // رفع الإيصال بكود التبرع: الكود قصير زي «تابع تبرعك»، فالحماية هي قلة
     // المحاولات. النافذة ساعة والحد ٢٠ لكل عنوان، عشان كود غلط يتكرر كتير
     // مايبقاش قادر يجرّب، والملف ثقيل فمحدش بيرفع عشرين إيصال في ساعة بحاله.
-    options.AddPolicy("donation-receipt-upload", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("donation-receipt-upload", context => DonationRateLimitPolicy(context, "donation-receipt-upload", () => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -344,12 +345,12 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(donationReceiptWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
     // صور الحالة: صفحة واحدة بتطلب عشر صور، فالحد أعلى
     // طابور الدفع ونبضاته: طلبات خفيفة ومتكررة أثناء التحويل،
     // فالحد أعلى من تبرع الضيف نفسه ومتقسم لكل عميل.
-    options.AddPolicy("donation-queue", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("donation-queue", context => DonationRateLimitPolicy(context, "donation-queue", () => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -357,9 +358,9 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 
-    options.AddPolicy("public-media", context => RateLimitPartition.GetFixedWindowLimiter(
+    options.AddPolicy("public-media", context => RateLimitPolicy(context, "public-media", () => RateLimitPartition.GetFixedWindowLimiter(
         PublicClientKey(context),
         _ => new FixedWindowRateLimiterOptions
         {
@@ -367,7 +368,7 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
-        }));
+        })));
 });
 
 // مفتاح الحد: المستخدم المسجل لوحده، والزائر بعنوانه. ده بيشتغل بس لأن
@@ -401,6 +402,53 @@ static string AuthRefreshKey(HttpContext context)
         ? AuthRateLimitKey.ForUser(ip, context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value)
         : AuthRateLimitKey.ForIp(ip);
 }
+
+
+// بوابة حدود المحاولات: مفتاح مؤقت عند الحكيم بيوقف قواعد حد
+// المحاولات كلها (كل سياسات المعدل هنا + سقف تبرع الضيف اليومي
+// في الـhandler) وقت التجربة ويرجّعها، واستثناءات أجهزة/حسابات
+// التجربة المعتمدة بتعدّي حدود محاولات التبرع بس (تبرع الضيف
+// بالساعة، طابور الدفع، رفع الإيصال) والمفتاح شغال. قواعد أمان
+// الفلوس وقفل الحساب بعد محاولات كلمة سر غلط مش داخلة هنا أصلاً
+// وبتفضل شغالة دايماً. القراءة من نسخة ذاكرة (IRateLimitGate)
+// لأن تقسيم الحد متزامن ومينفعش يستنى قاعدة البيانات.
+static IRateLimitGate RateLimitGate(HttpContext context) =>
+    context.RequestServices.GetRequiredService<IRateLimitGate>();
+
+static bool RateLimitsOff(HttpContext context) => !RateLimitGate(context).IsEnabled;
+
+static bool DonationLimitsBypassed(HttpContext context)
+{
+    var gate = RateLimitGate(context);
+    if (!gate.IsEnabled) return true;
+
+    var deviceHash = GuestFingerprint.ComputeDevice(
+        context.Request.Headers["X-Device-Id"].FirstOrDefault());
+    Guid? userId = Guid.TryParse(
+        context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var parsed)
+        && parsed != Guid.Empty
+        ? parsed
+        : null;
+
+    return gate.IsExemptDeviceHash(deviceHash) || gate.IsExemptUser(userId);
+}
+
+static RateLimitPartition<string> RateLimitPolicy(
+    HttpContext context,
+    string name,
+    Func<RateLimitPartition<string>> limited) =>
+    RateLimitsOff(context)
+        ? RateLimitPartition.GetNoLimiter($"bypass:{name}")
+        : limited();
+
+// حدود محاولات التبرع: المفتاح المؤقت أو استثناء تجربة معتمد
+static RateLimitPartition<string> DonationRateLimitPolicy(
+    HttpContext context,
+    string name,
+    Func<RateLimitPartition<string>> limited) =>
+    DonationLimitsBypassed(context)
+        ? RateLimitPartition.GetNoLimiter($"bypass:{name}")
+        : limited();
 
 // Health Checks
 builder.Services.AddHealthChecks()
@@ -490,6 +538,18 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     await DatabaseInitializer.InitializeDatabaseAsync(app.Services);
     await IdentityDataSeeder.SeedDataAsync(app.Services);
 }
+
+// نسخة ذاكرة بوابة حدود المحاولات (المفتاح المؤقت + استثناءات
+// التجربة) بتتقرأ عند البدء، فأول طلب بعد إعادة التشغيل بيتحاسب
+// بالحالة الحقيقية. فشل القراءة مش بيوقع التطبيق: البوابة بتفضل
+// على الافتراضي الآمن (الحدود شغالة ومفيش استثناءات) وبتعيد
+// المحاولة لوحدها.
+await app.Services.GetRequiredService<IRateLimitGate>().RefreshAsync();
+if (!app.Services.GetRequiredService<IRateLimitGate>().IsEnabled)
+{
+    Log.Warning("قواعد حد المحاولات موقوفة مؤقتاً من إعدادات الحكيم (rateLimiting.enabled = false)");
+}
+
 
 // HTTPS في الإنتاج بس: التطبيق نفسه بيشتغل HTTP جوه الحاوية وnginx بيفك الـTLS،
 // بس لسه لازم نقول للمتصفح يفتكر إن الموقع HTTPS (HSTS)، ونحوّل أي طلب جاي HTTP.

@@ -134,7 +134,10 @@ public class CaseSharePageTests
         Assert.Contains(
             "href=\"https://drive.usercontent.google.com/download?id=1AbC_dEf-123&amp;export=download&amp;confirm=t\"",
             withDownload);
-        Assert.Contains("نزّله وثبّته، وبعدين افتح اللينك ده تاني", withDownload);
+        Assert.Contains("عشان تتبرع للحالة دي من التطبيق", withDownload);
+        Assert.Contains("ثبّته على موبايلك", withDownload);
+        Assert.Contains("دوس على اللينك تاني", withDownload);
+        Assert.DoesNotContain("ثبّته على موبايلك", withoutDownload);
         Assert.DoesNotContain("نزّل التطبيق", withoutDownload);
         Assert.DoesNotContain("drive.google.com", withoutDownload);
     }
@@ -148,5 +151,49 @@ public class CaseSharePageTests
     public void An_unconfigured_or_invalid_drive_file_id_gives_no_download_url(string? fileId)
     {
         Assert.Null(CaseSharePage.DriveDownloadUrl(fileId));
+    }
+
+    [Fact]
+    public void The_page_uses_the_approved_light_design_with_trust_and_remaining()
+    {
+        var html = CaseSharePage.Render(
+            Info(), "https://wasel.orderly365.top/c/" + CaseId,
+            CaseSharePage.DriveDownloadUrl("1AbC_dEf-123"));
+
+        Assert.Contains("color-scheme: light", html);
+        Assert.Contains("Baloo Bhaijaan 2", html);
+        Assert.Contains("واصل الخيري", html);
+        Assert.Contains("لجنة زكاة زاوية البقلي", html);
+        // المتبقي هو الرقم البارز: 60,000 - 40,430 = 19,570
+        Assert.Contains("فاضل 19,570 ج.م", html);
+        Assert.Contains("الهدف 60,000 ج.م", html);
+        Assert.Contains("مفيش نسبة بتتاخد من تبرعك", html);
+        Assert.Contains("كل حالة بتتراجع وتتوثّق قبل النشر", html);
+        Assert.Contains("التسليم بيتوثّق بإثبات", html);
+    }
+
+    [Fact]
+    public void A_case_without_an_image_shows_the_village_placeholder()
+    {
+        var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
+
+        Assert.Contains("class=\"village\"", html);
+        Assert.DoesNotContain("class=\"case-image\"", html);
+        // og:image بتفضل الصورة الافتراضية زي ما هي لمعاينة واتساب
+        Assert.Contains("/image?v=brand", html);
+    }
+
+    [Fact]
+    public void A_case_with_an_image_shows_it_in_the_page_body()
+    {
+        var image = new CaseShareImageInfo(
+            "https://wasel.orderly365.top/c/" + CaseId + "/image?v=abc",
+            "image/jpeg", 800, 600, IsCaseImage: true);
+        var html = CaseSharePage.Render(
+            Info(), "https://wasel.orderly365.top/c/" + CaseId, image);
+
+        Assert.Contains("class=\"case-image\"", html);
+        Assert.Contains("/image?v=abc", html);
+        Assert.DoesNotContain("class=\"village\"", html);
     }
 }

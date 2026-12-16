@@ -114,4 +114,36 @@ public class CaseSharePageTests
         Assert.Contains("…", html);
         Assert.DoesNotContain(new string('ا', 500), html);
     }
+
+    [Fact]
+    public void The_download_button_appears_only_with_a_configured_drive_file()
+    {
+        var downloadUrl = CaseSharePage.DriveDownloadUrl("1AbC_dEf-123");
+        var withDownload = CaseSharePage.Render(
+            Info(), "https://wasel.orderly365.top/c/" + CaseId, downloadUrl);
+        var withoutDownload = CaseSharePage.Render(
+            Info(), "https://wasel.orderly365.top/c/" + CaseId);
+
+        Assert.Equal(
+            "https://drive.google.com/uc?export=download&id=1AbC_dEf-123", downloadUrl);
+        Assert.Contains("نزّل التطبيق", withDownload);
+        // & بتتكتب &amp; في HTML والمتصفح بيقراها & عادي
+        Assert.Contains(
+            "href=\"https://drive.google.com/uc?export=download&amp;id=1AbC_dEf-123\"",
+            withDownload);
+        Assert.Contains("نزّله وثبّته، وبعدين افتح اللينك ده تاني", withDownload);
+        Assert.DoesNotContain("نزّل التطبيق", withoutDownload);
+        Assert.DoesNotContain("drive.google.com", withoutDownload);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("https://drive.google.com/file/d/abc/view")]
+    [InlineData("abc/def")]
+    public void An_unconfigured_or_invalid_drive_file_id_gives_no_download_url(string? fileId)
+    {
+        Assert.Null(CaseSharePage.DriveDownloadUrl(fileId));
+    }
 }

@@ -128,7 +128,7 @@ public class CaseSharePageTests
             Info(), "https://wasel.orderly365.top/c/" + CaseId);
 
         Assert.Equal(
-            "https://drive.google.com/uc?export=download&confirm=t&id=1AbC_dEf-123", downloadUrl);
+            "https://drive.usercontent.google.com/download?id=1AbC_dEf-123", downloadUrl);
         Assert.Contains("نزّل التطبيق", withDownload);
         // & بتتكتب &amp; في HTML والمتصفح بيقراها & عادي
         Assert.Contains(

@@ -146,6 +146,14 @@ public static class DonationEndpoints
                 if (result.IsSuccess)
                     return Results.Ok(result);
 
+                // السقف اليومي: وقت الانتظار الحقيقي من الـhandler بيطلع
+                // هيدر Retry-After في الرد نفسه (مش في الجسم بس)، زي
+                // حد الساعة بالظبط، عشان الموبايل يقراه من مكان واحد.
+                if (result.Errors?.FirstOrDefault() == GuestDonateCommandHandler.TooMany
+                    && result.RetryAfterSeconds is { } retryAfterSeconds)
+                    http.Response.Headers.RetryAfter =
+                        Math.Max(1, retryAfterSeconds).ToString();
+
                 // أكواد واضحة للموبايل: 404 مش موجودة، 409 مقفولة، 429 محاولات كتير، 400 مدخلات
                 return result.Errors?.FirstOrDefault() switch
                 {

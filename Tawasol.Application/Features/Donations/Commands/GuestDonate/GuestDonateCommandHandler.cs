@@ -169,17 +169,32 @@ public class GuestDonateCommandHandler(
 
             var isSurplus = decision?.IsSurplus == true;
 
-            // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية
+            // سقف يومي لكل جهاز/عنوان: حد للتبرعات الوهمية. كل السجلات
+            // بتتحسب زي ما هي (بما فيها الفائض والمعلق والمرفوض)، والحد
+            // نفسه ما اتغيرش. الرفض بيطلع معاه وقت الانتظار الحقيقي:
+            // لحد ما أقدم سجل محسوب يخرج من نافذة الـ٢٤ ساعة، عشان
+            // الموبايل يعرض انتظار صح بدل رقم تقريبي.
             if (!string.IsNullOrEmpty(fingerprint))
             {
-                var since = DateTime.UtcNow.AddHours(-24);
+                var now = DateTime.UtcNow;
+                var since = now.AddHours(-24);
                 var recent = await donationRepository.CountGuestDonationsAsync(fingerprint, since, ct);
 
                 if (recent >= settings.GuestDailyCap)
                 {
+                    // لو السجلات أكتر من السقف (سباق طلبات مثلاً)، اللي
+                    // لازم يخرج من النافذة هو السجل رقم (recent - cap + 1)
+                    // من الأقدم، مش الأقدم نفسه، وإلا الانتظار يبقى أقصر
+                    // من الحقيقي والطلب الجاي يترفض تاني.
+                    var oldestRelevant = await donationRepository.GetGuestDonationCreatedAtAsync(
+                        fingerprint, since, recent - settings.GuestDailyCap, ct);
+                    var retryAfterSeconds = GuestDonationRateLimit.DailyRetryAfterSeconds(
+                        oldestRelevant, now);
+
                     await unitOfWork.RollbackTransactionAsync(ct);
                     return Result<GuestDonationResponseDto>.Failure(TooMany,
-                        "عدد كبير من التبرعات من نفس الجهاز. جرّب تاني بعد شوية.");
+                        "عدد كبير من التبرعات من نفس الجهاز. جرّب تاني بعد شوية.",
+                        retryAfterSeconds);
                 }
             }
 

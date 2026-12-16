@@ -80,7 +80,12 @@ public static class DependencyInjection
         services.AddScoped<IFileService, LocalFileService>();
         services.AddScoped<IFileCleanupService, PendingFileCleanupService>();
         services.AddScoped<IFileAccessService, FileAccessService>();
-        services.AddScoped<IIdentityService, IdentityService>();
+        // نفس نسخة IdentityService بتخدم واجهة الهوية وواجهة إبطال
+        // الجلسات، فأي مسار بيبطل جلسات بيستخدم نفس الخدمة والقواعد.
+        services.AddScoped<IdentityService>();
+        services.AddScoped<IIdentityService>(sp => sp.GetRequiredService<IdentityService>());
+        services.AddScoped<ISessionRevocationService>(sp => sp.GetRequiredService<IdentityService>());
+        services.AddScoped<IRefreshTokenMaintenanceService, RefreshTokenMaintenanceService>();
         services.AddScoped<IAccountDeletionService, AccountDeletionService>();
         services.AddScoped<IFcmService, FcmService>();
         services.AddSingleton<IPhoneVerificationService, FirebasePhoneVerificationService>();

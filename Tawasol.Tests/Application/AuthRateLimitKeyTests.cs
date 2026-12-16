@@ -99,6 +99,27 @@ public class AuthRateLimitKeyTests
         Assert.NotEqual(first, second);
     }
 
+    // التجديد والخروج بيتقاسوا لكل جلسة على حدة (عنوان + هاش الرمز):
+    // مستخدم شرعي عنده جلسة مشغولة ما بياخدش 429 على جلسة تانية،
+    // وإعادة المحاولة بنفس الرمز بتقع على نفس العدّاد مش عدّاد جديد.
+    [Fact]
+    public void The_same_refresh_token_always_lands_on_the_same_partition()
+    {
+        var hash = AuthRateLimitKey.Hash("refresh-token-a");
+
+        Assert.Equal(
+            AuthRateLimitKey.ForRefreshTokenHash("203.0.113.10", hash),
+            AuthRateLimitKey.ForRefreshTokenHash("203.0.113.10", hash));
+    }
+
+    [Fact]
+    public void A_missing_token_hash_falls_back_to_the_ip_partition()
+    {
+        Assert.Equal(
+            AuthRateLimitKey.ForIp("203.0.113.10"),
+            AuthRateLimitKey.ForRefreshTokenHash("203.0.113.10", null));
+    }
+
     [Fact]
     public void Missing_ip_still_produces_a_stable_key()
     {

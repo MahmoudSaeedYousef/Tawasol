@@ -275,7 +275,9 @@ public class UserAdminService(
 
             if (tokens.Count > 0)
             {
-                foreach (RefreshToken token in tokens) token.Revoke();
+                DateTime revokedAt = DateTime.UtcNow;
+                foreach (RefreshToken token in tokens)
+                    token.Revoke(RefreshTokenRevocationReason.Suspended, revokedAt);
                 await context.SaveChangesAsync(ct);
             }
 

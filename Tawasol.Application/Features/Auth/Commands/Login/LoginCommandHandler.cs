@@ -10,6 +10,6 @@ public class LoginCommandHandler(IIdentityService identityService)
 {
     public async Task<Result<AuthResponseDto>> Handle(LoginCommand request, CancellationToken ct)
     {
-        return await identityService.LoginAsync(request.PhoneNumber, request.Password);
+        return await identityService.LoginAsync(request.PhoneNumber, request.Password, request.DeviceId);
     }
 }

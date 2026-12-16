@@ -16,22 +16,29 @@ public class Result
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? RetryAfterSeconds { get; protected set; }
 
-    protected Result(bool isSuccess, string message, List<string>? errors, int? retryAfterSeconds = null)
+    // كود خطأ ثابت اختياري (زي SESSION_EXPIRED) عشان العميل يفرّق بين
+    // أسباب الفشل من غير تخمين من نص الرسالة. null في كل الردود القديمة،
+    // ومش بيظهر في الـJSON ساعتها، فشكل الردود القائمة ما اتغيرش.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Code { get; protected set; }
+
+    protected Result(bool isSuccess, string message, List<string>? errors, int? retryAfterSeconds = null, string? code = null)
     {
         IsSuccess = isSuccess;
         Message = message;
         Errors = errors;
         RetryAfterSeconds = retryAfterSeconds;
+        Code = code;
     }
 
-    public static Result Failure(List<string> errors, string message = "فشلت العملية", int? retryAfterSeconds = null)
+    public static Result Failure(List<string> errors, string message = "فشلت العملية", int? retryAfterSeconds = null, string? code = null)
     {
-        return new Result(false, message, errors, retryAfterSeconds);
+        return new Result(false, message, errors, retryAfterSeconds, code);
     }
 
-    public static Result Failure(string error, string message = "فشلت العملية", int? retryAfterSeconds = null)
+    public static Result Failure(string error, string message = "فشلت العملية", int? retryAfterSeconds = null, string? code = null)
     {
-        return new Result(false, message, new List<string> { error }, retryAfterSeconds);
+        return new Result(false, message, new List<string> { error }, retryAfterSeconds, code);
     }
 }
 
@@ -39,8 +46,8 @@ public class Result<T> : Result
 {
     public T? Data { get; private set; }
 
-    private protected Result(bool isSuccess, string message, T? data, List<string>? errors, int? retryAfterSeconds = null)
-        : base(isSuccess, message, errors, retryAfterSeconds)
+    private protected Result(bool isSuccess, string message, T? data, List<string>? errors, int? retryAfterSeconds = null, string? code = null)
+        : base(isSuccess, message, errors, retryAfterSeconds, code)
     {
         Data = data;
     }
@@ -51,14 +58,14 @@ public class Result<T> : Result
     }
 
     // Overload Failure to return generic Result<T> for consistency, even if Data is default
-    public new static Result<T> Failure(List<string> errors, string message = "فشلت العملية", int? retryAfterSeconds = null)
+    public new static Result<T> Failure(List<string> errors, string message = "فشلت العملية", int? retryAfterSeconds = null, string? code = null)
     {
-        return new Result<T>(false, message, default, errors, retryAfterSeconds);
+        return new Result<T>(false, message, default, errors, retryAfterSeconds, code);
     }
 
-    public new static Result<T> Failure(string error, string message = "فشلت العملية", int? retryAfterSeconds = null)
+    public new static Result<T> Failure(string error, string message = "فشلت العملية", int? retryAfterSeconds = null, string? code = null)
     {
-        return new Result<T>(false, message, default, new List<string> { error }, retryAfterSeconds);
+        return new Result<T>(false, message, default, new List<string> { error }, retryAfterSeconds, code);
     }
 }
 

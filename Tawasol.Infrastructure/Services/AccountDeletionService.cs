@@ -90,7 +90,7 @@ public class AccountDeletionService(
             .Where(t => t.UserId == userId && t.RevokedAt == null)
             .ToListAsync(ct);
         foreach (var token in refreshTokens)
-            token.Revoke();
+            token.Revoke(RefreshTokenRevocationReason.AccountDeletion, nowUtc);
 
         user.SecurityStamp = Guid.NewGuid().ToString();
 

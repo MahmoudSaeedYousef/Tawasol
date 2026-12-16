@@ -10,6 +10,6 @@ public class RefreshTokenCommandHandler(IIdentityService identityService)
 {
     public async Task<Result<AuthResponseDto>> Handle(RefreshTokenCommand request, CancellationToken ct)
     {
-        return await identityService.RefreshTokenAsync(request.ExpiredToken, request.RefreshToken);
+        return await identityService.RefreshTokenAsync(request.ExpiredToken, request.RefreshToken, request.DeviceId);
     }
 }

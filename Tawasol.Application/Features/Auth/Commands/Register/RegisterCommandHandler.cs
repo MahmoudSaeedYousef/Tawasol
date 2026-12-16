@@ -21,6 +21,6 @@ public class RegisterCommandHandler(IIdentityService identityService, IPhoneVeri
         // المحافظة والقرية اختياريين: مابيتفرضوش على المستخدم، وبيتحفظوا لو اتبعتوا
         return await identityService.RegisterAsync(
             request.FullName, request.PhoneNumber, request.Password,
-            request.Governorate, request.Village);
+            request.Governorate, request.Village, request.DeviceId);
     }
 }

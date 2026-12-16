@@ -9,6 +9,7 @@ public class LogoutCommandHandler(IIdentityService identityService)
 {
     public async Task<Result<bool>> Handle(LogoutCommand request, CancellationToken ct)
     {
-        return await identityService.LogoutAsync(request.UserId, request.RefreshToken, request.DeviceToken);
+        return await identityService.LogoutAsync(
+            request.UserId, request.RefreshToken, request.DeviceToken, request.DeviceId);
     }
 }

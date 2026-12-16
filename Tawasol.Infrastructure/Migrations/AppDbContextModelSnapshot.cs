@@ -598,13 +598,13 @@ namespace Tawasol.Infrastructure.Migrations
                         .IsUnique()
                         .HasFilter("[ReferenceCode] IS NOT NULL");
 
+                    b.HasIndex("SurplusIntendedCaseId");
+
                     b.HasIndex("TransferMethodId");
 
                     b.HasIndex("GuestDeviceHash", "CreatedAt");
 
                     b.HasIndex("GuestFingerprint", "CreatedAt");
-
-                    b.HasIndex("SurplusIntendedCaseId");
 
                     b.ToTable("Donations");
                 });
@@ -665,19 +665,19 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasIndex("CaseId");
 
-                    b.HasIndex("DonorId");
-
-                    b.HasIndex("CaseId", "OwnerKey")
+                    b.HasIndex("CompletedDonationId")
                         .IsUnique()
-                        .HasFilter("[Status] IN ('Waiting', 'Active')");
+                        .HasFilter("[CompletedDonationId] IS NOT NULL");
+
+                    b.HasIndex("DonorId");
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique()
                         .HasFilter("[IdempotencyKey] IS NOT NULL");
 
-                    b.HasIndex("CompletedDonationId")
+                    b.HasIndex("CaseId", "OwnerKey")
                         .IsUnique()
-                        .HasFilter("[CompletedDonationId] IS NOT NULL");
+                        .HasFilter("[Status] IN ('Waiting', 'Active')");
 
                     b.HasIndex("Status", "ExpiresAtUtc");
 
@@ -1014,14 +1014,36 @@ namespace Tawasol.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("AbsoluteExpiresAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("DeviceIdHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("FamilyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ParentTokenId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ReplacedByTokenId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int?>("RevokedReason")
+                        .HasColumnType("int");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -1033,10 +1055,14 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FamilyId");
+
                     b.HasIndex("TokenHash")
                         .IsUnique();
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "RevokedAt");
 
                     b.ToTable("RefreshTokens");
                 });
@@ -1223,7 +1249,7 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasIndex("TransferMethodId", "ChangedAt");
 
-                    b.ToTable("TransferMethodChangeLogs");
+                    b.ToTable("TransferMethodChangeLogs", (string)null);
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.User", b =>

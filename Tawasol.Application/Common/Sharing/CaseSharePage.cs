@@ -145,11 +145,12 @@ public static class CaseSharePage
 <style>
 :root { color-scheme: light; }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; padding: 0 20px 40px; position: relative; overflow-x: hidden;
+html, body { overflow-x: clip; }
+body { margin: 0; min-height: 100vh; padding: 0 20px 40px; position: relative;
   background: linear-gradient(180deg, #dcecfb 0, #f4f9fe 190px, #ffffff 420px);
   color: #16324f;
   font-family: "Baloo Bhaijaan 2", "Segoe UI", Tahoma, "Noto Kufi Arabic", system-ui, sans-serif; }
-body::before, body::after { content: ""; position: absolute; inset-inline: -12%; height: 150px;
+body::before, body::after { content: ""; position: absolute; inset-inline: 0; width: 100%; height: 150px;
   border-radius: 50%; pointer-events: none; }
 body::before { top: -105px; background: rgba(147, 197, 253, .38); }
 body::after { bottom: -118px; background: linear-gradient(180deg, rgba(147, 197, 253, .35), rgba(246, 196, 83, .30)); }
@@ -160,7 +161,8 @@ main { position: relative; z-index: 1; width: 100%; max-width: 430px; margin: 0 
 .brand-sub { font-size: 15px; font-weight: 700; color: #5b7a99; }
 .hero { position: relative; border-radius: 22px; overflow: hidden; border: 1px solid #d7e7f7;
   background: #e8f3fd; box-shadow: 0 10px 28px rgba(18, 54, 94, .08); }
-.case-image, .village { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+img, svg { max-width: 100%; }
+.case-image, .village { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 .status { position: absolute; top: 14px; inset-inline-start: 14px; display: inline-flex; align-items: center; gap: 7px;
   font-size: 13px; font-weight: 800; padding: 5px 14px; border-radius: 999px;
   background: rgba(255, 255, 255, .94); color: #177245; box-shadow: 0 4px 14px rgba(18, 54, 94, .12); }
@@ -177,8 +179,8 @@ h1 { font-size: 25px; font-weight: 800; line-height: 1.55; margin: 22px 0 6px; c
 .bar span { display: block; height: 100%; border-radius: 999px;
   background: linear-gradient(90deg, #f0b429, #22b573); width: {{percent}}%; }
 .amounts { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 700; color: #52708f; }
-.trust { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
-.trust-item { background: #eef5fc; border-radius: 18px; padding: 14px 8px 12px; text-align: center;
+.trust { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.trust-item { min-width: 0; background: #eef5fc; border-radius: 18px; padding: 14px 8px 12px; text-align: center;
   font-size: 14px; font-weight: 800; line-height: 1.7; color: #1d4e79; }
 .check { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; margin: 0 auto 8px;
   border: 2.5px solid #1d6fd1; border-radius: 50%; color: #1d6fd1; font-size: 18px; font-weight: 800; line-height: 1; }
@@ -187,8 +189,8 @@ h1 { font-size: 25px; font-weight: 800; line-height: 1.55; margin: 22px 0 6px; c
   background: linear-gradient(180deg, #2b83e6, #1663c7); box-shadow: 0 12px 26px rgba(22, 99, 199, .30); }
 .download-icon { width: 26px; height: 26px; flex: none; }
 .hint { text-align: center; font-size: 15px; font-weight: 700; color: #52708f; margin: 14px 0 0; line-height: 1.9; }
-.steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 0; margin: 22px 0 8px; }
-.steps li { text-align: center; font-size: 15px; font-weight: 800; color: #1d4e79; line-height: 1.7; }
+.steps { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; margin: 22px 0 8px; }
+.steps li { min-width: 0; text-align: center; font-size: 15px; font-weight: 800; color: #1d4e79; line-height: 1.7; }
 .step-number { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; margin: 0 auto 8px;
   border: 2.5px solid #f0b429; border-radius: 50%; color: #c07f0a; font-size: 19px; font-weight: 800; background: #ffffff; }
 .steps-note { text-align: center; font-size: 15px; font-weight: 700; color: #52708f; margin: 0 0 26px; }
@@ -391,3 +393,4 @@ p { font-size: 15px; font-weight: 500; line-height: 1.9; color: #52708f; margin:
 
     private static string HtmlEncode(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
 }
+

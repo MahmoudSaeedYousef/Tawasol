@@ -44,7 +44,9 @@ public static class CaseSharePage
             || id.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
             return null;
 
-        return $"https://drive.google.com/uc?export=download&id={Uri.EscapeDataString(id)}";
+        // confirm=t بيعدّي صفحة تحذير Drive للملفات الكبيرة القابلة للتثبيت
+        // (too large to scan for viruses) فالتحميل يبدأ على طول
+        return $"https://drive.google.com/uc?export=download&confirm=t&id={Uri.EscapeDataString(id)}";
     }
 
     // نسخة من غير صورة جاهزة: بتستخدم الصورة الافتراضية بلون البراند

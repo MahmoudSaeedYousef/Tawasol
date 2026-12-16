@@ -67,7 +67,8 @@ public static class CaseShareImageEndpoints
             $"{pageUrl}/image?v={attachment.Id:N}",
             contentType!,
             dimensions.Value.Width,
-            dimensions.Value.Height);
+            dimensions.Value.Height,
+            IsCaseImage: true);
     }
 
     private static async Task<IResult> Image(

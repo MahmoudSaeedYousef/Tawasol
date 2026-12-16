@@ -72,6 +72,7 @@ public static class DependencyInjection
         services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IHomeBannerStateRepository, HomeBannerStateRepository>();
+        services.AddScoped<ITestExemptionRepository, TestExemptionRepository>();
         services.AddScoped<ICaseItemRepository, CaseItemRepository>();
         services.AddScoped<IInKindDonationRepository, InKindDonationRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -102,6 +103,10 @@ public static class DependencyInjection
         services.AddScoped<ICurrentUser, CurrentUser>();
         services.AddScoped<ICaseEventCollector, CaseEventCollector>();
         services.AddScoped<CaseEventInterceptor>();
+
+        // بوابة حدود المحاولات: نسخة ذاكرة واحدة من مفتاح القواعد
+        // المؤقت واستثناءات التجربة، بتقراها حدود المعدل في كل طلب
+        services.AddSingleton<IRateLimitGate, RateLimitGate>();
 
         // قراءة سجل الأخطاء (جدول Serilog) لشاشة السجل في التطبيق
         services.AddScoped<IErrorLogQueryService, ErrorLogQueryService>();

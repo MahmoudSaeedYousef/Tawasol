@@ -16,4 +16,14 @@ public static class AppSettingKeys
 
     // قفل/فتح فحص موقع التسليم من صفحة إعدادات المدير
     public const string DeliveryLocationVerificationEnabled = "Delivery:LocationVerification:Enabled";
+
+    // مفتاح مؤقت عند الحكيم لقواعد حد المحاولات كلها (حدود المعدل
+    // وسقف تبرع الضيف اليومي): true (الافتراضي) = شغالة، وfalse =
+    // موقوفة مؤقتاً للكل وقت التجربة لحد ما الحكيم يرجّعها.
+    // استثناءات أجهزة/حسابات التجربة بتفضل شغالة في الحالتين.
+    public const string RateLimitingEnabled = "rateLimiting.enabled";
+
+    // الوصف اللي بيظهر جنب المفتاح المؤقت، وبيتخزن مع الصف أول مرة
+    public const string RateLimitingEnabledDescription =
+        "مؤقت: تشغيل/إيقاف قواعد حد المحاولات كلها وقت التجربة. الإيقاف مؤقت ولازم يرجع للتشغيل بعد التجربة.";
 }

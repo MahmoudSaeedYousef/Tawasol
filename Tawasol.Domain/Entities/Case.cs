@@ -83,6 +83,18 @@ public class Case
     public string? Governorate { get; private set; }
     public string? Village { get; private set; }
 
+    // وسيلة تواصل المستفيد وعنوانه (قرار 2026-12-16): إجباريان عند
+    // الإنشاء عشان الباحث يوصل للحالة، وبيانات تواصل حساسة لا تظهر
+    // للعامة أبداً — صاحب الحالة والباحث المسؤول والحكيم فقط.
+    // الحالات القديمة قيمتها null (اتعملت قبل الإلزام).
+    public string? BeneficiaryContact { get; private set; }
+    public string? BeneficiaryAddress { get; private set; }
+
+    // إقرار مقدّم الحالة إنه أخذ موافقة المستفيد (خصوصاً عند التقديم
+    // عن الغير): إجباري true عند الإنشاء، وبيتحفظ على الحالة كسجل.
+    // الحالات القديمة false (اتعملت قبل الإقرار).
+    public bool ConsentAcknowledged { get; private set; }
+
     // تعيين مكان الحالة. المسافات بتتشال، والنص الفاضي بيبقى null،
     // وأي قيمة أطول من حد العمود بتترفض (PlaceName).
     public void SetPlace(string? governorate, string? village)
@@ -108,7 +120,9 @@ public class Case
     } 
 
     public Case(string title, string description,int? priority, decimal targetAmount, CaseItemType caseType, Guid createdBy, Location? location = null,
-        Dictionary<string, string>? extraDetails = null)
+        Dictionary<string, string>? extraDetails = null,
+        string? beneficiaryContact = null, string? beneficiaryAddress = null,
+        bool consentAcknowledged = false)
     {
         Id = Guid.NewGuid();
         Title = title;
@@ -122,6 +136,9 @@ public class Case
         CreatedAt = DateTime.UtcNow;
         CreatedBy = createdBy; // Initialize CreatedBy
         Location = location;
+        BeneficiaryContact = string.IsNullOrWhiteSpace(beneficiaryContact) ? null : beneficiaryContact.Trim();
+        BeneficiaryAddress = string.IsNullOrWhiteSpace(beneficiaryAddress) ? null : beneficiaryAddress.Trim();
+        ConsentAcknowledged = consentAcknowledged;
     }
 
     public void UpdateLocation(Location location)
@@ -135,13 +152,30 @@ public class Case
         _items.Add(newItem);
     }
 
-    public void AddAttachment(string fileName, string filePath, string fileType)
+    public void AddAttachment(string fileName, string filePath, string fileType,
+        CaseAttachmentKind kind = CaseAttachmentKind.Display)
     {
-        var attachment = new CaseAttachment(Id, fileName, filePath, fileType);
+        var attachment = new CaseAttachment(Id, fileName, filePath, fileType, kind);
 
         // المرفق الجديد بيتحط آخر القايمة، والترتيب بيتثبت مع الحفظ
         attachment.SetSortOrder(_attachments.Count);
         _attachments.Add(attachment);
+    }
+
+    // إعادة تصنيف مرفق (الحكيم بس من الـendpoint): صورة عرض أو مستند
+    // إثبات. بيصلح تصنيف المرفقات القديمة اللي الـmigration صنّفها
+    // بالحذر، والمستند بيفقد الغلاف فوراً لو كان مختاراً.
+    public bool SetAttachmentKind(Guid attachmentId, CaseAttachmentKind kind)
+    {
+        if (attachmentId == Guid.Empty)
+            return false;
+
+        var attachment = _attachments.FirstOrDefault(a => a.Id == attachmentId);
+        if (attachment == null)
+            return false;
+
+        attachment.SetKind(kind);
+        return true;
     }
 
     // ترتيب صور الحالة: القايمة لازم تكون كل صور الحالة مرة واحدة بالظبط،
@@ -175,6 +209,9 @@ public class Case
         if (attachment == null)
             throw new DomainException("المرفق مش تابع للحالة دي.");
 
+        if (attachment.IsEvidence)
+            throw new DomainException("مستند الإثبات ما ينفعش يبقى صورة الغلاف.");
+
         if (!attachment.IsImage)
             throw new DomainException("الصورة الافتراضية لازم تكون صورة، مش ملف PDF.");
 
@@ -182,13 +219,14 @@ public class Case
             other.SetDefault(other.Id == attachmentId);
     }
 
-    // الصورة اللي بتظهر من برا: اللي الحكيم اختارها، ولو لسه مختارش بترجع أول
-    // صورة (وبعدها أول مرفق) — نفس سلوك الكروت قبل ما يتضاف الاختيار.
+    // الصورة اللي بتظهر من برا: اللي الحكيم اختارها من صور العرض، ولو
+    // لسه مختارش بترجع أول صورة عرض. مستند الإثبات عمره ما يبقى غلاف،
+    // ولو مفيش صورة عرض بترجع null (الموبايل بيعرض رسمة شمس القرية).
     // دالة مش property عشان EF ما يعتبرهاش navigation على الكيان.
     public CaseAttachment? ResolveDefaultAttachment() =>
-        _attachments.FirstOrDefault(a => a.IsDefault)
-        ?? _attachments.Where(a => a.IsImage).OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault()
-        ?? _attachments.OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault();
+        _attachments.FirstOrDefault(a => a.IsDefault && a.IsDisplay && a.IsImage)
+        ?? _attachments.Where(a => a.IsDisplay && a.IsImage)
+            .OrderBy(a => a.SortOrder).ThenBy(a => a.UploadDate).FirstOrDefault();
 
     // يحذف مرفقاً واحداً ويرجع مساراته المحفوظة (الصورة نفسها، والأصل قبل الطمس
     // لو موجود) عشان تتحذف من التخزين، أو null لو المرفق مش تابع للحالة دي
@@ -462,7 +500,7 @@ public class Case
     // المستفيد. أي مفتاح تاني (تواصل، دخل، أرقام ملفات وقضايا) بيتمسح.
     private static readonly HashSet<string> PublicExtraDetailKeys = new(StringComparer.OrdinalIgnoreCase)
     {
-        "aidType", "familyMembers", "housingStatus", "HospitalName",
+        "aidType", "familyMembers", "HospitalName",
         "TreatmentType", "InvoiceAmount", "DueDate", "SettlementAmount"
     };
 
@@ -476,6 +514,8 @@ public class Case
         HideName = true;
         HideContact = true;
         Location = null;
+        BeneficiaryContact = null;
+        BeneficiaryAddress = null;
         IdempotencyKey = null;
         _extraDetails = _extraDetails
             .Where(pair => PublicExtraDetailKeys.Contains(pair.Key))

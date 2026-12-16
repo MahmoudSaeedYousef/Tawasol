@@ -53,7 +53,10 @@ public class CreateCaseIdentityGateTests
         Description = "وصف",
         TargetAmount = 10_000m,
         CaseType = CaseItemType.Monetary,
-        CreatedBy = userId
+        CreatedBy = userId,
+        BeneficiaryContact = "01000000000",
+        BeneficiaryAddress = "زاوية البقلي",
+        ConsentAcknowledged = true
     };
 
     [Fact]

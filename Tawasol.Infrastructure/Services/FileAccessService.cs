@@ -28,19 +28,25 @@ public class FileAccessService(AppDbContext context) : IFileAccessService
 
         if (isOriginal) return false;
 
-        // مرفقات الحالة: نفس قواعد رؤية الحالة
-        var caseId = await context.Set<CaseAttachment>().AsNoTracking()
+        // مرفقات الحالة: صورة العرض بنفس قواعد رؤية الحالة، ومستند
+        // الإثبات الحساس لصاحب الحالة والباحث المسؤول والحكيم فقط
+        // (حتى لو الحالة منشورة والرابط اتسرب لمتبرع).
+        var attachment = await context.Set<CaseAttachment>().AsNoTracking()
             .Where(a => a.FilePath == stored)
-            .Select(a => (Guid?)a.CaseId)
+            .Select(a => new { a.CaseId, a.Kind })
             .FirstOrDefaultAsync(ct);
 
-        if (caseId.HasValue)
+        if (attachment != null)
         {
             var @case = await context.Cases.AsNoTracking()
                 .Include(c => c.VerificationReports)
-                .FirstOrDefaultAsync(c => c.Id == caseId.Value, ct);
+                .FirstOrDefaultAsync(c => c.Id == attachment.CaseId, ct);
 
-            return @case != null && CaseAccess.CanView(@case, userId, role);
+            if (@case == null) return false;
+
+            return attachment.Kind == Tawasol.Domain.Enums.CaseAttachmentKind.Evidence
+                ? CaseVisibility.CanSeeSensitiveDetails(@case, userId, role)
+                : CaseAccess.CanView(@case, userId, role);
         }
 
         // صور التقارير الميدانية: صاحب التقرير، وصاحب الحالة، والباحث

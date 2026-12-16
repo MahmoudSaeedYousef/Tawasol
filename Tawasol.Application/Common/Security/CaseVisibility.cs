@@ -37,7 +37,6 @@ public static class CaseVisibility
     {
         "aidType",
         "familyMembers",
-        "housingStatus",
         "HospitalName",
         "TreatmentType",
         "InvoiceAmount",
@@ -59,12 +58,32 @@ public static class CaseVisibility
                 && @case.VerificationReports.Any(r => r.ResearcherId == viewerId.Value));
     }
 
+    // مفاتيح اتحذفت خالص من البيانات والعرض بقرار محمود 2026-12-16
+    // (مصدر الدخل وحالة السكن): بتتشال من أي رد لأي مشاهد، حتى
+    // المختصين، ولو حالة قديمة لسه شايلاها في ExtraDetails.
+    public static readonly string[] RemovedExtraDetailKeys =
+    {
+        "incomeSource",
+        "housingStatus"
+    };
+
     // تطبيق الحجب حسب المشاهد والحالة. ده المسار اللي الهاندلرز تناديه.
     // الاسم لغير المختصين بيتبع HideName اللي الحكيم ضبطه على الحالة.
     public static void Apply(CaseResponseDto dto, Case @case, Guid? viewerId, string? role)
     {
+        StripRemovedKeys(dto);
         if (CanSeeSensitiveDetails(@case, viewerId, role)) return;
         Mask(dto, @case.HideName);
+    }
+
+    private static void StripRemovedKeys(CaseResponseDto dto)
+    {
+        if (dto.ExtraDetails is null || dto.ExtraDetails.Count == 0) return;
+
+        var removed = new HashSet<string>(RemovedExtraDetailKeys, StringComparer.OrdinalIgnoreCase);
+        dto.ExtraDetails = dto.ExtraDetails
+            .Where(pair => !removed.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
     }
 
     // الإيصال مبيظهرش غير للحكيم: بيتشال من كل تبرع في الرد لأي حد تاني،
@@ -86,6 +105,25 @@ public static class CaseVisibility
     // حالة تفضل آمنة وتحجب الاسم.
     public static void Mask(CaseResponseDto dto, bool hideName = true)
     {
+        StripRemovedKeys(dto);
+
+        // مستندات الإثبات الحساسة: بتتشال من الرد نفسه لأي حد غير
+        // صاحب الحالة والباحث المسؤول والحكيم، وروابط صور العرض
+        // والغلاف بيتحسبوا من صور العرض الباقية بس. لو مفيش صورة
+        // عرض، الغلاف null (الموبايل بيعرض رسمة شمس القرية).
+        dto.Attachments = (dto.Attachments ?? [])
+            .Where(a => !string.Equals(a.Kind, "Evidence", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        dto.AttachmentUrls = dto.Attachments.Select(a => a.Url).ToList();
+        var cover = dto.Attachments.FirstOrDefault(a => a.IsDefault && IsImage(a))
+            ?? dto.Attachments.FirstOrDefault(IsImage);
+        dto.DefaultImageUrl = cover?.Url;
+
+        // وسيلة التواصل والعنوان وإقرار الموافقة: للمختصين بس.
+        dto.BeneficiaryContact = null;
+        dto.BeneficiaryAddress = null;
+        dto.ConsentAcknowledged = false;
+
         // تقارير البحث الميدانية وروابط صورها: للحكيم وصاحب الحالة
         // والباحث المسؤول بس، فبتتشال من الرد نفسه لأي حد تاني.
         dto.VerificationReports = [];
@@ -108,4 +146,8 @@ public static class CaseVisibility
         if (hideName)
             dto.CreatorName = string.Empty;
     }
+
+    private static bool IsImage(CaseAttachmentDto attachment) =>
+        !string.IsNullOrWhiteSpace(attachment.ContentType)
+        && attachment.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
 }

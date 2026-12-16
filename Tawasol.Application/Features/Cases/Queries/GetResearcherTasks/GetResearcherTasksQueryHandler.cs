@@ -1,6 +1,7 @@
 using AutoMapper;
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Cases;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -28,6 +29,11 @@ public class GetResearcherTasksQueryHandler(
             caseDto.CreatorName = usersMap.TryGetValue(c.CreatedBy, out var creatorName)
                 ? creatorName
                 : "مستخدم غير معروف";
+
+            // مهام الباحث حالات في مراحل البحث، فهو الباحث المسؤول
+            // وبيشوف المستندات والتواصل؛ والحجب هنا بيشيل المحذوف
+            // (مصدر الدخل وحالة السكن) من أي رد.
+            CaseVisibility.Apply(caseDto, c, null, CaseAccess.ResearcherRole);
             return caseDto;
         }).ToList();
 

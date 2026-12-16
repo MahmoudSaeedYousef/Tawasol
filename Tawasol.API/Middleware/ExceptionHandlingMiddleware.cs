@@ -54,6 +54,24 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
                     .ToList();
                 result = Result.Failure(flattenedErrors, "فشل التحقق من البيانات");
                 break;
+            // تحقق FluentValidation لو وصل من أي مسار تاني: 400 برسائله
+            case FluentValidation.ValidationException fluentValidation:
+                code = HttpStatusCode.BadRequest;
+                result = Result.Failure(
+                    fluentValidation.Errors.Select(e => $"{e.PropertyName}: {e.ErrorMessage}").ToList(),
+                    "فشل التحقق من البيانات");
+                break;
+            // مفتاح منع تكرار غلط الشكل أو وسيط غير صالح من العميل: 400
+            case ArgumentException argumentException:
+                code = HttpStatusCode.BadRequest;
+                result = Result.Failure(argumentException.Message, "طلب غير صحيح");
+                break;
+            // جسم/فورم غلط الشكل (JSON أو قيمة ما بتتقراش): 400 مش 500
+            case BadHttpRequestException:
+            case JsonException:
+                code = HttpStatusCode.BadRequest;
+                result = Result.Failure("صيغة الطلب غير صحيحة.", "طلب غير صحيح");
+                break;
             case NotFoundException notFoundException:
                 code = HttpStatusCode.NotFound;
                 result = Result.Failure(notFoundException.Message, "العنصر غير موجود");

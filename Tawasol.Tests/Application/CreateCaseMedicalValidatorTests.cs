@@ -33,7 +33,10 @@ public class CreateCaseMedicalValidatorTests
             CaseType = CaseItemType.HospitalityType,
             TargetAmount = targetAmount,
             ExtraDetailsJson = JsonSerializer.Serialize(details ?? ValidDetails()),
-            Attachments = attachments ?? [InvoiceFile()]
+            EvidenceDocuments = attachments ?? [InvoiceFile()],
+            BeneficiaryContact = "01000000000",
+            BeneficiaryAddress = "زاوية البقلي",
+            ConsentAcknowledged = true
         };
 
     private static bool IsValid(CreateCaseCommand command) =>

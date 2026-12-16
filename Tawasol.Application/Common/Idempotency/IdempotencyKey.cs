@@ -9,13 +9,23 @@ public static class IdempotencyKey
 {
     public const int MaxLength = 128;
 
+    // مفتاح صالح الشكل؟ الفاضي صالح (يعني من غير منع تكرار). بيتنادى
+    // من الـvalidators عشان المفتاح الغلط يطلع 400 برسالة عربية من
+    // التحقق، مش استثناء يوصل 500.
+    public static bool IsValid(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return true;
+        key = key.Trim();
+        return key.Length <= MaxLength
+            && key.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+    }
+
     public static string? Scope(string scope, string? key)
     {
         if (string.IsNullOrWhiteSpace(key)) return null;
-        key = key.Trim();
-        if (key.Length > MaxLength || key.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
-            throw new ArgumentException("Idempotency-Key غير صالح.");
-        return $"{scope}:{key}";
+        if (!IsValid(key))
+            throw new ArgumentException("مفتاح منع التكرار (Idempotency-Key) غير صالح.");
+        return $"{scope}:{key.Trim()}";
     }
 
     // سباق طلبين بنفس المفتاح: الفهرس الفريد بيوقع التاني، وساعتها بنقرأ

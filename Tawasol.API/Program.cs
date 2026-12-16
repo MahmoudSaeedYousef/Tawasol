@@ -205,6 +205,10 @@ var authLogoutWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting
 // تغيير كلمة السر: محاولات كلمة سر، فحدّه ضيق لكل مستخدم.
 var authPasswordLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthPassword:PermitLimit") ?? 10;
 var authPasswordWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthPassword:WindowSeconds") ?? 300;
+// إنشاء حالة: رفع ملفات وطابور مراجعة، فحدّه بالساعة ولكل مستخدم
+// لوحده (فوق حد 3 حالات مفتوحة في الـhandler نفسه).
+var caseCreateLimit = builder.Configuration.GetValue<int?>("RateLimiting:CaseCreate:PermitLimit") ?? 10;
+var caseCreateWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:CaseCreate:WindowSeconds") ?? 3600;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -219,7 +223,7 @@ builder.Services.AddRateLimiter(options =>
         // وقت الانتظار الحقيقي من العدّاد نفسه لو متاح، وإلا نافذة المسار
         var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
             ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
-            : FallbackRetryAfterSeconds(httpContext.Request.Path);
+            : FallbackRetryAfterSecondsFor(httpContext);
 
         httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         httpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString();
@@ -244,6 +248,14 @@ builder.Services.AddRateLimiter(options =>
         // مش النافذة العامة (دقيقة)، وإلا الانتظار المعروض يبقى غلط.
         : GuestDonationRateLimit.FallbackRetryAfterSeconds(
             path.Value, guestDonationWindowSeconds, rateLimitWindowSeconds);
+
+    // إنشاء الحالة نافذته ساعة، ونفس المسار GET قراءة عامة بنافذة
+    // الدقيقة، فالاحتياطي بيفرّق بالطريقة مش بالمسار بس.
+    int FallbackRetryAfterSecondsFor(HttpContext httpContext) =>
+        httpContext.Request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase)
+            && httpContext.Request.Path.Equals("/api/cases", StringComparison.OrdinalIgnoreCase)
+            ? caseCreateWindowSeconds
+            : FallbackRetryAfterSeconds(httpContext.Request.Path);
 
     // دخول: لكل عنوان + رقم هاتف لوحده، فمستخدمين ورا نفس عنوان الشبكة
     // ما يزحموش بعض، وتخمين كلمة سر رقم معين من عنوان واحد بيتوقف.
@@ -390,6 +402,18 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = 120,
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        })));
+
+    // إنشاء حالة جديدة: لكل مستخدم مسجل لوحده، 10 محاولات في الساعة
+    // افتراضياً (RateLimiting:CaseCreate)، و429 مع Retry-After.
+    options.AddPolicy("case-create", context => RateLimitPolicy(context, "case-create", () => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = caseCreateLimit,
+            Window = TimeSpan.FromSeconds(caseCreateWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
         })));

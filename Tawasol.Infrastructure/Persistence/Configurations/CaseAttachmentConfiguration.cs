@@ -26,6 +26,10 @@ public class CaseAttachmentConfiguration : IEntityTypeConfiguration<CaseAttachme
             .IsRequired()
             .HasMaxLength(100);
 
+        // تصنيف المرفق: 0 صورة عرض، 1 مستند إثبات حساس.
+        builder.Property(x => x.Kind)
+            .IsRequired();
+
         // ترتيب الصور: 0 = الأول. كل المرفقات القديمة بتبدأ من 0 (ترتيب الإدخال)،
         // والقيمة دي جاية من الـ migration كـ default للصفوف الموجودة بس.
 

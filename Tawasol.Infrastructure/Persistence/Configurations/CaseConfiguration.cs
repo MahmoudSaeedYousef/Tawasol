@@ -59,6 +59,14 @@ public class CaseConfiguration : IEntityTypeConfiguration<Case>
         builder.Property(c => c.CompletionNote)
             .HasMaxLength(2000);
 
+        // وسيلة تواصل المستفيد وعنوانه: إجباريان عند الإنشاء من
+        // الـvalidator، والعمود اختياري عشان الحالات القديمة.
+        builder.Property(c => c.BeneficiaryContact)
+            .HasMaxLength(100);
+
+        builder.Property(c => c.BeneficiaryAddress)
+            .HasMaxLength(500);
+
         // مكان الحالة: نص اختياري، وطوله محدود زي حد PlaceName
         builder.Property(c => c.Governorate)
             .HasMaxLength(PlaceName.MaxLength);

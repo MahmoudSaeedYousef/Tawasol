@@ -33,7 +33,10 @@ public class CreateCaseDebtValidatorTests
             CaseType = CaseItemType.DebtType,
             TargetAmount = targetAmount,
             ExtraDetailsJson = JsonSerializer.Serialize(details ?? ValidDetails()),
-            Attachments = attachments ?? [ProofFile()]
+            EvidenceDocuments = attachments ?? [ProofFile()],
+            BeneficiaryContact = "01000000000",
+            BeneficiaryAddress = "زاوية البقلي",
+            ConsentAcknowledged = true
         };
 
     private static bool IsValid(CreateCaseCommand command) =>

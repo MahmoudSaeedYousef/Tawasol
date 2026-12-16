@@ -57,7 +57,14 @@ public static class CaseShareEndpoints
                 // صورة الحالة نفسها أو الصورة الافتراضية بلون البراند
                 var image = CaseShareImageEndpoints.DescribeImage(@case, pageUrl, configuration, environment);
 
-                return Results.Content(CaseSharePage.Render(info, pageUrl, image), HtmlContentType);
+                // رابط تحميل التطبيق من Google Drive: المعرّف من الإعدادات
+                // AppDownload:GoogleDriveFileId (أو AppDownload__GoogleDriveFileId في البيئة)،
+                // ولو لسه ما اتضبطش الزرار ما بيظهرش في الصفحة
+                var downloadUrl = CaseSharePage.DriveDownloadUrl(
+                    configuration["AppDownload:GoogleDriveFileId"]);
+
+                return Results.Content(
+                    CaseSharePage.Render(info, pageUrl, image, downloadUrl), HtmlContentType);
             })
             .AllowAnonymous()
             // المسار عام، فمحدود بمعدل طلبات لكل عميل (فيسبوك وواتساب بيقروا الصفحة مرة)

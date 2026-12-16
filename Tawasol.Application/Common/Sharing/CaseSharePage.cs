@@ -32,12 +32,28 @@ public static class CaseSharePage
 
     public static string DeepLink(Guid caseId) => $"{AppScheme}://case/{caseId:D}";
 
-    // نسخة من غير صورة جاهزة: بتستخدم الصورة الافتراضية بلون البراند
-    public static string Render(CaseShareInfo info, string pageUrl) =>
-        Render(info, pageUrl, new CaseShareImageInfo(
-            $"{pageUrl}/image?v=brand", "image/png", CaseShareImage.Width, CaseShareImage.Height));
+    // رابط تحميل التطبيق مباشرة من Google Drive من غير ما المستخدم يعدي على صفحة Drive.
+    // المعرّف بييجي من الإعدادات AppDownload:GoogleDriveFileId (أو متغير البيئة
+    // AppDownload__GoogleDriveFileId) بعد أول رفع للـAPK، ومش مكتوب هنا عشان
+    // الملف الواحد اللي بيستبدل نفسه يفضل رابطه ثابت من غير تعديل كود.
+    // لو الإعداد فاضي أو مش معرّف ملف سليم بيرجع null والزرار ما بيظهرش.
+    public static string? DriveDownloadUrl(string? googleDriveFileId)
+    {
+        var id = googleDriveFileId?.Trim();
+        if (string.IsNullOrEmpty(id) || id.Length > 200
+            || id.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
+            return null;
 
-    public static string Render(CaseShareInfo info, string pageUrl, CaseShareImageInfo image)
+        return $"https://drive.google.com/uc?export=download&id={Uri.EscapeDataString(id)}";
+    }
+
+    // نسخة من غير صورة جاهزة: بتستخدم الصورة الافتراضية بلون البراند
+    public static string Render(CaseShareInfo info, string pageUrl, string? downloadUrl = null) =>
+        Render(info, pageUrl, new CaseShareImageInfo(
+            $"{pageUrl}/image?v=brand", "image/png", CaseShareImage.Width, CaseShareImage.Height), downloadUrl);
+
+    public static string Render(CaseShareInfo info, string pageUrl, CaseShareImageInfo image,
+        string? downloadUrl = null)
     {
         var title = HtmlEncode(info.Title);
         var description = Shorten(info.Description, VisibleDescriptionLength);
@@ -49,6 +65,18 @@ public static class CaseSharePage
         // معاينة واتساب/فيسبوك: سطر قصير بيحرّك الناس + التقدم والمتبقي، في حدود ١٢٠ حرف
         var preview = HtmlEncode(ShareDescription(info));
         var imageUrl = HtmlEncode(image.Url);
+
+        // زرار التحميل بيظهر بس لو رابط التحميل مضبوط في الإعدادات،
+        // فمفيش زرار بلينك مكسور قبل أول رفع للـAPK
+        var downloadBlock = string.IsNullOrWhiteSpace(downloadUrl)
+            ? string.Empty
+            : $"<a class=\"download\" href=\"{HtmlEncode(downloadUrl)}\">نزّل التطبيق</a>";
+        var hintText = string.IsNullOrWhiteSpace(downloadUrl)
+            ? "لو التطبيق مش متسطب، نزّله الأول وبعدين افتح اللينك تاني."
+            : "ما عندكش التطبيق؟ نزّله وثبّته، وبعدين افتح اللينك ده تاني عشان توصل للحالة.";
+        var hintAfterTimeout = string.IsNullOrWhiteSpace(downloadUrl)
+            ? "التطبيق مفتحش لوحده؟ دوس «افتح التطبيق»."
+            : "التطبيق مفتحش؟ لو متسطب دوس «افتح التطبيق»، ولو مش عندك نزّله من زرار «نزّل التطبيق» وثبّته وبعدين افتح اللينك ده تاني.";
 
         var descriptionBlock = description.Length > 0
             ? $"<p class=\"desc\">{HtmlEncode(description)}</p>"
@@ -96,6 +124,9 @@ h1 { font-size: 20px; line-height: 1.6; margin: 0 0 10px; }
 .amounts { font-size: 14px; color: #cbd5e1; margin-bottom: 20px; }
 .open { display: block; width: 100%; padding: 14px; border: 0; border-radius: 12px; font-size: 16px;
   font-weight: 700; background: #22d3ee; color: #062a33; text-decoration: none; }
+.download { display: block; width: 100%; padding: 13px; margin-top: 10px; border: 1px solid #22d3ee;
+  border-radius: 12px; font-size: 15px; font-weight: 700; background: transparent; color: #22d3ee;
+  text-decoration: none; }
 .hint { font-size: 13px; color: #94a3b8; margin: 14px 0 0; line-height: 1.8; }
 </style>
 </head>
@@ -109,7 +140,8 @@ h1 { font-size: 20px; line-height: 1.6; margin: 0 0 10px; }
 <div class="bar"><span></span></div>
 <div class="amounts">اتجمع {{collected}} من {{target}} ج.م</div>
 <a class="open" id="open" href="{{deepLink}}">افتح التطبيق</a>
-<p class="hint" id="hint">لو التطبيق مش متسطب، نزّله الأول وبعدين افتح اللينك تاني.</p>
+{{downloadBlock}}
+<p class="hint" id="hint">{{hintText}}</p>
 </main>
 <script>
 (function () {
@@ -117,7 +149,7 @@ h1 { font-size: 20px; line-height: 1.6; margin: 0 0 10px; }
   var hint = document.getElementById("hint");
   var openButton = document.getElementById("open");
   var quiet = setTimeout(function () {
-    hint.textContent = "التطبيق مفتحش لوحده؟ دوس «افتح التطبيق».";
+    hint.textContent = "{{hintAfterTimeout}}";
   }, 2500);
   function openApp() {
     clearTimeout(quiet);

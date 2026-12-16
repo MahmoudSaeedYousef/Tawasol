@@ -7,8 +7,9 @@ using Xunit;
 namespace Tawasol.Tests.Domain;
 
 // تبرع الضيف: من غير أي بيانات شخصية (مفيش اسم ولا رقم ولا حساب).
-// اللي بيعرّفه هو كود مرجعي قصير، ومش بيدخل في المتعهد بيه ولا عدد المتبرعين
-// ولا شريط التقدم قبل ما الحكيم يأكد التحويل.
+// اللي بيعرّفه هو كود مرجعي قصير، ومش بيدخل في عدد المتبرعين قبل ما
+// الحكيم يأكد التحويل، لكن مبلغه المعلق داخل في إجمالي المتعهد بيه
+// المعروض لأنه بيقفل المتبقي في بوابة التعهد.
 public class GuestDonationTests
 {
     private static readonly Guid CaseId = Guid.Parse("11111111-2222-3333-4444-555555555555");
@@ -86,15 +87,16 @@ public class GuestDonationTests
     }
 
     [Fact]
-    public void Guest_donations_do_not_count_in_the_pledged_amount()
+    public void Guest_donations_count_in_the_pledged_amount()
     {
         var @case = new Case("عملية قلب", "وصف", null, 10_000m, CaseItemType.Monetary, Guid.NewGuid());
 
         @case.Donations.Add(Guest(1_500m));
         @case.Donations.Add(Donation.CreateFinancial(Guid.NewGuid(), 2_500m, null, @case.Id));
 
-        // تبرع الضيف معلق ومجهول، فمش داخل في الرقم اللي بيتعرض للناس
-        Assert.Equal(2_500m, @case.PledgedAmountFromDonations);
+        // تبرع الضيف المعلق بيقفل المتبقي في بوابة التعهد، فلازم يدخل
+        // في الرقم المعروض وإلا الحالة تعرض متبقي متاح والدفع يرجع فائض
+        Assert.Equal(4_000m, @case.PledgedAmountFromDonations);
     }
 
     [Fact]
@@ -132,7 +134,7 @@ public class GuestDonationTests
         @case.Donations.Add(Guest(500m));
 
         Assert.Equal(1, @case.DonorsCount);
-        Assert.Equal(2_000m, @case.PledgedAmountFromDonations);
+        Assert.Equal(2_500m, @case.PledgedAmountFromDonations);
     }
 
     [Fact]
@@ -178,6 +180,24 @@ public class GuestDonationTests
         // الإيصال بيفضل محفوظ (زي التبرع المسجل) عشان الحكيم يراجعه لو احتاجه
         Assert.Equal(DonationStatus.Rejected, donation.Status);
         Assert.Equal("/uploads/receipts/abc.pdf", donation.ReceiptUrl);
+    }
+
+    [Fact]
+    public void A_pending_guest_pledge_covering_the_remaining_shows_as_pledged()
+    {
+        // سيناريو محمود: هدف ٢٠٠٠، مستلم ١٠٠٠، وتعهد ضيف معلق ١٠٠٠
+        // بيغطي الباقي. المعروض لازم يقول متعهد بيه ١٠٠٠ ومتبقي صفر،
+        // مش «متبقي ١٠٠٠ والتبرع مفتوح» وبعدين الدفع يرجع فائض.
+        var @case = new Case("تجربة", "وصف", null, 2_000m, CaseItemType.Monetary, Guid.NewGuid());
+        @case.TransitionTo(CaseStatus.Researched);
+        @case.TransitionTo(CaseStatus.Published);
+        @case.AddContribution(1_000m);
+        @case.Donations.Add(Donation.CreateGuest(1_000m, @case.Id, "48293A"));
+
+        Assert.Equal(1_000m, @case.CollectedAmount);
+        Assert.Equal(1_000m, @case.PledgedAmountFromDonations);
+        Assert.Equal(0m, @case.TargetAmount
+            - @case.CollectedAmount - @case.PledgedAmountFromDonations);
     }
 
     [Fact]

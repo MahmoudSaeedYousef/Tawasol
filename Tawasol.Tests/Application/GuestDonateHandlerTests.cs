@@ -140,6 +140,31 @@ public class GuestDonateHandlerTests
     }
 
     [Fact]
+    public async Task A_fresh_guest_donation_starts_its_confirmation_window()
+    {
+        // تبرع الضيف زي المسجل: مهلة تأكيد ٧٢ ساعة من لحظة الإنشاء.
+        // من غيرها شاشة التتبع كانت بتقول «المهلة خلصت» من أول لحظة،
+        // والتعهد ما كانش بينتهي ولا بيتحرر لو الحكيم ما راجعش.
+        var @case = PublishedCase();
+        var h = Build(@case);
+        var before = DateTime.UtcNow;
+
+        var result = await h.Handler.Handle(new GuestDonateCommand(@case.Id, 500m, "fp", TransferMethodId: Channel.Id), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Data!.ConfirmDeadline);
+        Assert.InRange(result.Data.ConfirmDeadline!.Value,
+            before.AddHours(Donation.ConfirmationWindowHours),
+            DateTime.UtcNow.AddHours(Donation.ConfirmationWindowHours));
+        h.Donations.Verify(r => r.AddAsync(
+            It.Is<Donation>(d =>
+                d.ConfirmDeadline.HasValue
+                && d.HoursLeftToConfirm(DateTime.UtcNow) == Donation.ConfirmationWindowHours
+                && !d.IsExpired(DateTime.UtcNow)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task An_unknown_case_is_still_refused()
     {
         var h = Build(existingCase: null);
@@ -211,7 +236,9 @@ public class GuestDonateHandlerTests
         h.Donations.Verify(r => r.AddAsync(
             It.Is<Donation>(d => d.CaseId == null
                 && d.SurplusIntendedCaseId == @case.Id
-                && d.IsSurplusAwaitingDecision),
+                && d.IsSurplusAwaitingDecision
+                // الفائض فلوس وصلت ومستنية قرار الحكيم: مالوش مهلة تنتهي
+                && d.ConfirmDeadline == null),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

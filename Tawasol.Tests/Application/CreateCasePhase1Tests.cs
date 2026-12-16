@@ -291,7 +291,7 @@ public class CreateCasePhase1Tests
 
         var exception = await Assert.ThrowsAsync<
             Tawasol.Application.Common.Exceptions.ValidationException>(
-            () => behavior.Handle(command, _ => Task.FromResult(
+            () => behavior.Handle(command, () => Task.FromResult(
                 Result<CaseResponseDto>.Success(new CaseResponseDto())), CancellationToken.None));
 
         Assert.Contains(exception.Errors.Values.SelectMany(v => v),

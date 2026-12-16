@@ -21,6 +21,9 @@ services:
       - "127.0.0.1:8086:8080"
     volumes:
       - ./uploads:/app/App_Data/uploads
+      # APK التطبيق للتحميل من سيرفرنا (/download/wasel.apk): بره الصورة
+      # عشان النشر ما يمسحوش، وبيترفع بـmake upload-apk-server من الموبايل
+      - ./downloads:/app/App_Data/downloads
       - ./logs:/app/Logs
       - ./secrets/firebase-service-account.json:/run/secrets/firebase-service-account.json:ro
     restart: unless-stopped

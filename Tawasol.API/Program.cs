@@ -717,6 +717,7 @@ app.MapFileEndpoints();
 app.MapSettingsEndpoints();
 app.MapPublicAppSettingEndpoints();
 app.MapNotificationEndpoints();
+app.MapAppDownloadEndpoints();
 app.MapCaseShareEndpoints();
 app.MapCaseShareImageEndpoints();
 // الـhub مفتوح للاتصال المجهول عشان تتبع التبرع بالكود؛ الحماية جوه

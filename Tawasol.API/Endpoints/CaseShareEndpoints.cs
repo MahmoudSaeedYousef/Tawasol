@@ -81,10 +81,15 @@ public static class CaseShareEndpoints
                 // صورة الحالة نفسها أو الصورة الافتراضية بلون البراند
                 var image = CaseShareImageEndpoints.DescribeImage(@case, pageUrl, configuration, environment);
 
-                // رابط تحميل التطبيق من Google Drive: المعرّف من الإعدادات
-                // AppDownload:GoogleDriveFileId (أو AppDownload__GoogleDriveFileId في البيئة)،
-                // ولو لسه ما اتضبطش الزرار ما بيظهرش في الصفحة
-                var downloadUrl = CaseSharePage.DriveDownloadUrl(
+                // رابط تحميل التطبيق: سيرفرنا أولًا (/download/wasel.apk) لو الـAPK
+                // مرفوع عليه، عشان Drive بيفرض صفحة تحذير على الملفات التنفيذية
+                // الكبيرة. قبل أول رفع على السيرفر بنرجع لرابط Drive كاحتياطي
+                // (المعرّف من AppDownload:GoogleDriveFileId)، ولو الاتنين مش
+                // موجودين الزرار ما بيظهرش والصفحة ما بتتكسرش.
+                var apkPath = AppDownload.ResolvePath(
+                    configuration["AppDownload:ApkPath"], environment.ContentRootPath);
+                var downloadUrl = AppDownload.PreferredDownloadUrl(
+                    AppDownload.IsAvailable(apkPath),
                     configuration["AppDownload:GoogleDriveFileId"]);
 
                 return Results.Content(

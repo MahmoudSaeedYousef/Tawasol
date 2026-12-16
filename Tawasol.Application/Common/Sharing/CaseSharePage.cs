@@ -74,6 +74,9 @@ public static class CaseSharePage
         var hintText = string.IsNullOrWhiteSpace(downloadUrl)
             ? "لو التطبيق مش متسطب، نزّله الأول وبعدين افتح اللينك تاني."
             : "ما عندكش التطبيق؟ نزّله وثبّته، وبعدين افتح اللينك ده تاني عشان توصل للحالة.";
+        var hintAfterTimeout = string.IsNullOrWhiteSpace(downloadUrl)
+            ? "التطبيق مفتحش لوحده؟ دوس «افتح التطبيق»."
+            : "التطبيق مفتحش؟ لو متسطب دوس «افتح التطبيق»، ولو مش عندك نزّله من زرار «نزّل التطبيق» وثبّته وبعدين افتح اللينك ده تاني.";
 
         var descriptionBlock = description.Length > 0
             ? $"<p class=\"desc\">{HtmlEncode(description)}</p>"
@@ -145,11 +148,8 @@ h1 { font-size: 20px; line-height: 1.6; margin: 0 0 10px; }
   var deepLink = "{{deepLink}}";
   var hint = document.getElementById("hint");
   var openButton = document.getElementById("open");
-  var hasDownload = {{(string.IsNullOrWhiteSpace(downloadUrl) ? "false" : "true")}};
   var quiet = setTimeout(function () {
-    hint.textContent = hasDownload
-      ? "التطبيق مفتحش؟ لو متسطب دوس «افتح التطبيق»، ولو مش عندك نزّله من زرار «نزّل التطبيق» وثبّته وبعدين افتح اللينك ده تاني."
-      : "التطبيق مفتحش لوحده؟ دوس «افتح التطبيق».";
+    hint.textContent = "{{hintAfterTimeout}}";
   }, 2500);
   function openApp() {
     clearTimeout(quiet);

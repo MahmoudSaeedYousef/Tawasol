@@ -156,6 +156,8 @@ public class LocalFileService : IFileService
 
     public void DeleteFile(string filePath)
     {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+
         // المسار المحفوظ بصيغة /uploads/<folder>/<name>: نحذف البادئة ونحل المسار داخل الجذر فقط
         var relative = filePath.TrimStart('/');
         if (relative.StartsWith("uploads/", StringComparison.OrdinalIgnoreCase))

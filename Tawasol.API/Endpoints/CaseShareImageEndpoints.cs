@@ -129,8 +129,10 @@ public static class CaseShareImageEndpoints
         if (!IsPublicCase(@case))
             return Results.NotFound();
 
-        // المرفق لازم يكون تابع للحالة دي نفسه، وميكونش غير صورة
-        var attachment = @case!.Attachments.FirstOrDefault(a => a.Id == imageId && a.IsImage);
+        // المرفق لازم يكون تابع للحالة دي نفسه، وصورة عرض بس:
+        // مستند الإثبات عمره ما يتقدم من المسار العام حتى بمعرّفه.
+        var attachment = @case!.Attachments.FirstOrDefault(
+            a => a.Id == imageId && a.IsImage && a.IsDisplay);
         var fullPath = attachment is null ? null : ResolveStoredPath(configuration, environment, attachment.FilePath);
         var contentType = fullPath is null ? null : ContentTypes.GetValueOrDefault(Path.GetExtension(fullPath));
 
@@ -168,9 +170,11 @@ public static class CaseShareImageEndpoints
             entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"brand-{png.Length:x}\""));
     }
 
-    // الصورة الافتراضية (اللي عليها النجمة) بشرط إنها صورة مش PDF
+    // صورة الغلاف العامة: صورة عرض بس (ResolveDefaultAttachment
+    // بيستثني مستندات الإثبات أصلاً، والفحص هنا تأكيد تاني).
     private static CaseAttachment? PublicImage(Case @case) =>
-        @case.ResolveDefaultAttachment() is { } attachment && attachment.IsImage ? attachment : null;
+        @case.ResolveDefaultAttachment() is { } attachment
+        && attachment.IsImage && attachment.IsDisplay ? attachment : null;
 
     private static (int Width, int Height)? TryReadDimensions(string fullPath)
     {

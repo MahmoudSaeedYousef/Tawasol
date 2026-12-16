@@ -3,7 +3,9 @@ using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
+using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.Interfaces.Services;
+using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 
@@ -26,15 +28,15 @@ public class ReplaceCaseAttachmentImageCommandHandler(
     {
         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
         if (@case == null)
-            return Result<string>.Failure("Case not found.");
+            return Result<string>.Failure("الحالة مش موجودة.");
 
         // معرّف فاضي مش مرفق: قبل كده كان بيلقط أول صورة في الحالة ويستبدلها
         if (request.AttachmentId == Guid.Empty)
-            return Result<string>.Failure("Attachment not found.");
+            return Result<string>.Failure("المرفق مش موجود.");
 
         var attachment = @case.Attachments.FirstOrDefault(a => a.Id == request.AttachmentId);
         if (attachment == null)
-            return Result<string>.Failure("Attachment not found.");
+            return Result<string>.Failure("المرفق مش موجود.");
 
         // الطمس على الصور بس، مش على ملفات الـ PDF.
         if (string.IsNullOrEmpty(attachment.FileType)
@@ -44,30 +46,60 @@ public class ReplaceCaseAttachmentImageCommandHandler(
         if (!TryValidate(request.File, out var validationError))
             return Result<string>.Failure(validationError!);
 
-        // الملف الجديد بيتحفظ باسم جديد دايماً (GUID جوه SaveFileAsync)، فالرابط
-        // بيتغيّر والكاش مش هيفضل يعرض الصورة القديمة.
-        var newPath = await fileService.SaveFileAsync(request.File.Stream, request.File.FileName, "cases", ct);
-
-        var replaced = @case.TryReplaceAttachment(
-            request.AttachmentId, request.File.FileName, newPath, request.File.ContentType, out var pathToDelete);
-
-        if (!replaced)
+        // الملف الجديد بيتحفظ باسم جديد دايماً وبنوع مكتشف من محتواه،
+        // فالرابط بيتغيّر والكاش مش هيفضل يعرض الصورة القديمة، ونوع
+        // العميل ما يتحكمش في تصنيف الصورة.
+        var newPath = string.Empty;
+        string? pathToDelete;
+        try
         {
-            // مستحيل عملياً بعد الفحص فوق، بس بنمسح الملف الجديد عشان مايفضلش يتيم.
-            fileService.DeleteFile(newPath);
-            return Result<string>.Failure("Attachment not found.");
+            var saved = await fileService.SaveSniffedFileAsync(
+                request.File.Stream, request.File.FileName, "cases", ct);
+            newPath = saved.Path;
+
+            if (!saved.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            {
+                fileService.DeleteFile(newPath);
+                return Result<string>.Failure("النسخة المطموسة لازم تكون صورة (JPG أو PNG).");
+            }
+
+            var replaced = @case.TryReplaceAttachment(
+                request.AttachmentId, request.File.FileName, newPath, saved.ContentType, out pathToDelete);
+
+            if (!replaced)
+            {
+                // مستحيل عملياً بعد الفحص فوق، بس بنمسح الملف الجديد عشان مايفضلش يتيم.
+                fileService.DeleteFile(newPath);
+                return Result<string>.Failure("المرفق مش موجود.");
+            }
+
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (DomainException ex)
+        {
+            if (!string.IsNullOrEmpty(newPath))
+                fileService.DeleteFile(newPath);
+            return Result<string>.Failure(UploadErrors.ToArabic(ex));
+        }
+        catch
+        {
+            if (!string.IsNullOrEmpty(newPath))
+                fileService.DeleteFile(newPath);
+            throw;
         }
 
-        await unitOfWork.SaveChangesAsync(ct);
-
-        // الرابط الجديد بيمشي في نفس حدث إضافة المرفق، فأي شاشة بتعيد الجلب.
-        await caseUpdateService.NotifyCaseAttachmentAddedAsync(
-            @case.Id,
-            attachment.Id,
-            newPath,
-            attachment.FileName,
-            attachment.FileType,
-            attachment.UploadDate);
+        // الرابط الجديد بيمشي في حدث إضافة المرفق لصور العرض بس:
+        // مستند الإثبات رابطه ما يتبثش لمجموعة الحالة.
+        if (attachment.IsDisplay)
+        {
+            await caseUpdateService.NotifyCaseAttachmentAddedAsync(
+                @case.Id,
+                attachment.Id,
+                newPath,
+                attachment.FileName,
+                attachment.FileType,
+                attachment.UploadDate);
+        }
 
         // بعد نجاح الحفظ فقط: الأصل الأول بيتحفظ على السيرفر كمرجع للحكيم،
         // فاللي بيتمسح هنا هو النسخة المطموسة القديمة (لو الحكيم طمس تاني)،

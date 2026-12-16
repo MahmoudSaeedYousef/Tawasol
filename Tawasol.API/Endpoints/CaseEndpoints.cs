@@ -21,6 +21,7 @@ using Tawasol.Application.Features.Cases.Commands.ReplaceCaseAttachmentImage;
 using Tawasol.Application.Features.Cases.Commands.RequestResearchCase;
 using Tawasol.Application.Features.Cases.Commands.SetCasePublish;
 using Tawasol.Application.Features.Cases.Commands.SetCaseUrgency;
+using Tawasol.Application.Features.Cases.Commands.SetCaseAttachmentKind;
 using Tawasol.Application.Features.Cases.Commands.SetCaseVisibility;
 using Tawasol.Application.Features.Cases.Commands.SubmitFieldReport;
 using Tawasol.Application.Features.Cases.Commands.UpdateCaseDetails;
@@ -166,9 +167,14 @@ public static class CaseEndpoints
                 var userIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
                 if (string.IsNullOrEmpty(userIdClaim)) return Results.Unauthorized();
 
+                // الملفات بأسماء حقولها الصريحة: صور عرض ومستندات
+                // إثبات منفصلة. الاسم القديم attachments للتوافق وبيتصنف
+                // بالحذر في الـhandler. أي ملف باسم تاني بيتجاهل.
                 if (request.HasFormContentType)
                 {
-                    command.Attachments = request.Form.Files.ToList();
+                    command.DisplayImages = request.Form.Files.GetFiles("displayImages").ToList();
+                    command.EvidenceDocuments = request.Form.Files.GetFiles("evidenceDocuments").ToList();
+                    command.Attachments = request.Form.Files.GetFiles("attachments").ToList();
                 }
 
                 command.CreatedBy = Guid.Parse(userIdClaim);
@@ -180,10 +186,16 @@ public static class CaseEndpoints
                 if (!result.IsSuccess && result.Errors?.Contains(CreateCaseCommandHandler.IdentityRejected) == true)
                     return Results.Json(result, statusCode: StatusCodes.Status403Forbidden);
 
+                // أي رفض تاني (حد الحالات المفتوحة مثلاً) 400 برسالة
+                // عربية وكود ثابت، مش 200 شايل فشل.
+                if (!result.IsSuccess)
+                    return Results.Json(result, statusCode: StatusCodes.Status400BadRequest);
+
                 return Results.Ok(result);
             })
             // 🚀 السماح للـ الباحث والـ الحكيم والـ الأدمن بإنشاء الحالات
             .RequireAuthorization(policy => policy.RequireRole("Researcher", "Hakim", "GeneralUser"))
+            .RequireRateLimiting("case-create")
             .DisableAntiforgery()
             .WithName("CreateCase");
 
@@ -463,15 +475,41 @@ public static class CaseEndpoints
             .WithName("ReorderCaseAttachments");
 
         // تعيين الصورة الافتراضية اللي بتظهر للحالة من برا (الكروت والقوايم) — الحكيم بس.
+        // مستند الإثبات مرفوض كغلاف في الدومين نفسه.
         group.MapPatch("/{id:guid}/attachments/{attachmentId:guid}/default", [Authorize(Roles = "Hakim")]
                 async (Guid id, Guid attachmentId, ClaimsPrincipal user, ISender mediator) =>
                 {
                     var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
                     var result = await mediator.Send(
                         new SetDefaultCaseAttachmentCommand(id, attachmentId, actorId));
-                    return Results.Ok(result);
+                    return result.IsSuccess
+                        ? Results.Ok(result)
+                        : Results.Json(result, statusCode: StatusCodes.Status400BadRequest);
                 })
             .WithName("SetDefaultCaseAttachment");
+
+        // إعادة تصنيف مرفق: صورة عرض (Display) أو مستند إثبات
+        // (Evidence) — الحكيم بس، وبيصلح تصنيف المرفقات القديمة.
+        group.MapPatch("/{id:guid}/attachments/{attachmentId:guid}/kind", [Authorize(Roles = "Hakim")]
+                async (Guid id, Guid attachmentId, [FromBody] SetCaseAttachmentKindRequestDto body,
+                    ClaimsPrincipal user, ISender mediator) =>
+                {
+                    if (!Enum.TryParse<CaseAttachmentKind>(body.Kind, true, out var kind)
+                        || !Enum.IsDefined(kind))
+                    {
+                        return Results.Json(
+                            Result.Failure("تصنيف المرفق لازم يكون Display أو Evidence."),
+                            statusCode: StatusCodes.Status400BadRequest);
+                    }
+
+                    var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                    var result = await mediator.Send(
+                        new SetCaseAttachmentKindCommand(id, attachmentId, kind, actorId));
+                    return result.IsSuccess
+                        ? Results.Ok(result)
+                        : Results.Json(result, statusCode: StatusCodes.Status400BadRequest);
+                })
+            .WithName("SetCaseAttachmentKind");
     }
 
     // أنواع الملفات اللي ممكن يكون فيها الأصل المحفوظ

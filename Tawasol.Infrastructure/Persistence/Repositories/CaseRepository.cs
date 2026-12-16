@@ -14,6 +14,13 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         Context.Cases.AsNoTracking().Include(c => c.Items).Include(c => c.Attachments)
             .FirstOrDefaultAsync(c => c.IdempotencyKey == key, ct);
 
+    // الحالات المفتوحة لصاحبها: تعريفها في CaseAccess.OpenStatuses
+    // (مراجعة/بحث/منشورة؛ المكتملة والمرفوضة برّه).
+    public Task<int> CountOpenByCreatorAsync(Guid createdBy, CancellationToken ct = default) =>
+        Context.Cases.AsNoTracking()
+            .CountAsync(c => c.CreatedBy == createdBy
+                && CaseAccess.OpenStatuses.Contains(c.Status), ct);
+
     public Task<Case?> GetSuggestedOpenCaseAsync(Guid excludeCaseId, CancellationToken ct = default) =>
         Context.Cases.AsNoTracking()
             .Where(c => c.Id != excludeCaseId

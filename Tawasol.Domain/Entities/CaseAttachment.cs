@@ -1,3 +1,5 @@
+using Tawasol.Domain.Enums;
+
 namespace Tawasol.Domain.Entities;
 
 public class CaseAttachment
@@ -8,6 +10,24 @@ public class CaseAttachment
     public string FilePath { get; private set; }
     public string FileType { get; private set; }
     public DateTime UploadDate { get; private set; }
+
+    // تصنيف المرفق: صورة عرض عامة أو مستند إثبات حساس (قرار 2026-12-16).
+    // المرفقات القديمة اتصنفت في الـmigration: مرفقات الطبية والغارمات
+    // مستندات إثبات (هي الإلزامية هناك)، وباقي الأنواع صور عرض.
+    public CaseAttachmentKind Kind { get; private set; }
+
+    public bool IsEvidence => Kind == CaseAttachmentKind.Evidence;
+    public bool IsDisplay => Kind == CaseAttachmentKind.Display;
+
+    internal void SetKind(CaseAttachmentKind kind)
+    {
+        Kind = kind;
+
+        // المستند ما يبقاش غلاف: لو كان مختاراً افتراضياً قبل إعادة
+        // تصنيفه، الاختيار بيتلغي فوراً.
+        if (IsEvidence)
+            IsDefault = false;
+    }
 
     // الصورة الأصلية قبل الطمس. بتتحفظ مرة واحدة (أول أصل)، ومسارها مبيطلعش
     // في أي DTO ولا أي حدث: الحكيم بس هو اللي بيقراها من endpoint مخصص.
@@ -54,13 +74,15 @@ public class CaseAttachment
         UploadDate = DateTime.UtcNow;
     }
 
-    public CaseAttachment(Guid caseId, string fileName, string filePath, string fileType)
+    public CaseAttachment(Guid caseId, string fileName, string filePath, string fileType,
+        CaseAttachmentKind kind = CaseAttachmentKind.Display)
     {
         // We leave Id as default (Guid.Empty) so EF Core knows it's an INSERT
         CaseId = caseId;
         FileName = fileName;
         FilePath = filePath;
         FileType = fileType;
+        Kind = kind;
         UploadDate = DateTime.UtcNow;
     }
 }

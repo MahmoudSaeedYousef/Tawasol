@@ -20,6 +20,21 @@ public static class CaseAccess
         CaseStatus.Fulfilled
     };
 
+    // الحالة المفتوحة (لحد إنشاء الحالات، قرار 2026-12-16): لسه ما
+    // اتحسمتش — في المراجعة/البحث أو منشورة وبتجمع. المكتملة
+    // والمرفوضة محسومتان ومش داخلتين. المعلّقة على الهوية داخلة:
+    // هي حالة حقيقية مستنية قرار، فبتتحسب على صاحبها.
+    public static readonly CaseStatus[] OpenStatuses =
+    {
+        CaseStatus.Pending,
+        CaseStatus.NeedsResearch,
+        CaseStatus.Researched,
+        CaseStatus.UnableToResearch,
+        CaseStatus.Published
+    };
+
+    public static bool IsOpen(CaseStatus status) => OpenStatuses.Contains(status);
+
     // نطاق عمل الباحث: مراحل البحث
     public static readonly CaseStatus[] ResearchStatuses =
     {

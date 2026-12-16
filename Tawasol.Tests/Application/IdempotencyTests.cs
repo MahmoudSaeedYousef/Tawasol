@@ -157,7 +157,9 @@ public class IdempotencyTests
         CreateCaseCommand Cmd(string key) => new()
         {
             Title = "حالة", Description = "وصف", TargetAmount = 1000m,
-            CaseType = CaseItemType.Monetary, CreatedBy = user.Id, IdempotencyKey = key
+            CaseType = CaseItemType.Monetary, CreatedBy = user.Id, IdempotencyKey = key,
+            BeneficiaryContact = "01000000000", BeneficiaryAddress = "زاوية البقلي",
+            ConsentAcknowledged = true
         };
 
         var first = await handler.Handle(Cmd("k1"), CancellationToken.None);

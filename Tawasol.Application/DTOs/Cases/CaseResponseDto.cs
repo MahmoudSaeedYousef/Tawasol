@@ -59,8 +59,28 @@ public class CaseResponseDto
     public DateTime? FulfilledAt { get; set; }
     public Guid? DeletedBy { get; set; }
     public DateTime? DeletedAt { get; set; }
+    /// <summary>
+    /// روابط صور العرض بس، لأي مشاهد: مستندات الإثبات عمرها ما تدخل
+    /// القايمة دي. المستندات بتظهر (للمختصين بس) في Attachments مع
+    /// تصنيفها Kind = Evidence.
+    /// </summary>
     public List<string> AttachmentUrls { get; set; } = [];
     public List<CaseAttachmentDto> Attachments { get; set; } = [];
+
+    /// <summary>
+    /// وسيلة تواصل المستفيد: بيانات حساسة لصاحب الحالة والباحث
+    /// المسؤول والحكيم فقط، وnull لأي حد تاني (وللحالات القديمة).
+    /// </summary>
+    public string? BeneficiaryContact { get; set; }
+
+    /// <summary>عنوان المستفيد: نفس حجب وسيلة التواصل بالظبط.</summary>
+    public string? BeneficiaryAddress { get; set; }
+
+    /// <summary>
+    /// إقرار مقدّم الحالة بموافقة المستفيد اتسجل عند الإنشاء.
+    /// للمختصين بس؛ false لغيرهم وللحالات القديمة.
+    /// </summary>
+    public bool ConsentAcknowledged { get; set; }
 
     /// <summary>
     /// الصورة اللي بتظهر للحالة من برا (الكروت والقوايم): اللي الحكيم اختارها،
@@ -99,6 +119,12 @@ public class CaseAttachmentDto
     public string FileName { get; set; } = string.Empty;
     public string ContentType { get; set; } = string.Empty;
     public DateTime UploadDate { get; set; }
+
+    /// <summary>
+    /// تصنيف المرفق: Display (صورة عرض عامة) أو Evidence (مستند
+    /// إثبات حساس، للمختصين بس). الافتراضي Display للتوافق.
+    /// </summary>
+    public string Kind { get; set; } = "Display";
 
     /// <summary>الصورة الافتراضية اللي بتظهر للحالة من برا.</summary>
     public bool IsDefault { get; set; }

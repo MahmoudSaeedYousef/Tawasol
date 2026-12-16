@@ -1,8 +1,5 @@
 using FluentValidation;
 using MediatR;
-using Tawasol.Application.Common.Exceptions;
-using Tawasol.Application.Common.Models;
-using ValidationException = FluentValidation.ValidationException;
 
 namespace Tawasol.Application.Common.Behaviors;
 
@@ -26,7 +23,11 @@ public class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TReq
 
             if (failures.Any())
             {
-                throw new ValidationException(failures);
+                // استثناء التطبيق نفسه، وهو اللي ExceptionHandlingMiddleware
+                // بيمسكه وبيحوّله 400 بالرسائل العربية. قبل كده كان بيترمي
+                // FluentValidation.ValidationException فبيعدي من الـmiddleware
+                // وبيطلع 500 والمستخدم ما يشوفش سبب الرفض.
+                throw new Tawasol.Application.Common.Exceptions.ValidationException(failures);
             }
         }
 

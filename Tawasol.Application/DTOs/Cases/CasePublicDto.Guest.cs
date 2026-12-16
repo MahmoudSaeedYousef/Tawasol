@@ -44,7 +44,10 @@ public partial record CasePublicDto
 
     private string PublicImageUrl(Guid attachmentId) => $"/c/{Id}/images/{attachmentId}";
 
+    // صورة عامة للزائر: صورة عرض بس. مستند الإثبات (Evidence) عمره
+    // ما يدخل عرض الزائر حتى لو كان صورة أو مختاراً غلافاً قديماً.
     private static bool IsPublicImage(CaseAttachmentDto attachment) =>
-        !string.IsNullOrWhiteSpace(attachment.ContentType)
+        !string.Equals(attachment.Kind, "Evidence", StringComparison.OrdinalIgnoreCase)
+        && !string.IsNullOrWhiteSpace(attachment.ContentType)
         && attachment.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
 }

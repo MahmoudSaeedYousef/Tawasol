@@ -2,13 +2,19 @@ using MediatR;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Common.Settings;
+using Tawasol.Application.Common.Uploads;
+using Tawasol.Application.Features.Cases.Commands.CreateCase;
 using Tawasol.Application.Interfaces.Services;
-using Tawasol.Domain.Entities;
+using Tawasol.Domain.Enums;
+using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 
+// إضافة الحكيم لمرفقات حالة موجودة: صور عرض (هو اللي بيظبط معرض
+// الحالة)، بنوع مكتشف من محتوى الملف، وبحد إجمالي 10 ملفات للحالة،
+// وتنظيف أي ملف اتكتب لو فشل اللي بعده أو الحفظ.
 public class AddCaseAttachmentsCommandHandler(
     ICaseRepository caseRepository,
     IUnitOfWork unitOfWork,
@@ -24,96 +30,72 @@ public class AddCaseAttachmentsCommandHandler(
     {
         var @case = await caseRepository.GetByIdAsync(request.CaseId, ct);
         if (@case == null)
-            return Result<bool>.Failure("Case not found.");
+            return Result<bool>.Failure("الحالة مش موجودة.");
 
-        // التحقق قبل أي كتابة على الديسك: العدد والحجم والنوع.
-        // من غيره، لو ملف اتقبل واللي بعده اترفض، الأول بيفضل على السيرفر
-        // من غير ما يكون مربوط بحاجة (ملف يتيم).
-        if (!TryValidate(request.Files, out var validationError))
-            return Result<bool>.Failure(validationError!);
+        if (request.Files.Count == 0)
+            return Result<bool>.Failure("مفيش ملفات في الطلب.");
+
+        if (request.Files.Count > _uploads.MaxFilesPerRequest)
+            return Result<bool>.Failure($"أقصى عدد ملفات في المرة الواحدة {_uploads.MaxFilesPerRequest}.");
+
+        // حد الحالة الإجمالي: صور العرض ومستندات الإثبات مع بعض 10.
+        if (@case.Attachments.Count + request.Files.Count > CreateCaseCommandValidator.MaxFiles)
+            return Result<bool>.Failure(
+                $"أقصى عدد ملفات للحالة {CreateCaseCommandValidator.MaxFiles} ملفات إجمالاً.");
+
+        if (request.Files.Any(f => string.IsNullOrWhiteSpace(f.FileName)
+            || (f.Stream.CanSeek && f.Stream.Length == 0)))
+            return Result<bool>.Failure("فيه ملف فارغ في المرفقات؛ ارفع ملف سليم أو شيله.");
 
         var addedPaths = new List<string>();
 
-        foreach (var file in request.Files)
+        try
         {
-            
-            var filePath = await fileService.SaveFileAsync(file.Stream, file.FileName, "cases", ct);
-            
-            // Log for debugging
-            Console.WriteLine($">>> Saving attachment for Case: {@case.Id}");
-            
-            @case.AddAttachment(file.FileName, filePath, file.ContentType);
-            addedPaths.Add(filePath);
-        }
-
-        try 
-        {
-            await unitOfWork.SaveChangesAsync(ct);
-
-            foreach (var attachment in @case.Attachments.Where(a => addedPaths.Contains(a.FilePath)))
+            foreach (var file in request.Files)
             {
-                await caseUpdateService.NotifyCaseAttachmentAddedAsync(
-                    @case.Id, attachment.Id, attachment.FilePath, attachment.FileName, attachment.FileType, attachment.UploadDate);
+                // النوع والامتداد من محتوى الملف، مش من العميل
+                var saved = await fileService.SaveSniffedFileAsync(
+                    file.Stream, file.FileName, "cases", ct);
+                addedPaths.Add(saved.Path);
+
+                @case.AddAttachment(file.FileName, saved.Path, saved.ContentType,
+                    CaseAttachmentKind.Display);
             }
 
-            return Result<bool>.Success(true, "Attachments added successfully.");
+            await unitOfWork.SaveChangesAsync(ct);
         }
-        catch (Exception ex)
+        catch (DomainException ex)
         {
-            Console.WriteLine($">>> SAVE ERROR: {ex.Message}");
+            DeleteSavedFiles(addedPaths);
+            return Result<bool>.Failure(UploadErrors.ToArabic(ex));
+        }
+        catch
+        {
+            DeleteSavedFiles(addedPaths);
             throw;
         }
+
+        foreach (var attachment in @case.Attachments.Where(a => addedPaths.Contains(a.FilePath)))
+        {
+            await caseUpdateService.NotifyCaseAttachmentAddedAsync(
+                @case.Id, attachment.Id, attachment.FilePath, attachment.FileName, attachment.FileType, attachment.UploadDate);
+        }
+
+        return Result<bool>.Success(true, "تمت إضافة المرفقات.");
     }
 
-    // حدود الرفع: نفس حدود التخزين (LocalFileService) بس بتتفحص بدري،
-    // قبل ما أي ملف يتكتب، والرسالة بترجع للعميل بالعربي.
-    // العدد والحجم من UploadsOptions، والامتدادات هي نفسها المسموحة في التخزين.
-    private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png", ".pdf" };
-
-    private bool TryValidate(List<FileModel> files, out string? error)
+    private void DeleteSavedFiles(List<string> savedPaths)
     {
-        error = null;
-
-        if (files.Count == 0)
+        foreach (var path in savedPaths)
         {
-            error = "مفيش ملفات في الطلب.";
-            return false;
-        }
-
-        if (files.Count > _uploads.MaxFilesPerRequest)
-        {
-            error = $"أقصى عدد ملفات في المرة الواحدة {_uploads.MaxFilesPerRequest}.";
-            return false;
-        }
-
-        foreach (var file in files)
-        {
-            var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
-            if (!AllowedExtensions.Contains(extension))
+            try
             {
-                error = $"نوع الملف مش مسموح ({extension}). المسموح: jpg و jpeg و png و pdf.";
-                return false;
+                fileService.DeleteFile(path);
             }
-
-            // امتداد pdf لازم يتبعت كـ application/pdf، والصور لازم تكون image/*
-            var contentType = (file.ContentType ?? string.Empty).ToLowerInvariant();
-            var contentTypeAllowed = extension == ".pdf"
-                ? contentType == "application/pdf"
-                : contentType.StartsWith("image/", StringComparison.Ordinal);
-            if (!contentTypeAllowed)
+            catch
             {
-                error = "نوع المحتوى مش مطابق لنوع الملف.";
-                return false;
-            }
-
-            var limit = _uploads.MaxBytesFor(extension);
-            if (file.Stream.CanSeek && file.Stream.Length > limit)
-            {
-                error = UploadsOptions.TooLargeMessage(extension, limit);
-                return false;
+                // التنظيف أحسن جهد: فشله ما يخبيش خطأ الإضافة الأصلي
             }
         }
-
-        return true;
     }
 }

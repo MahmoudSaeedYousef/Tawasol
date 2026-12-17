@@ -182,4 +182,52 @@ public class CaseUpdateServicePrivacyTests
         Assert.All(capture.Groups.Take(1),
             g => Assert.DoesNotContain(g, x => x.StartsWith("public")));
     }
+
+    // أحداث البيانات الحية المنقّاة لازم توصل لمجموعة public: اللي واقف
+    // على الرئيسية أو قائمة الحالات مش منضم لمجموعة حالة بعينها، ومن
+    // غير public أرقام الكروت ما بتتحدّثش لحظيًا عند حد.
+    [Fact]
+    public async Task A_pending_donation_reaches_the_public_group_without_donor_data()
+    {
+        var caseId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDonationPendingCreatedAsync(
+            Guid.NewGuid(), 500, caseId, Guid.NewGuid());
+
+        Assert.Contains("public", capture.Groups[0]);
+        Assert.Contains($"public-case:{caseId}", capture.Groups[0]);
+        Assert.Null(Read(capture.Envelopes[0].Data, "DonorId"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "DonorName"));
+    }
+
+    [Fact]
+    public async Task A_verified_donation_reaches_the_public_group_sanitized()
+    {
+        var caseId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDonationVerifiedAsync(
+            caseId, Guid.NewGuid(), 500, 1500, Guid.NewGuid(), "أحمد محمود", "حالة");
+
+        // النسخة التانية هي المنقّاة، وهي اللي بتروح للعامة
+        Assert.Contains("public", capture.Groups[1]);
+        Assert.Null(Read(capture.Envelopes[1].Data, "DonorId"));
+        Assert.Null(Read(capture.Envelopes[1].Data, "DonorName"));
+        Assert.Equal(1500m, Read(capture.Envelopes[1].Data, "CollectedAmount"));
+    }
+
+    [Fact]
+    public async Task A_surplus_pending_donation_without_a_case_stays_off_public()
+    {
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDonationPendingCreatedAsync(
+            Guid.NewGuid(), 500, null, Guid.NewGuid());
+
+        Assert.DoesNotContain("public", capture.Groups[0]);
+    }
 }

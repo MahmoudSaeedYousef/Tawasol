@@ -30,6 +30,11 @@ namespace Tawasol.Infrastructure.Services
         }
 
         // كل بث بيمر من هنا: بدون Clients.All لما تكون في مجموعات مستهدفة.
+        // أحداث البيانات الحية المنقّاة (مبالغ وحالات من غير بيانات شخصية)
+        // بتروح لمجموعة public كمان: اللي واقف على الرئيسية أو قائمة
+        // الحالات مش منضم لمجموعة حالة بعينها، ومن غير public أرقامه
+        // ما بتتحدّثش لحظيًا. تحديث البيانات مش إشعار، فما بيخضعش
+        // لتفضيلات الإشعارات ولا لمحرك القرار.
         // البث طرفي دايمًا: العملية اتحفظت قبل ما نوصل هنا، ففشل
         // البث يتسجل ويمشي، عمره ما يرجع «فشل» لعملية نجحت فيخلي
         // صاحبها يعيدها. اللي فاته البث بيلاقي الحقيقة لما يفتح.
@@ -100,7 +105,7 @@ namespace Tawasol.Infrastructure.Services
                         ItemName = itemName,
                         Quantity = quantity
                     }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Public);
         }
 
         // إلغاء التعهد: PledgeId بيتبعت للكل عشان الشريط يعرف يمسح/يحدّث الشريط
@@ -133,7 +138,7 @@ namespace Tawasol.Infrastructure.Services
                         ItemName = itemName,
                         Quantity = quantity
                     }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Donation(pledgeId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Donation(pledgeId), RealtimeGroups.Public);
         }
 
         // قبول الحكيم للتعهد: الكمية بتحجز في البند، فكل شاشات الحالة لازم تتحدّث.
@@ -160,7 +165,7 @@ namespace Tawasol.Infrastructure.Services
             await PublishAsync(
                 new CaseEventEnvelope("PledgeAccepted", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, ItemId = itemId, PledgeId = pledgeId, Status = "Verified" }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Donation(pledgeId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Donation(pledgeId), RealtimeGroups.Public);
         }
 
         // رفض التعهد: صاحب التعهد والسبب بتروح للحكيم وللمتعهد نفسه، ومجموعة الحالة
@@ -194,7 +199,7 @@ namespace Tawasol.Infrastructure.Services
                         ItemName = itemName,
                         Quantity = quantity
                     }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.Donation(pledgeId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Donation(pledgeId), RealtimeGroups.Public);
         }
 
         // طابور دفع مجهول لمجموعة الحالة ونسختها العامة والحكيم.
@@ -320,6 +325,8 @@ namespace Tawasol.Infrastructure.Services
             {
                 publicGroups.Add(RealtimeGroups.Case(caseId.Value));
                 publicGroups.Add(RealtimeGroups.PublicCase(caseId.Value));
+                // الرئيسية والقوائم: مبلغ الحالة اتغيّر عند الكل
+                publicGroups.Add(RealtimeGroups.Public);
             }
 
             await PublishAsync(
@@ -341,7 +348,12 @@ namespace Tawasol.Infrastructure.Services
                 donorGroups.ToArray());
 
             var publicGroups = new List<string> { RealtimeGroups.Donation(donationId) };
-            if (caseId.HasValue) publicGroups.Add(RealtimeGroups.Case(caseId.Value));
+            if (caseId.HasValue)
+            {
+                publicGroups.Add(RealtimeGroups.Case(caseId.Value));
+                publicGroups.Add(RealtimeGroups.PublicCase(caseId.Value));
+                publicGroups.Add(RealtimeGroups.Public);
+            }
 
             await PublishAsync(
                 new CaseEventEnvelope("DonationRejected", caseId, DateTime.UtcNow, EnvelopeVersion,
@@ -353,7 +365,14 @@ namespace Tawasol.Infrastructure.Services
         public Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId)
         {
             var groups = new List<string> { RealtimeGroups.Role("Hakim"), RealtimeGroups.Donation(donationId) };
-            if (caseId.HasValue) groups.Add(RealtimeGroups.Case(caseId.Value));
+            if (caseId.HasValue)
+            {
+                groups.Add(RealtimeGroups.Case(caseId.Value));
+                groups.Add(RealtimeGroups.PublicCase(caseId.Value));
+                // التعهدات زادت على الحالة: كروت الرئيسية والقوائم تتحدّث
+                // لحظيًا عند الكل، من غير اسم أو معرّف متبرع في الحدث.
+                groups.Add(RealtimeGroups.Public);
+            }
 
             return PublishAsync(
                 new CaseEventEnvelope("DonationPendingCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
@@ -416,7 +435,7 @@ namespace Tawasol.Infrastructure.Services
             await PublishAsync(
                 new CaseEventEnvelope("DeliveryConfirmed", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, ItemId = itemId, Quantity = quantity, ItemName = itemName }),
-                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Public);
         }
 
         // هوية اترفعت ومستنية مراجعة: الحكيم وصاحبها، معرّف وحالة بس

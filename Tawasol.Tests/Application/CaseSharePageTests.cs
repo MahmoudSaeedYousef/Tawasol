@@ -24,14 +24,28 @@ public class CaseSharePageTests
     {
         var html = CaseSharePage.Render(Info(), "https://wasel.orderly365.top/c/" + CaseId);
 
-        Assert.Contains("wasel://case/11111111-2222-3333-4444-555555555555", html);
-        // التحويل تلقائي وفوري: intent URL لأندرويد والسكيم لغيره،
-        // ومفيش زرار «افتح التطبيق» لأن الصفحة للي ما عندوش التطبيق بس
+        // التحويل تلقائي وفوري: intent URL لأندرويد بيفتح التطبيق لو
+        // متسطب، والـfallback بيودي لصفحة الحالة في الويب لو مش متسطب.
+        // آيفون وديسكتوب بيروحوا لصفحة الويب على طول.
         Assert.Contains(
-            "intent://case/11111111-2222-3333-4444-555555555555#Intent;scheme=wasel;package=com.tawasol.app;end",
+            "intent://case/11111111-2222-3333-4444-555555555555#Intent;scheme=wasel;package=com.tawasol.app;S.browser_fallback_url=",
             html);
+        Assert.Contains(
+            "https://wasel.orderly365.top/cases/11111111-2222-3333-4444-555555555555",
+            html);
+        Assert.Contains("شوف الحالة وتبرّع من الويب", html);
         Assert.DoesNotContain("افتح التطبيق", html);
-        Assert.Contains("نزّله", html);
+    }
+
+    [Fact]
+    public void The_web_case_url_comes_from_the_share_link_origin()
+    {
+        Assert.Equal(
+            "https://wasel.orderly365.top/cases/" + CaseId,
+            CaseSharePage.WebCaseUrl("https://wasel.orderly365.top/c/" + CaseId, CaseId));
+        Assert.Equal(
+            "/cases/" + CaseId,
+            CaseSharePage.WebCaseUrl("not-a-url", CaseId));
     }
 
     [Fact]
@@ -134,10 +148,10 @@ public class CaseSharePageTests
         Assert.Contains(
             "href=\"https://drive.usercontent.google.com/download?id=1AbC_dEf-123&amp;export=download&amp;confirm=t\"",
             withDownload);
-        Assert.Contains("عشان تتبرع للحالة دي من التطبيق", withDownload);
-        Assert.Contains("ثبّته على موبايلك", withDownload);
-        Assert.Contains("دوس على اللينك تاني", withDownload);
-        Assert.DoesNotContain("ثبّته على موبايلك", withoutDownload);
+        // زرار الويب موجود في الحالتين، وزرار التحميل مع رابط التحميل بس
+        Assert.Contains("شوف الحالة وتبرّع من الويب", withDownload);
+        Assert.Contains("شوف الحالة وتبرّع من الويب", withoutDownload);
+        Assert.DoesNotContain("دوس على اللينك تاني", withDownload);
         Assert.DoesNotContain("نزّل التطبيق", withoutDownload);
         Assert.DoesNotContain("drive.google.com", withoutDownload);
     }
@@ -187,7 +201,7 @@ public class CaseSharePageTests
         Assert.Contains("img, svg { max-width: 100%; }", html);
         Assert.Contains("grid-template-columns: repeat(3, minmax(0, 1fr))", html);
         Assert.Contains(".trust-item { min-width: 0;", html);
-        Assert.Contains(".steps li { min-width: 0;", html);
+        Assert.DoesNotContain("class=\"steps\"", html);
     }
 
     [Fact]
@@ -215,4 +229,5 @@ public class CaseSharePageTests
         Assert.DoesNotContain("class=\"village\"", html);
     }
 }
+
 

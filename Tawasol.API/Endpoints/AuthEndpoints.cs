@@ -45,17 +45,31 @@ public static class AuthEndpoints
         .WithName("Login")
         .RequireRateLimiting("auth-login");
 
-        // تجديد الجلسة: النجاح 200 بزوج جديد، والفشل 401 بجسم Result
-        // فيه code ثابت (SESSION_EXPIRED/SESSION_INVALID/SESSION_REVOKED/
+        // تجديد الجلسة: النجاح 200 بزوج جديد، والفشل بجسم Result فيه
+        // code ثابت (SESSION_EXPIRED/SESSION_INVALID/SESSION_REVOKED/
         // SESSION_REUSE_DETECTED/ACCOUNT_SUSPENDED/ACCOUNT_DELETION_PENDING)
-        // عشان العميل يفرّق بين «انتهت» و«اتلغت» من غير تخمين.
-        group.MapPost("/refresh", async ([FromBody] RefreshTokenCommand command, ISender mediator) =>
+        // عشان العميل يفرّق بين «انتهت» و«اتلغت» من غير تخمين، وكلها
+        // 401. الاستثناء ACCOUNT_LOCKED: قفل مؤقت عابر بيرد 429 مع
+        // Retry-After (هيدر وجسم) والجلسة بتفضل حية، فالعميل ما
+        // يمسحش جلسته ولا يخرج صاحبه بسبب محاولات دخول فاشلة.
+        group.MapPost("/refresh", async (
+            [FromBody] RefreshTokenCommand command, ISender mediator, HttpContext http) =>
         {
             var result = await mediator.Send(command);
 
-            return result.IsSuccess
-                ? Results.Ok(result)
-                : Results.Json(result, statusCode: StatusCodes.Status401Unauthorized);
+            if (result.IsSuccess) return Results.Ok(result);
+
+            if (result.Code == SessionErrorCodes.AccountLocked)
+            {
+                if (result.RetryAfterSeconds is { } retryAfterSeconds)
+                    http.Response.Headers.RetryAfter =
+                        Math.Max(1, retryAfterSeconds).ToString();
+
+                return Results.Json(
+                    result, statusCode: StatusCodes.Status429TooManyRequests);
+            }
+
+            return Results.Json(result, statusCode: StatusCodes.Status401Unauthorized);
         })
         .WithName("RefreshToken")
         .RequireRateLimiting("auth-refresh");

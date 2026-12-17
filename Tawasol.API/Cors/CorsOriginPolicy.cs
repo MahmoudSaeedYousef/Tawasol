@@ -40,8 +40,10 @@ public static class CorsOriginPolicy
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
             return false;
 
-        return string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase)
-            || uri.Host == "127.0.0.1"
-            || uri.Host == "::1";
+        // Uri.Host بيرجع عنوان IPv6 بالأقواس: [::1]
+        var host = uri.Host.Trim('[', ']');
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || host == "127.0.0.1"
+            || host == "::1";
     }
 }

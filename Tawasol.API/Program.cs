@@ -12,6 +12,7 @@ using Microsoft.OpenApi.Models;
 using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.MSSqlServer;
+using Tawasol.API.Cors;
 using Tawasol.API.Endpoints;
 using Tawasol.API.Health;
 using Tawasol.API.Middleware;
@@ -512,23 +513,22 @@ static RateLimitPartition<string> DonationRateLimitPolicy(
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database");
 
-// CORS: الأصول المسموحة من Cors:AllowedOrigins. في Development فقط، لو القائمة فارغة، يُسمح بأي أصل.
-// خارج Development والقائمة فارغة: لا يُسمح بأي أصل متصفح (تطبيق الموبايل لا يتأثر بـ CORS).
+// CORS: الأصول المضبوطة في Cors:AllowedOrigins (دومين الإنتاج في appsettings.json،
+// وتتغيّر على السيرفر بـCors__AllowedOrigins__0 في wasel.env) مطابقة تامة، زائد
+// localhost و127.0.0.1 و::1 بأي بورت دايمًا عشان تطوير الويب المحلي يكلم API
+// الإنتاج من غير ما يتحجب. في Development فقط، لو القائمة فارغة، يُسمح بأي أصل.
+// السياسة عامة بـUseCors تحت، فبتشمل الـAPI وSignalR negotiate والـhub.
+// AllowAnyHeader بيغطي Authorization وX-Device-Id وأي header مخصص من الموبايل.
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+var allowAnyOriginInDevelopment = allowedOrigins.Length == 0 && builder.Environment.IsDevelopment();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Default", policy =>
     {
-        policy.AllowAnyMethod().AllowAnyHeader();
-
-        if (allowedOrigins.Length > 0)
-        {
-            policy.WithOrigins(allowedOrigins).AllowCredentials(); // SignalR يحتاج بيانات الاعتماد
-        }
-        else if (builder.Environment.IsDevelopment())
-        {
-            policy.SetIsOriginAllowed(_ => true).AllowCredentials();
-        }
+        policy.AllowAnyMethod().AllowAnyHeader()
+            .SetIsOriginAllowed(origin =>
+                allowAnyOriginInDevelopment || CorsOriginPolicy.IsAllowed(origin, allowedOrigins))
+            .AllowCredentials(); // SignalR يحتاج بيانات الاعتماد
     });
 });
 

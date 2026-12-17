@@ -91,16 +91,64 @@ public class RefreshTokenAccountStateTests
         Assert.Equal(SessionErrorCodes.SessionReuseDetected, refresh.Code);
     }
 
+    // القفل المؤقت عطل عابر مش إلغاء جلسة: الكود ACCOUNT_LOCKED
+    // (والـendpoint بيحوّله 429 مع Retry-After)، والعائلة بتفضل حية
+    // من غير أي إبطال أو حذف، وبعد انتهاء القفل نفس الرمز بيجدّد.
     [Fact]
-    public async Task A_locked_out_account_cannot_refresh()
+    public async Task A_locked_out_account_gets_ACCOUNT_LOCKED_and_keeps_its_session()
     {
         await using var h = new RefreshSessionHarness();
         var login = await h.LoginAsync("device-A");
+        var familyId = (await h.FindTokenAsync(login.RefreshToken))!.FamilyId!.Value;
+
         h.LockedOut = true;
+        h.User.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15);
 
         var refresh = await h.Service.RefreshTokenAsync(null, login.RefreshToken, "device-A");
 
         Assert.False(refresh.IsSuccess);
-        Assert.Equal(SessionErrorCodes.SessionRevoked, refresh.Code);
+        Assert.Equal("ACCOUNT_LOCKED", refresh.Code);
+        Assert.Equal(SessionErrorCodes.AccountLocked, refresh.Code);
+        Assert.NotEqual(SessionErrorCodes.SessionRevoked, refresh.Code);
+
+        // Retry-After حقيقي من نهاية القفل: حوالي 15 دقيقة
+        Assert.NotNull(refresh.RetryAfterSeconds);
+        Assert.InRange(refresh.RetryAfterSeconds!.Value, 14 * 60, 15 * 60);
+
+        // الجلسة ما اتبطلتش ولا اتمسحت: صف واحد حي زي ما هو
+        var rows = await h.FamilyTokensAsync(familyId);
+        Assert.Single(rows);
+        Assert.All(rows, t => Assert.Null(t.RevokedAt));
+        Assert.All(rows, t => Assert.Null(t.RevokedReason));
+        Assert.Equal(1, await h.LiveCountAsync(familyId));
+
+        // القفل خلص: نفس الرمز اللي اترفض مؤقتاً بيجدّد ويدوّر عادي
+        h.LockedOut = false;
+        h.User.LockoutEnd = null;
+
+        var afterLockout = await h.Service.RefreshTokenAsync(null, login.RefreshToken, "device-A");
+
+        Assert.True(afterLockout.IsSuccess);
+        Assert.NotEqual(login.RefreshToken, afterLockout.Data!.RefreshToken);
+        Assert.Equal(1, await h.LiveCountAsync(familyId));
+    }
+
+    [Fact]
+    public async Task A_locked_out_account_without_a_lockout_end_still_keeps_its_session()
+    {
+        await using var h = new RefreshSessionHarness();
+        var login = await h.LoginAsync("device-A");
+        var familyId = (await h.FindTokenAsync(login.RefreshToken))!.FamilyId!.Value;
+
+        // قفل من غير وقت نهاية متاح: لسه عطل مؤقت، بس من غير Retry-After
+        h.LockedOut = true;
+        h.User.LockoutEnd = null;
+
+        var refresh = await h.Service.RefreshTokenAsync(null, login.RefreshToken, "device-A");
+
+        Assert.False(refresh.IsSuccess);
+        Assert.Equal(SessionErrorCodes.AccountLocked, refresh.Code);
+        Assert.Null(refresh.RetryAfterSeconds);
+        Assert.Equal(1, await h.LiveCountAsync(familyId));
     }
 }

@@ -24,7 +24,7 @@ public record CaseShareImageInfo(
 
 // صفحة HTML واحدة بتتولد من الكود، من غير أي ملف ستاتيك ولا مكتبة.
 // هدفها إن لينك الحالة اللي بيتبعت على واتساب يبان محترم، ويفتح تطبيق واصل
-// على الحالة نفسها، ولو التطبيق مش متسطب يقول للمستخدم ينزّله.
+// على الحالة نفسها، ولو التطبيق مش متسطب يقع على صفحة الحالة في الويب.
 // الشكل فاتح بروح التطبيق (المعاينة المعتمدة): الحالة في المقدمة بصورتها
 // والمتبقي هو الرقم البارز، وبعدها عناصر الثقة وزرار التحميل والخطوات.
 public static class CaseSharePage
@@ -37,6 +37,14 @@ public static class CaseSharePage
     public const int PreviewDescriptionMaxLength = 120;
 
     public static string DeepLink(Guid caseId) => $"{AppScheme}://case/{caseId:D}";
+
+    // صفحة الحالة على الويب: اللي ما عندوش التطبيق بيقع عليها بدل صفحة
+    // التحميل، فيشوف الحالة ويتبرع من المتصفح على طول. بتتبني من أصل
+    // رابط المشاركة نفسه فتفضل صح ورا الوكيل العكسي وعلى أي دومين.
+    public static string WebCaseUrl(string pageUrl, Guid caseId) =>
+        Uri.TryCreate(pageUrl, UriKind.Absolute, out var uri)
+            ? $"{uri.Scheme}://{uri.Authority}/cases/{caseId:D}"
+            : $"/cases/{caseId:D}";
 
     // رابط تحميل التطبيق مباشرة من Google Drive من غير ما المستخدم يعدي على صفحة Drive.
     // المعرّف بييجي من الإعدادات AppDownload:GoogleDriveFileId (أو متغير البيئة
@@ -71,7 +79,7 @@ public static class CaseSharePage
         var target = info.TargetAmount.ToString("N0", CultureInfo.InvariantCulture);
         var remaining = Math.Max(0m, info.TargetAmount - info.CollectedAmount);
         var remainingText = remaining.ToString("N0", CultureInfo.InvariantCulture);
-        var deepLink = DeepLink(info.Id);
+        var webCaseUrl = WebCaseUrl(pageUrl, info.Id);
 
         // معاينة واتساب/فيسبوك: سطر قصير بيحرّك الناس + التقدم والمتبقي، في حدود ١٢٠ حرف
         var preview = HtmlEncode(ShareDescription(info));
@@ -93,25 +101,22 @@ public static class CaseSharePage
         // زرار التحميل بيظهر بس لو رابط التحميل مضبوط في الإعدادات،
         // فمفيش زرار بلينك مكسور قبل أول رفع للـAPK. الخطوات معاه بس،
         // لأنها بتشرح التحميل والتثبيت والرجوع لنفس اللينك.
+        // زرار الويب هو الأساسي: اللي ما عندوش التطبيق يكمل من المتصفح
+        // على طول. زرار التحميل بعده وبيظهر بس لو رابط التحميل مضبوط،
+        // فمفيش زرار بلينك مكسور قبل أول رفع للـAPK.
         var downloadBlock = string.IsNullOrWhiteSpace(downloadUrl)
-            ? "<p class=\"hint\" id=\"hint\">لو التطبيق مش متسطب، نزّله الأول وبعدين افتح اللينك تاني.</p>"
+            ? $"""
+              <a class="download" href="{HtmlEncode(webCaseUrl)}">شوف الحالة وتبرّع من الويب</a>
+              <p class="hint" id="hint">لو التطبيق متسطب هيفتح على الحالة، ولو مش متسطب هتكمل من الويب.</p>
+              """
             : $"""
-              <a class="download" href="{HtmlEncode(downloadUrl)}">
+              <a class="download" href="{HtmlEncode(webCaseUrl)}">شوف الحالة وتبرّع من الويب</a>
+              <a class="download download-secondary" href="{HtmlEncode(downloadUrl)}">
                 <svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6 10 6 6 6-6"/><path d="M4 21h16"/></svg>
                 نزّل التطبيق
               </a>
-              <p class="hint" id="hint">عشان تتبرع للحالة دي من التطبيق</p>
-              <ol class="steps">
-                <li><span class="step-number">١</span>نزّل التطبيق</li>
-                <li><span class="step-number">٢</span>ثبّته على موبايلك</li>
-                <li><span class="step-number">٣</span>دوس على اللينك تاني</li>
-              </ol>
-              <p class="steps-note">هتوصل للحالة على طول</p>
+              <p class="hint" id="hint">لو التطبيق متسطب هيفتح على الحالة، ولو مش متسطب هتكمل من الويب أو تنزّل التطبيق.</p>
               """;
-        var hintAfterTimeout = string.IsNullOrWhiteSpace(downloadUrl)
-            ? "لو التطبيق متسطب عندك هيفتح على الحالة على طول."
-            : "ما عندكش التطبيق؟ نزّله من زرار «نزّل التطبيق» وثبّته وبعدين افتح اللينك ده تاني عشان توصل للحالة.";
-
         var descriptionBlock = description.Length > 0
             ? $"<p class=\"desc\">{HtmlEncode(description)}</p>"
             : string.Empty;
@@ -187,13 +192,11 @@ h1 { font-size: 25px; font-weight: 800; line-height: 1.55; margin: 22px 0 6px; c
 .download { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; padding: 17px;
   border-radius: 18px; font-size: 21px; font-weight: 800; text-decoration: none; color: #ffffff;
   background: linear-gradient(180deg, #2b83e6, #1663c7); box-shadow: 0 12px 26px rgba(22, 99, 199, .30); }
+.download + .download { margin-top: 12px; }
+.download-secondary { background: #eef5fc; color: #1663c7; box-shadow: none; border: 2px solid #bcd8f5; }
 .download-icon { width: 26px; height: 26px; flex: none; }
 .hint { text-align: center; font-size: 15px; font-weight: 700; color: #52708f; margin: 14px 0 0; line-height: 1.9; }
-.steps { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; margin: 22px 0 8px; }
-.steps li { min-width: 0; text-align: center; font-size: 15px; font-weight: 800; color: #1d4e79; line-height: 1.7; }
-.step-number { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; margin: 0 auto 8px;
   border: 2.5px solid #f0b429; border-radius: 50%; color: #c07f0a; font-size: 19px; font-weight: 800; background: #ffffff; }
-.steps-note { text-align: center; font-size: 15px; font-weight: 700; color: #52708f; margin: 0 0 26px; }
 footer { text-align: center; font-size: 14px; font-weight: 700; color: #7b97b1; }
 </style>
 </head>
@@ -231,16 +234,27 @@ footer { text-align: center; font-size: 14px; font-weight: 700; color: #7b97b1; 
 <script>
 (function () {
   // اللي عنده التطبيق يتحول على طول على تفاصيل الحالة من غير ما يشوف الصفحة.
-  // أندرويد: intent URL بيفتح التطبيق مباشرة وبيعدّي متصفحات فيسبوك وواتساب
-  // الداخلية اللي بتمنع السكيم العادي من غير دوسة. غير كده السكيم نفسه.
-  // لو التطبيق مش متسطب التحويل بيفشل في صمت والصفحة تفضل بزرار التحميل.
-  var deepLink = "{{deepLink}}";
-  var hint = document.getElementById("hint");
-  setTimeout(function () { hint.textContent = "{{hintAfterTimeout}}"; }, 2500);
+  // اللي ما عندوش بيقع على صفحة الحالة في الويب بدل صفحة التحميل،
+  // فيشوف الحالة ويتبرع من المتصفح، وزر تحميل التطبيق ظاهر هناك.
+  // معاينة واتساب/فيسبوك ما بتتأثرش: الزواحف ما بتشغّلش جافاسكريبت
+  // وبتقرا وسوم og من الصفحة دي زي ما هي.
+  var webCaseUrl = "{{webCaseUrl}}";
   if (/Android/i.test(navigator.userAgent)) {
-    window.location.href = "intent://case/{{info.Id:D}}#Intent;scheme=wasel;package=com.tawasol.app;end";
+    // intent URL بيفتح التطبيق مباشرة وبيعدّي متصفحات فيسبوك وواتساب
+    // الداخلية، وbrowser_fallback_url بيودي لصفحة الويب لو التطبيق
+    // مش متسطب. المتصفحات الداخلية اللي بتتجاهل الـfallback بيغطيها
+    // المؤقّت: لو الصفحة لسه ظاهرة بعد مهلة قصيرة يبقى التطبيق ما فتحش.
+    var timer = setTimeout(function () {
+      if (document.visibilityState === "visible") window.location.replace(webCaseUrl);
+    }, 1800);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") clearTimeout(timer);
+    });
+    window.location.href = "intent://case/{{info.Id:D}}#Intent;scheme=wasel;package=com.tawasol.app;S.browser_fallback_url=" + encodeURIComponent(webCaseUrl) + ";end";
   } else {
-    window.location.href = deepLink;
+    // آيفون وديسكتوب: مفيش تطبيق يفتح، فعلى صفحة الويب على طول
+    // بدل محاولة سكيم بتطلع رسالة خطأ في سفاري.
+    window.location.replace(webCaseUrl);
   }
 })();
 </script>
@@ -479,4 +493,6 @@ p { font-size: 15px; font-weight: 500; line-height: 1.9; color: #52708f; margin:
 
     private static string HtmlEncode(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
 }
+
+
 

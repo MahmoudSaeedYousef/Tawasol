@@ -42,27 +42,30 @@ jobs:
       - name: 1) Checkout code
         uses: actions/checkout@v4
 
-      - name: 2) Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - name: 2) Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
 
-      - name: 3) Build Docker image
+      # بننقل ناتج الـpublish بس، مش الصورة كاملة: طبقة الأساس
+      # (aspnet) موجودة على السيرفر أصلًا، ونقلها كل مرة هو اللي
+      # خلّى خطوة النسخ تاخد 23 دقيقة لما الشبكة بطّأت.
+      - name: 3) Publish API
         run: |
-          docker build -t ${{ env.IMAGE_NAME }}:latest -t ${{ env.IMAGE_NAME }}:${{ github.sha }} -f Dockerfile .
+          dotnet publish Tawasol.API/Tawasol.API.csproj -c Release -o publish /p:UseAppHost=false
+          tar -czf wasel-publish.tar.gz publish
+          ls -lh wasel-publish.tar.gz
 
-      - name: 4) Save Docker image
-        run: |
-          docker save ${{ env.IMAGE_NAME }}:latest | gzip > wasel-api.tar.gz
-
-      - name: 5) Copy image and compose file to server
+      - name: 4) Copy publish output and compose file to server
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           password: ${{ secrets.SSH_PASSWORD }}
-          source: "wasel-api.tar.gz,compose.yaml"
+          source: "wasel-publish.tar.gz,compose.yaml"
           target: "/root/wasel"
 
-      - name: 6) Deploy on server
+      - name: 5) Deploy on server
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SSH_HOST }}
@@ -76,8 +79,24 @@ jobs:
               docker tag wasel-api:latest wasel-api:previous
             fi
 
-            docker load < wasel-api.tar.gz || exit 1
-            rm -f wasel-api.tar.gz
+            # الصورة النهائية بتتبني على السيرفر من طبقة الأساس الموجودة
+            # عنده، فوقها ناتج الـpublish اللي وصل بس.
+            rm -rf publish-next
+            mkdir publish-next
+            tar -xzf wasel-publish.tar.gz -C publish-next || exit 1
+            rm -f wasel-publish.tar.gz
+            cat > publish-next/Dockerfile.runtime <<'EOF'
+            FROM mcr.microsoft.com/dotnet/aspnet:10.0
+            WORKDIR /app
+            ENV ASPNETCORE_URLS=http://+:8080 ASPNETCORE_ENVIRONMENT=Production DOTNET_EnableDiagnostics=0
+            EXPOSE 8080
+            COPY publish/ ./
+            ENTRYPOINT ["dotnet", "Tawasol.API.dll"]
+            EOF
+            docker build -t wasel-api:next -f publish-next/Dockerfile.runtime publish-next || exit 1
+            rm -rf publish-next
+            docker tag wasel-api:next wasel-api:latest
+            docker rmi wasel-api:next >/dev/null 2>&1 || true
 
             # نفس شبكة قاعدة البيانات اللي فيها orderly-sqlserver
             DB_NETWORK=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' orderly-sqlserver)

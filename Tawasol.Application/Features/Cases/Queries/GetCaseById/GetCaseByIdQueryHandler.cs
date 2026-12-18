@@ -19,19 +19,17 @@ public class GetCaseByIdQueryHandler(ICaseRepository caseRepository, IUserReposi
         if (@case == null)
             throw new NotFoundException("Case", request.Id);
 
-        // الحالة الموقوفة عن النشر مش موجودة لغير الحكيم (404 مش 403)
-        if (!@case.IsPublished && !CaseAccess.IsHakim(request.ViewerRole))
-            throw new NotFoundException("Case", request.Id);
-
-        // الحالة المستنية تأكيد هوية صاحبها: بتظهر لصاحبها وللحكيم بس، والباقي 404
-        if (@case.IsAwaitingIdentity
-            && !CaseAccess.IsHakim(request.ViewerRole)
-            && !(request.ViewerId.HasValue && @case.CreatedBy == request.ViewerId.Value))
-            throw new NotFoundException("Case", request.Id);
-
-        // الحالة غير المنشورة متاحة للحكيم، وللباحث في نطاقه، ولصاحبها بس
+        // قاعدة واحدة للرؤية (CaseAccess.CanView): الموقوفة عن النشر
+        // والمعلّقة على تأكيد الهوية مش موجودتين لغير المختصين (404 مش
+        // 403)، والباحث يشوف حالة البحث المطلوب منه حتى لو معلّقة على
+        // الهوية أو علم النشر مقفول، عشان يقدر يفتحها من «مهامي».
         if (!CaseAccess.CanView(@case, request.ViewerId, request.ViewerRole))
+        {
+            if (@case.IsAwaitingIdentity || !@case.IsPublished)
+                throw new NotFoundException("Case", request.Id);
+
             return Result<CaseResponseDto>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بالوصول لهذه الحالة.");
+        }
             
         var response = mapper.Map<CaseResponseDto>(@case);
         response.IsAwaitingIdentity = @case.IsAwaitingIdentity;

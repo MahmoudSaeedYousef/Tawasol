@@ -126,10 +126,10 @@ namespace Tawasol.Infrastructure.Hubs
         private IEnumerable<string> Roles() =>
             Context.User?.FindAll(ClaimTypes.Role).Select(c => c.Value) ?? Enumerable.Empty<string>();
 
-        // نفس قواعد قراءة الحالة بالظبط: الموقوفة عن النشر للحكيم بس،
-        // والمستنية تأكيد هوية لصاحبها والحكيم، والباحث في نطاقه بس.
-        // قبل كده أي مسجل كان ينضم لمجموعة أي حالة منشورة حتى لو موقوفة
-        // عن النشر أو مستنية هوية، فيوصله أحداثها لحظياً.
+        // نفس قواعد قراءة الحالة بالظبط من CaseAccess.CanView (الموقوفة
+        // عن النشر والمعلّقة على الهوية محجوبتين عن غير المختصين، والباحث
+        // في نطاقه). قبل كده أي مسجل كان ينضم لمجموعة أي حالة منشورة حتى
+        // لو موقوفة عن النشر أو مستنية هوية، فيوصله أحداثها لحظياً.
         private bool CanView(Case @case)
         {
             var role = Context.User?.IsInRole(CaseAccess.HakimRole) == true ? CaseAccess.HakimRole
@@ -137,7 +137,6 @@ namespace Tawasol.Infrastructure.Hubs
                 : null;
             Guid? userId = Guid.TryParse(Context.UserIdentifier, out var parsed) ? parsed : null;
 
-            if (!@case.IsPublished && !CaseAccess.IsHakim(role)) return false;
             return CaseAccess.CanView(@case, userId, role);
         }
     }

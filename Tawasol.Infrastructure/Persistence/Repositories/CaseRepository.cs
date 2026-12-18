@@ -273,15 +273,21 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
             var researchStatuses = CaseAccess.ResearchStatuses.ToList();
             var isResearcher = CaseAccess.IsResearcher(viewerRole);
 
-            // الحالة الموقوفة عن النشر مش بتظهر لحد غير الحكيم
+            // إيقاف النشر بيخفي الحالة عن الناس بس: صاحبها والباحث في
+            // مراحل البحث يفضلوا شايفينها في قوائمهم. قبل كده IsPublished
+            // كانت بوابة على الكل، فأي حالة بحث علمها مقفول تظهر عند
+            // الحكيم وتختفي من «مهامي» الباحث.
             query = query.Where(c =>
-                c.IsPublished
-                && (publicStatuses.Contains(c.Status)
-                    || c.CreatedBy == viewerId
-                    || (isResearcher && researchStatuses.Contains(c.Status))));
+                (c.IsPublished && publicStatuses.Contains(c.Status))
+                || c.CreatedBy == viewerId
+                || (isResearcher && researchStatuses.Contains(c.Status)));
 
-            // الحالة المستنية تأكيد هوية صاحبها: صاحبها بس اللي بيشوفها في القايمة
-            query = query.Where(c => !c.IsAwaitingIdentity || c.CreatedBy == viewerId);
+            // الحالة المستنية تأكيد هوية صاحبها: صاحبها بس، إلا لو الحكيم
+            // طلب بحثها (NeedsResearch) فالباحث يشوفها في مهامه — نفس
+            // قاعدة CaseAccess.CanView بالظبط.
+            query = query.Where(c => !c.IsAwaitingIdentity
+                || c.CreatedBy == viewerId
+                || (isResearcher && c.Status == CaseStatus.NeedsResearch));
         }
     
         if (isUrgent.HasValue && isUrgent.Value)

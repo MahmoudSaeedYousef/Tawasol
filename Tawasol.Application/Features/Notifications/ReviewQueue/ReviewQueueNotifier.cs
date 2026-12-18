@@ -173,8 +173,11 @@ public class ReviewQueueNotifier(
 
     private async Task<ReviewQueueSnapshot> BuildResearcherSnapshotAsync(CancellationToken ct)
     {
+        // طلب البحث تكليف صريح من الحكيم: المعلّقة على تأكيد الهوية
+        // بتتحسب هنا زي ما بتظهر في «مهامي»، وإلا العداد يقول صفر
+        // والحالات موجودة في القايمة.
         var researchRequests = (await caseRepository.GetCasesByStatusAsync(CaseStatus.NeedsResearch, ct))
-            .Where(c => !c.IsAwaitingIdentity).ToList();
+            .ToList();
 
         return new ReviewQueueSnapshot(new[]
         {

@@ -51,6 +51,37 @@ public class CaseQueryRulesTests
     }
 
     [Fact]
+    public async Task Research_requested_cases_reach_the_researcher_list_like_the_hakim_queue()
+    {
+        await using var context = NewContext();
+
+        // حالة بحث مطلوب عادية، وواحدة معلّقة على تأكيد هوية صاحبها:
+        // الحكيم شايف الاتنين في «قيد البحث»، فلازم الباحث يشوفهم في
+        // «مهامي» (نفس الاستعلام بفلتر NeedsResearch).
+        var requested = new Case("مطلوب بحثها", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
+        requested.TransitionTo(CaseStatus.NeedsResearch);
+
+        var requestedButHeld = new Case("معلّقة على الهوية", "وصف", null, 100m, CaseItemType.Monetary, Guid.NewGuid());
+        requestedButHeld.TransitionTo(CaseStatus.NeedsResearch);
+        requestedButHeld.HoldForIdentity();
+
+        context.Cases.AddRange(requested, requestedButHeld);
+        await context.SaveChangesAsync();
+
+        var repository = new CaseRepository(context);
+        var researcherId = Guid.NewGuid();
+
+        var researcherList = await repository.GetCasesPagedAsync(
+            [CaseStatus.NeedsResearch], null, null, null, 1, 20, null, researcherId, "Researcher");
+
+        var publicList = await repository.GetCasesPagedAsync(
+            [CaseStatus.NeedsResearch], null, null, null, 1, 20, null, Guid.NewGuid(), "GeneralUser");
+
+        Assert.Equal(2, researcherList.TotalCount);
+        Assert.Equal(0, publicList.TotalCount);
+    }
+
+    [Fact]
     public async Task Village_stats_count_only_published_cases_and_their_items()
     {
         await using var context = NewContext();

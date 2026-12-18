@@ -63,8 +63,20 @@ public static class CaseAccess
         if (userId.HasValue && @case.CreatedBy == userId.Value) return true;
 
         // الحالة اللي صاحبها لسه هويته ما اتأكدتش: صاحبها والحكيم بس، حتى لو
-        // حالتها Published. القاعدة دي قبل فحص المرحلة عشان ماتتسرّبش لأي حد.
-        if (@case.IsAwaitingIdentity) return false;
+        // حالتها Published. الاستثناء الوحيد: الحكيم طلب بحثها صراحة
+        // (NeedsResearch) — ده تكليف للباحثين، فلو فضلت محجوبة عنهم تبقى
+        // ظاهرة عند الحكيم في «قيد البحث» و«مهامي» عند الباحث فاضية على طول.
+        // قبل طلب البحث وبعده (Pending/Published) الحجب زي ما هو.
+        if (@case.IsAwaitingIdentity
+            && !(IsResearcher(role) && @case.Status == CaseStatus.NeedsResearch))
+            return false;
+
+        // إيقاف النشر بيخفي الحالة عن الناس، مش عن شغل البحث: الباحث في
+        // مراحل البحث يشوفها، وغيره (حتى باحث مالوش علاقة بحالة منشورة
+        // موقوفة) لأ. صاحبها والحكيم اتفحصوا فوق.
+        if (!@case.IsPublished
+            && !(IsResearcher(role) && ResearchStatuses.Contains(@case.Status)))
+            return false;
 
         if (PublicStatuses.Contains(@case.Status)) return true;
         if (!IsResearcher(role)) return false;

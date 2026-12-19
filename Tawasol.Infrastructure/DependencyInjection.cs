@@ -51,7 +51,8 @@ public static class DependencyInjection
         services.AddIdentity<User, IdentityRole<Guid>>(options =>
             {
                 options.Password.RequireDigit = false;
-                options.Password.RequiredLength = 8;
+                // قرار محمود: 6 أرقام/حروف كفاية، من غير اشتراط أرقام أو حروف كبيرة أو رموز.
+                options.Password.RequiredLength = 6;
 
                 // قفل الحساب: 5 محاولات خاطئة ثم 15 دقيقة
                 options.Lockout.AllowedForNewUsers = true;

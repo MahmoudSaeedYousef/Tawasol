@@ -19,14 +19,14 @@ public class RateLimitPolicyRegistrationTests
         var required = Directory
             .GetFiles(apiDir, "*.cs", SearchOption.AllDirectories)
             .SelectMany(file => Regex.Matches(
-                File.ReadAllText(file), """RequireRateLimiting\("([^"]+)"\)"""))
+                File.ReadAllText(file), @"RequireRateLimiting\(""([^""]+)""\)"))
             .Select(match => match.Groups[1].Value)
             .Distinct()
             .OrderBy(name => name)
             .ToList();
 
         var program = File.ReadAllText(Path.Combine(apiDir, "Program.cs"));
-        var registered = Regex.Matches(program, """AddPolicy\("([^"]+)\"""")
+        var registered = Regex.Matches(program, @"AddPolicy\(""([^""]+)""")
             .Select(match => match.Groups[1].Value)
             .ToHashSet();
 

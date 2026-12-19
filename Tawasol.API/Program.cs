@@ -716,6 +716,7 @@ app.MapAdminEndpoints();
 app.MapFileEndpoints();
 app.MapSettingsEndpoints();
 app.MapPublicAppSettingEndpoints();
+app.MapAppReleaseEndpoints();
 app.MapNotificationEndpoints();
 app.MapAppDownloadEndpoints();
 app.MapCaseShareEndpoints();

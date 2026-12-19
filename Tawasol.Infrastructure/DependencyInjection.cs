@@ -101,6 +101,9 @@ public static class DependencyInjection
         // طرق التحويل اللي بتظهر في «كيف يعمل واصل»: بتتعدّل من لوحة الإدارة
         services.AddScoped<ITransferMethodRepository, TransferMethodRepository>();
 
+        // بيان إصدار التطبيق وسجل تدقيقه وعدّ نسخ العملاء المجهول
+        services.AddScoped<IAppReleaseRepository, AppReleaseRepository>();
+
         // مكان واحد لإضافة النقاط وتسجيل حركتها
         services.AddScoped<IPointsService, PointsService>();
 

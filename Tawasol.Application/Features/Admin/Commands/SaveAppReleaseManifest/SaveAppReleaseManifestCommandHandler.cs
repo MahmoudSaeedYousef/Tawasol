@@ -19,6 +19,19 @@ public class SaveAppReleaseManifestCommandHandler(IAppReleaseRepository reposito
         if (error is not null)
             return Result<AppReleaseManifestDto>.Failure(error, "تحقق من بيانات البيان");
 
+        // اعتماد خدمة CI صلاحيته تفعيل بيان موقّع بس: لا مسودة
+        // بلا توقيع، ولا إيقاف من مسار النشر — الإيقاف والتدرج
+        // قرار الحكيم من الإدارة.
+        var viaCiPublish = request.ActorSource == ManifestPublishToken.CiActorSource;
+        if (viaCiPublish && (data.Signature is null || data.KeyId is null))
+            return Result<AppReleaseManifestDto>.Failure(
+                "اعتماد نشر CI بيحفظ بيانًا موقّعًا بس، بمعرّف مفتاحه.",
+                "تحقق من بيانات البيان");
+        if (viaCiPublish && data.Paused)
+            return Result<AppReleaseManifestDto>.Failure(
+                "اعتماد نشر CI ما بيوقفش بيانًا؛ الإيقاف من إدارة الحكيم.",
+                "تحقق من بيانات البيان");
+
         var existing = await repository.GetAsync(data.Channel, data.Platform, ct);
         string? beforeJson = existing is null
             ? null
@@ -55,6 +68,11 @@ public class SaveAppReleaseManifestCommandHandler(IAppReleaseRepository reposito
             manifest = existing;
             manifest.Replace(data, request.ActorId);
         }
+
+        // حفظ CI بيتسجل بفعله المميز وفاعله المعروف، فالتدقيق
+        // يقول مين فعّل البيان بالضبط: الحكيم ولا أكشن النشر.
+        if (viaCiPublish)
+            action += "ByCiPublish";
 
         var dto = AppReleaseManifestMapping.ToDto(manifest);
         await repository.AddChangeLogAsync(new AppReleaseManifestChangeLog(

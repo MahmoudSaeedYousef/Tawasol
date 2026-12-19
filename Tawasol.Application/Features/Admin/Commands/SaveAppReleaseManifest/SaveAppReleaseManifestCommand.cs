@@ -36,4 +36,7 @@ public record SaveAppReleaseManifestCommand(
     string? KeyId,
     bool Paused,
     string Reason,
-    Guid ActorId) : IRequest<Result<AppReleaseManifestDto>>;
+    Guid ActorId,
+    // مصدر الحفظ لو مش الحكيم بنفسه: اعتماد خدمة CI المقيّد
+    // بيحفظ بيانًا موقّعًا بس، وبيتسجل في التدقيق بمصدره المعروف.
+    string? ActorSource = null) : IRequest<Result<AppReleaseManifestDto>>;

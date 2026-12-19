@@ -112,7 +112,7 @@ public class DonationConfirmationExpiryJob(
     {
         var ct = CancellationToken.None;
         var caseTitle = await CaseTitleAsync(donation, ct);
-        var hakims = await userRepository.GetByRoleAsync("Hakim", ct);
+        var hakims = await userRepository.GetByRoleAsync("Hakim", ct) ?? [];
 
         foreach (var hakim in hakims.Where(h => h.IsActive))
         {

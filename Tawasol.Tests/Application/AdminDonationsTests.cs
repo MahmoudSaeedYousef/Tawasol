@@ -209,7 +209,7 @@ public class AdminDonationsTests
         verifiedZakat.Verify();
         var pendingFeeding = Financial(donor.Id, 200m, DonationPurpose.Feeding, "ABCD34", day.AddHours(2));
         var rejectedSadaqa = Financial(donor.Id, 999m, DonationPurpose.Sadaqa, "EFGH56", day.AddHours(3));
-        rejectedSadaqa.Reject();
+        rejectedSadaqa.Reject("سبب الرفض");
 
         var handler = BuildHandler(
             [pendingZakat, verifiedZakat, pendingFeeding, rejectedSadaqa], [donor]);

@@ -81,7 +81,13 @@ public class GetPendingDonationsQueryHandler(
                 Outcome = DonationQueueConversion.OutcomeFor(donation),
                 TransferMethodNumber = donation.TransferMethodNumber,
                 TransferMethodRecipientName = donation.TransferMethodRecipientName,
-                TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction
+                TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction,
+                IsSuspended = donation.IsSuspended,
+                SuspensionReason = donation.SuspensionReason,
+                SuspendedAtUtc = donation.SuspendedAtUtc,
+                CompletionDeadlineUtc = donation.CompletionDeadlineUtc,
+                IsSuspensionOverdue = donation.IsSuspensionOverdue(DateTime.UtcNow),
+                AttachmentsCompletedAtUtc = donation.AttachmentsCompletedAtUtc
             });
         }
 

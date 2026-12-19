@@ -62,5 +62,9 @@ public class DonationConfiguration : IEntityTypeConfiguration<Donation>
         // من غير فهرس على Status: فهرس عليه بيغيّر نوع عموده
         // لـnvarchar(450) في موديل EF، وقائمة المعلّقة بتتقرأ كلها أصلاً.
         builder.HasIndex(x => x.SurplusIntendedCaseId);
+
+        // تعليق عملية الدفع لنقص مرفقات: السبب المكتوب من الحكيم
+        builder.Property(x => x.SuspensionReason)
+            .HasMaxLength(500);
     }
 }

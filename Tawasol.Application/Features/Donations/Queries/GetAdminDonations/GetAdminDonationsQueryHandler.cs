@@ -155,7 +155,11 @@ public class GetAdminDonationsQueryHandler(
                 Outcome = DonationQueueConversion.OutcomeFor(donation),
                 TransferMethodNumber = donation.TransferMethodNumber,
                 TransferMethodRecipientName = donation.TransferMethodRecipientName,
-                TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction
+                TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction,
+                    IsSuspended = donation.IsSuspended,
+                    SuspensionReason = donation.SuspensionReason,
+                    CompletionDeadlineUtc = donation.CompletionDeadlineUtc,
+                    IsSuspensionOverdue = donation.IsSuspensionOverdue(DateTime.UtcNow)
             });
         }
 

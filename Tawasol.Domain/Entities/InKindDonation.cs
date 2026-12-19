@@ -37,12 +37,14 @@ public class InKindDonation
     public bool LocationVerificationSkipped { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
-    // مدة المراجعة: التعهد المعلق بيتلغي أوتوماتيك بعد 48 ساعة من إنشائه.
-    // نفس الرقم اللي PledgeExpirationJob شغال بيه.
+    // مهمل: كان إلغاء التعهد المعلّق تلقائيًا بعد 48 ساعة واتلغى
+    // بقرار محمود 9 (2026-12-19): مفيش تبرع بينتهي تلقائيًا،
+    // والتعهد المعلّق مستني قرار الحكيم من غير مهلة على المتعهد.
     public const int ConfirmationWindowHours = 48;
 
-    // مدة إثبات التعهد بعد القبول: المتعهد عنده 48 ساعة يرفع صورة الإثبات.
-    // نفس مدة التأكيد، ومفيش إلغاء تلقائي بسببها — الوقت للعرض بس.
+    // مدة إثبات التعهد بعد القبول: المتعهد عنده 48 ساعة يرفع صورة
+    // الإثبات، بتذكير واحد قبل ما تخلص والإثبات المتأخر بيتقبل
+    // (قرار 8). مفيش إلغاء تلقائي بسببها.
     public const int ProofWindowHours = 48;
 
     // آخر وقت لازم يتأكد فيه التعهد = وقت الإنشاء + 48 ساعة
@@ -55,12 +57,11 @@ public class InKindDonation
         return left < 0 ? 0 : left;
     }
 
-    // للمتعهد نفسه: الميعاد والوقت الباقي بيتعرضوا لو التعهد لسه مستني قرار بس
-    public DateTime? PendingConfirmationDeadline =>
-        Status == DonationStatus.Pending ? ConfirmationDeadline : null;
+    // التعهد المعلّق مستني قرار الحكيم ومفيش مهلة على المتعهد،
+    // فمفيش ميعاد انتهاء بيتعرض له (قرار 9)
+    public DateTime? PendingConfirmationDeadline => null;
 
-    public int? PendingHoursLeftToConfirm(DateTime nowUtc) =>
-        Status == DonationStatus.Pending ? HoursLeftToConfirm(nowUtc) : null;
+    public int? PendingHoursLeftToConfirm(DateTime nowUtc) => null;
 
     // المتعهد لسه مطلوب منه يرفع صورة الإثبات: التعهد مقبول ومفيش صورة
     public bool RequiresProof =>
@@ -77,6 +78,10 @@ public class InKindDonation
     // موجودين عشان كل تذكير يتبعت مرة واحدة بس مش مع كل تشغيل للجوب.
     public DateTime? ReminderSentAt { get; private set; }
     public DateTime? FinalReminderSentAt { get; private set; }
+
+    // تذكير إثبات التعهد بعد القبول اتبعت إمتى (مرة واحدة قبل
+    // مهلة الـ48 ساعة، قرار 8)
+    public DateTime? ProofReminderSentAtUtc { get; private set; }
 
     // المتعهد اختار يخفي هويته: الاسم بيتحجب عن الناس، والكمية بتفضل ظاهرة،
     // والحكيم وصاحب التعهد بيشوفوا الاسم الحقيقي.
@@ -108,6 +113,7 @@ public class InKindDonation
 
         // ميعاد إثبات التعهد بيبدأ من لحظة القبول
         ProofDeadline = DateTime.UtcNow.AddHours(ProofWindowHours);
+        ProofReminderSentAtUtc = null;
     }
 
     // فحص إن المتعهد يقدر يرفع إثبات دلوقتي. بيتنادى قبل حفظ الملف عشان مايتسابش
@@ -144,7 +150,19 @@ public class InKindDonation
         Status = DonationStatus.Delivered;
     }
 
-    // تعليم إن التذكير اتبعت (isFinal = التذكير الأخير قبل الإلغاء)
+    // تذكير الإثبات مستحق؟ مقبول ولسه ما رفعش، ومهلة الـ48 ساعة
+    // قربت تخلص (آخر 12 ساعة) والتذكير ما اتبعتش قبل كده
+    public bool IsProofReminderDue(DateTime nowUtc) =>
+        RequiresProof
+        && ProofDeadline.HasValue
+        && !ProofReminderSentAtUtc.HasValue
+        && nowUtc >= ProofDeadline.Value.AddHours(-12)
+        && nowUtc < ProofDeadline.Value;
+
+    public void MarkProofReminderSent(DateTime nowUtc) =>
+        ProofReminderSentAtUtc = nowUtc;
+
+    // تعليم إن التذكير اتبعت (علامات قديمة لتعهدات معلّقة)
     public void MarkReminderSent(bool isFinal)
     {
         if (isFinal)

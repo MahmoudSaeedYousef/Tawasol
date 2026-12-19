@@ -85,7 +85,7 @@ public class DonationQueueTests
         var broadcasts = new List<DonationQueueChangedDto>();
         var time = new FakeTimeProvider(DateTime.UtcNow);
         var unitOfWork = new SerializingUnitOfWork();
-        var options = Options.Create(new DonationOptions());
+        var options = Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false });
 
         var cases = new Mock<ICaseRepository>();
         cases.Setup(r => r.GetByIdForUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))

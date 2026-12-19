@@ -54,12 +54,11 @@ public class DonateCommandHandler(
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
             return await ConfirmationAsync(existing, ct);
 
-        // إيصال التحويل إلزامي مع تعهد الحالة لما الإعداد يتفتح (مقفول دلوقتي
-        // عشان النسخ القديمة من الموبايل ماتتكسرش)
-        if (request.CaseId.HasValue
-            && donationOptions.Value.RequireReceiptForCaseDonation
+        // إيصال التحويل إجباري من الأول في كل طلب دفع مالي
+        if (donationOptions.Value.RequireReceiptForCaseDonation
             && request.Receipt == null)
-            return Result<Guid>.Failure("إيصال التحويل مطلوب مع التعهد.");
+            return Result<Guid>.Failure(
+                "RECEIPT_REQUIRED", "إيصال التحويل مطلوب مع طلب الدفع.");
 
         // قفل صف الحالة قبل أي قراءة: تعهدين في نفس اللحظة ما يعدّوش هدف الحالة
         await unitOfWork.BeginTransactionAsync(ct);
@@ -153,10 +152,8 @@ public class DonateCommandHandler(
 
             donation.SetIdempotencyKey(idempotencyKey);
 
-            // مهلة تأكيد التحويل بتبدأ من لحظة التعهد، والفائض مالوش
-            // مهلة: فلوس اتحوّلت ومستنية قرار الحكيم بس.
-            if (!isSurplus)
-                donation.StartConfirmationWindow();
+            // مفيش مهلة على المتبرع: الإيصال إجباري من الأول
+            // والقرار عند الحكيم (موافقة/رفض بسبب/تعليق)
 
             if (receiptUrl != null)
                 donation.SetReceipt(request.DonorId, receiptUrl, request.Receipt!.ContentType, DateTime.UtcNow);

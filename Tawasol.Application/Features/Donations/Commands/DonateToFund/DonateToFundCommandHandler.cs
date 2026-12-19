@@ -55,11 +55,11 @@ public class DonateToFundCommandHandler(
             && await donationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)
             return await ConfirmationAsync(existing, ct);
 
-        // إيصال التحويل إلزامي مع التعهد على حالة لما الإعداد يتفتح
-        if (request.CaseId.HasValue
-            && donationOptions.Value.RequireReceiptForCaseDonation
+        // إيصال التحويل إجباري من الأول في كل طلب دفع مالي
+        if (donationOptions.Value.RequireReceiptForCaseDonation
             && request.Receipt == null)
-            return Result<Guid>.Failure("إيصال التحويل مطلوب مع التعهد.");
+            return Result<Guid>.Failure(
+                "RECEIPT_REQUIRED", "إيصال التحويل مطلوب مع طلب الدفع.");
 
         await unitOfWork.BeginTransactionAsync(ct);
 
@@ -155,8 +155,6 @@ public class DonateToFundCommandHandler(
             donation.SetIdempotencyKey(idempotencyKey);
 
             // مهلة تأكيد التحويل من لحظة التعهد، والفائض مالوش مهلة
-            if (!isSurplus)
-                donation.StartConfirmationWindow();
 
             if (receiptUrl != null)
                 donation.SetReceipt(request.DonorId, receiptUrl, request.Receipt!.ContentType, DateTime.UtcNow);

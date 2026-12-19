@@ -67,4 +67,13 @@ public class PendingDonationDto
     public string? TransferMethodNumber { get; set; }
     public string? TransferMethodRecipientName { get; set; }
     public string? TransferMethodNoteInstruction { get; set; }
+
+    // تعليق عملية الدفع من الحكيم لنقص مرفقات: الحالة بتفضل
+    // Pending والمبلغ محجوز، والناقص ومهلة الإكمال هنا
+    public bool IsSuspended { get; set; }
+    public string? SuspensionReason { get; set; }
+    public DateTime? SuspendedAtUtc { get; set; }
+    public DateTime? CompletionDeadlineUtc { get; set; }
+    public bool IsSuspensionOverdue { get; set; }
+    public DateTime? AttachmentsCompletedAtUtc { get; set; }
 }

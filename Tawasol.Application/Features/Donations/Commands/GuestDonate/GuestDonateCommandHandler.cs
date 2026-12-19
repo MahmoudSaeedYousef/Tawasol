@@ -45,6 +45,7 @@ public class GuestDonateCommandHandler(
     public const string TooMany = "TOO_MANY_GUEST_DONATIONS";
     public const string AmountExceedsRemaining = "AMOUNT_EXCEEDS_REMAINING";
     public const string ReceiptInvalid = "RECEIPT_INVALID";
+    public const string ReceiptRequired = "RECEIPT_REQUIRED";
     public const string TransferMethodInvalid = TransferMethodSelection.InvalidError;
     public const string TransferMethodRequired = TransferMethodSelection.RequiredError;
 
@@ -89,6 +90,11 @@ public class GuestDonateCommandHandler(
                 existing.IsSurplusAwaitingDecision
                     ? DonationQueueConversion.SurplusMessage(existing.ReferenceCode, existing.SurplusReason)
                     : DonationQueueConversion.TemporaryPendingMessage);
+
+        // إيصال التحويل إجباري من الأول للضيف زي المسجل بالظبط
+        if (receipt is null && settings.RequireReceiptForCaseDonation)
+            return Result<GuestDonationResponseDto>.Failure(
+                ReceiptRequired, "إيصال التحويل مطلوب مع طلب الدفع.");
 
         if (amount < settings.GuestMinAmount || amount > settings.GuestMaxAmount)
             return Result<GuestDonationResponseDto>.Failure(AmountOutOfRange,
@@ -237,13 +243,8 @@ public class GuestDonateCommandHandler(
 
             donation.SetIdempotencyKey(idempotencyKey);
 
-            // مهلة تأكيد التحويل بتبدأ من لحظة التعهد زي المسجل بالظبط،
-            // والفائض مالوش مهلة: فلوس اتحوّلت ومستنية قرار الحكيم بس.
-            // من غير السطر ده تبرع الضيف كان بيتبني من غير مهلة أصلاً،
-            // فشاشة التتبع تقول «المهلة خلصت» من أول لحظة، والتعهد
-            // ما ينتهيش ولا يتحرر أبداً لو الحكيم ما راجعش.
-            if (!isSurplus)
-                donation.StartConfirmationWindow();
+            // مفيش مهلة على المتبرع الضيف: الإيصال إجباري من
+            // الأول والقرار عند الحكيم، ومفيش انتهاء تلقائي
 
             if (savedReceipt is not null)
                 donation.SetGuestReceipt(savedReceipt.Path, savedReceipt.ContentType, DateTime.UtcNow);

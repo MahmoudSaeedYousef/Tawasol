@@ -4,8 +4,8 @@ using Xunit;
 
 namespace Tawasol.Tests.Domain;
 
-// قرار الجوب لكل تعهد: تذكير أول بعد ٤٨ ساعة، تذكير أخير في آخر ٦ ساعات،
-// وتحرير لما المهلة تخلص. كل واحد مرة واحدة بس.
+// قرار الجوب: قبل الإيصال للمتبرع، وبعد الإيصال للحكيم بس،
+// ومفيش انتهاء تلقائي أبدًا.
 public class DonationReminderActionTests
 {
     private static readonly DateTime Start = new(2026, 12, 12, 10, 0, 0, DateTimeKind.Utc);
@@ -62,12 +62,31 @@ public class DonationReminderActionTests
     }
 
     [Fact]
-    public void The_pledge_expires_when_the_deadline_passes()
+    public void Passing_the_old_deadline_never_expires_it_and_reminds_the_hakim_once()
     {
         var donation = Pledge();
         donation.MarkReminderSent(isFinal: true);
 
-        Assert.Equal(DonationReminderAction.Expire, donation.NextReminderAction(Start.AddHours(72)));
+        Assert.Equal(DonationReminderAction.HakimReminder,
+            donation.NextReminderAction(Start.AddHours(72)));
+        Assert.Equal(DonationStatus.Pending, donation.Status);
+
+        donation.MarkHakimReminderSent(Start.AddHours(72));
+        Assert.Equal(DonationReminderAction.None,
+            donation.NextReminderAction(Start.AddYears(1)));
+        Assert.Equal(DonationStatus.Pending, donation.Status);
+    }
+
+    [Fact]
+    public void After_the_receipt_the_reminder_goes_to_the_hakim_not_the_donor()
+    {
+        var donation = Donation.CreateFinancial(
+            Guid.NewGuid(), 500m, proofPictureUrl: null, caseId: Guid.NewGuid());
+        donation.SetReceipt(donation.DonorId!.Value, "receipts/a.jpg", "image/jpeg", Start);
+
+        // CreatedAt وقت الإنشاء الفعلي، فبنقيس من بعده بـ48 ساعة
+        Assert.Equal(DonationReminderAction.HakimReminder,
+            donation.NextReminderAction(donation.CreatedAt.AddHours(48)));
     }
 
     [Fact]
@@ -80,7 +99,7 @@ public class DonationReminderActionTests
     }
 
     [Fact]
-    public void A_donation_without_a_deadline_needs_nothing()
+    public void A_donation_without_a_deadline_or_receipt_needs_nothing()
     {
         var donation = Donation.CreateFinancial(Guid.NewGuid(), 100m, proofPictureUrl: null, caseId: Guid.NewGuid());
 

@@ -90,11 +90,16 @@ public class TrackDonationByCodeQueryHandler(
                 ? donation.SurplusReason : null,
             SurplusIntendedCaseTitle: row.SurplusIntendedCaseTitle,
             TransferMethodKind: donation.TransferMethodKind,
-            Outcome: DonationQueueConversion.OutcomeFor(donation));
+            Outcome: DonationQueueConversion.OutcomeFor(donation),
+            IsSuspended: donation.IsSuspended,
+            SuspensionReason: donation.IsSuspended ? donation.SuspensionReason : null,
+            CompletionDeadlineUtc: donation.IsSuspended
+                ? donation.CompletionDeadlineUtc : null,
+            IsSuspensionOverdue: donation.IsSuspensionOverdue(nowUtc));
     }
 
     // التعهد العيني: كمية واسم بند، ومفيش مبلغ ولا غرض ولا إيصال تحويل.
-    // مهلته مهلة قبول الحكيم (٤٨ ساعة)، وبتتعرض وهو مستني قرار بس.
+    // المعلّق مستني قرار الحكيم من غير مهلة انتهاء (قرار 9).
     private static DonationTrackingDto BuildInKind(InKindDonationRow row, string code)
     {
         var pledge = row.Donation;

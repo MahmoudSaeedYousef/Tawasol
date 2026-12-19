@@ -41,5 +41,12 @@ public record DonationTrackingDto(
     string? ReasonCode = null,
     string? SurplusIntendedCaseTitle = null,
     string? TransferMethodKind = null,
-    // PendingHakimConfirmation / AwaitingDonorChoice / اسم الحسم
-    string Outcome = "");
+    // PendingHakimConfirmation / AwaitingDonorChoice /
+    // SuspendedAwaitingAttachments / اسم الحسم
+    string Outcome = "",
+    // تعليق عملية الدفع لنقص مرفقات: الناقص ومهلة الإكمال،
+    // والرفع الجديد بالكود بيكملها ويرجعها للحكيم
+    bool IsSuspended = false,
+    string? SuspensionReason = null,
+    DateTime? CompletionDeadlineUtc = null,
+    bool IsSuspensionOverdue = false);

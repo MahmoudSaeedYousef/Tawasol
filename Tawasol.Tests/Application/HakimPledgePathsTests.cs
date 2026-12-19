@@ -139,11 +139,11 @@ public class HakimPledgePathsTests
     }
 
     [Fact]
-    public async Task Extending_a_pledge_adds_seventy_two_hours_once()
+    public async Task Extending_is_fixed_seventy_two_hours_from_now_and_can_repeat()
     {
         var @case = PublishedCase();
         var donation = Pledge(@case, 200m);
-        var before = donation.ConfirmDeadline!.Value;
+        var before = DateTime.UtcNow;
 
         var donations = new Mock<IDonationRepository>();
         donations.Setup(r => r.GetByIdForUpdateAsync(donation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(donation);
@@ -155,8 +155,9 @@ public class HakimPledgePathsTests
         var second = await handler.Handle(new ExtendDonationDeadlineCommand(donation.Id), CancellationToken.None);
 
         Assert.True(first.IsSuccess);
-        Assert.Equal(before.AddHours(72), first.Data);
-        Assert.False(second.IsSuccess);
+        Assert.InRange(first.Data, before.AddHours(72), DateTime.UtcNow.AddHours(72));
+        Assert.True(second.IsSuccess);
+        Assert.True(second.Data >= first.Data);
     }
 
     [Fact]

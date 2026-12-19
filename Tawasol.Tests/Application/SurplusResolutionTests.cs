@@ -77,7 +77,7 @@ public class SurplusResolutionTests
         var broadcasts = new List<DonationQueueChangedDto>();
         var method = new TransferMethod("InstaPay", "user@example", null, 1);
         var unitOfWork = new FakeUnitOfWork();
-        var options = Options.Create(new DonationOptions());
+        var options = Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false });
 
         var harnessCases = cases;
         Case MakeCase(decimal target, decimal collected)

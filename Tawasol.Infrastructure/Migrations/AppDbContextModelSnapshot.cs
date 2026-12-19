@@ -695,11 +695,20 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<decimal?>("Amount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<DateTime?>("AttachmentsCompletedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid?>("CaseId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("CaseItemId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletionDeadlineUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("CompletionReminderSentAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime?>("ConfirmDeadline")
                         .HasColumnType("datetime2");
@@ -726,6 +735,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<string>("GuestFingerprint")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime?>("HakimReminderSentAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(200)
@@ -787,6 +799,16 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasDefaultValue("None");
 
                     b.Property<DateTime?>("SurplusResolvedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SuspendedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SuspensionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("SuspensionReturnedAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<Guid?>("TransferMethodId")
@@ -990,6 +1012,9 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.Property<string>("ProofPhotoUrl")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ProofReminderSentAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime?>("ProofSubmittedAt")
                         .HasColumnType("datetime2");

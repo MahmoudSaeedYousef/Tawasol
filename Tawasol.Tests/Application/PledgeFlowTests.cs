@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Tawasol.Tests.Application;
 
-// التعهد المالي: المبلغ بيتسجل متعهد بيه على الحالة فوراً، والحكيم بيأكده بعدين.
+// طلب الدفع المالي: المبلغ بيتحجز على الحالة فوراً، والحكيم بيأكده بعدين.
 // وأكتر من تعهد لنفس المتبرع على نفس الحالة مسموح.
 public class PledgeFlowTests
 {
@@ -90,7 +90,7 @@ public class PledgeFlowTests
         Assert.Equal(400m, @case.PledgedAmount);
         Assert.Equal(0m, @case.CollectedAmount);
         donations.Verify(r => r.AddAsync(
-            It.Is<Donation>(d => d.Status == DonationStatus.Pending && d.ConfirmDeadline != null),
+            It.Is<Donation>(d => d.Status == DonationStatus.Pending && d.ConfirmDeadline == null),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -119,7 +119,7 @@ public class PledgeFlowTests
         var result = await handler.Handle(Command(@case, 100m), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("إيصال التحويل مطلوب", result.Errors!.Single());
+        Assert.Contains("RECEIPT_REQUIRED", result.Errors!);
         Assert.Equal(0m, @case.PledgedAmount);
         donations.Verify(r => r.AddAsync(It.IsAny<Donation>(), It.IsAny<CancellationToken>()), Times.Never);
     }

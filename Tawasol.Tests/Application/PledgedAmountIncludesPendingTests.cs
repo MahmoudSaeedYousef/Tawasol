@@ -51,7 +51,7 @@ public class PledgedAmountIncludesPendingTests
     {
         var donation = Donation.CreateFinancial(Guid.NewGuid(), amount, proofPictureUrl: null, caseId: @case.Id);
         if (status == DonationStatus.Verified) donation.Verify();
-        if (status == DonationStatus.Rejected) donation.Reject();
+        if (status == DonationStatus.Rejected) donation.Reject("سبب الرفض");
         @case.Donations.Add(donation);
         return donation;
     }
@@ -138,7 +138,7 @@ public class PledgedAmountIncludesPendingTests
         var handler = new DonateCommandHandler(
             donations.Object, cases.Object, Mock.Of<IUnitOfWork>(),
             Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(),
-            Options.Create(new DonationOptions()),
+            Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: ChannelRepository());
 
         var result = await handler.Handle(
@@ -164,7 +164,7 @@ public class PledgedAmountIncludesPendingTests
         var handler = new DonateCommandHandler(
             donations.Object, cases.Object, Mock.Of<IUnitOfWork>(),
             Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(),
-            Options.Create(new DonationOptions()),
+            Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: ChannelRepository());
 
         var result = await handler.Handle(

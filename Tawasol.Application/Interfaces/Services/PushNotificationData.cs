@@ -37,6 +37,9 @@ public static class PushNotificationData
     public const string DonationReminder = "donation_reminder";
     public const string DonationExpired = "donation_expired";
     public const string DonationRejected = "donation_rejected";
+    public const string DonationSuspended = "donation_suspended";
+    public const string DonationCompletionReminder = "donation_completion_reminder";
+    public const string PledgeProofReminder = "pledge_proof_reminder";
     public const string IdentityApproved = "identity_approved";
     public const string IdentityRejected = "identity_rejected";
     public const string RegistrationApproved = "registration_approved";

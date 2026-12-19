@@ -17,6 +17,7 @@ using Tawasol.Application.Features.Donations.Commands.GuestDonate;
 using Tawasol.Application.Features.Donations.Commands.PledgeInKindDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectDonation;
 using Tawasol.Application.Features.Donations.Commands.RejectPledge;
+using Tawasol.Application.Features.Donations.Commands.SuspendDonation;
 using Tawasol.Application.Features.Donations.Commands.SubmitPledgeProof;
 using Tawasol.Application.Features.Donations.Commands.UploadDonationReceipt;
 using Tawasol.Application.Features.Donations.Commands.UploadDonationReceiptByCode;
@@ -308,7 +309,7 @@ public static class DonationEndpoints
                 ? null
                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
-            // إيصال التحويل اللي بيتبعت مع التعهد (إلزاميته من إعداد Donations)
+            // إيصال التحويل إجباري من الأول مع طلب الدفع
             var receipt = form.Files.GetFile("receipt");
             var receiptModel = receipt == null
                 ? null
@@ -397,7 +398,7 @@ public static class DonationEndpoints
                 ? null
                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
-            // إيصال التحويل (إلزاميته من إعداد Donations)
+            // إيصال التحويل إجباري من الأول مع طلب الدفع
             var receipt = form.Files.GetFile("receipt");
             var receiptModel = receipt == null
                 ? null
@@ -469,15 +470,27 @@ public static class DonationEndpoints
         })
         .WithName("VerifyDonation");
 
-        // رفض التعهد: reason اختياري في الـ query، والمبلغ بيرجع للمتبقي
+        // رفض طلب الدفع نهائي وبسبب مكتوب إلزامي (قرار 10):
+        // القابل للإصلاح بيروح للتعليق مش للرفض
         group.MapPatch("/{id:guid}/reject", [Authorize(Roles = "Hakim")] async (Guid id, [FromQuery] string? reason, ISender mediator) =>
         {
             var result = await mediator.Send(new RejectDonationCommand(id, reason));
-            return Results.Ok(result);
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("RejectDonation");
 
-        // تمديد مهلة تأكيد التعهد: مرة واحدة بس، ٧٢ ساعة افتراضياً
+        // تعليق عملية الدفع لنقص مرفقات (خيار ثالث للحكيم):
+        // سبب/ناقص مكتوب إلزامي، والمبلغ يفضل محجوز، ومهلة
+        // إكمال 72 ساعة وبعدها بترجع للحكيم من غير رفض تلقائي
+        group.MapPatch("/{id:guid}/suspend", [Authorize(Roles = "Hakim")] async (Guid id, [FromQuery] string? reason, ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new SuspendDonationCommand(id, reason), ct);
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+        })
+        .WithName("SuspendDonation");
+
+        // تمديد الحكيم ثابت +72 ساعة من لحظة التمديد (قرار 7).
+        // باراميتر hours القديم بيتقبل للتوافق وبيتتجاهل.
         group.MapPatch("/{id:guid}/extend", [Authorize(Roles = "Hakim")] async (Guid id, [FromQuery] int? hours, ISender mediator, CancellationToken ct) =>
         {
             var result = await mediator.Send(new ExtendDonationDeadlineCommand(id, hours ?? 72), ct);
@@ -536,7 +549,7 @@ public static class DonationEndpoints
 
         // ───────── التعهدات العينية المستنية قرار الحكيم ─────────
 
-        // قائمة التعهدات اللي لسه Pending، ومعاها بيانات البند والمتبرع والوقت الباقي قبل الإلغاء الأوتوماتيك
+        // قائمة التعهدات العينية اللي لسه Pending مستنية قرار الحكيم، من غير مهلة إلغاء تلقائي
         group.MapGet("/pending-pledges", [Authorize(Roles = "Hakim")] async (ISender mediator, CancellationToken ct) =>
         {
             var result = await mediator.Send(new GetPendingPledgesQuery(), ct);

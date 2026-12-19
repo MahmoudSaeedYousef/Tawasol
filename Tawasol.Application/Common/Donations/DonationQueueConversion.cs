@@ -182,8 +182,13 @@ public static class DonationQueueConversion
     // بعد الحسم النهائي (قبول/رفض/استرداد) الـOutcome بيبقى اسم
     // الحسم نفسه، وStatus بيقول حالة الطلب، فإعادة الإرسال بنفس
     // مفتاح منع التكرار ما بترجعش «مستني الحكيم» بعد ما اتحسم.
+    public const string OutcomeSuspendedAwaitingAttachments =
+        "SuspendedAwaitingAttachments";
+
     public static string OutcomeFor(Donation donation) =>
-        donation.IsSurplusAwaitingDecision
+        donation.IsSuspended
+            ? OutcomeSuspendedAwaitingAttachments
+            : donation.IsSurplusAwaitingDecision
             ? OutcomeAwaitingDonorChoice
             : donation.Status != DonationStatus.Pending
                 ? donation.IsSurplus

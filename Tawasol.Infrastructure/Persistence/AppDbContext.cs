@@ -28,6 +28,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TransferMethodChangeLog> TransferMethodChangeLogs => Set<TransferMethodChangeLog>();
     public DbSet<HomeBannerState> HomeBannerStates => Set<HomeBannerState>();
     public DbSet<TestExemption> TestExemptions => Set<TestExemption>();
+    public DbSet<AppReleaseManifest> AppReleaseManifests => Set<AppReleaseManifest>();
+    public DbSet<AppReleaseManifestChangeLog> AppReleaseManifestChangeLogs => Set<AppReleaseManifestChangeLog>();
+    public DbSet<AppClientVersionStat> AppClientVersionStats => Set<AppClientVersionStat>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

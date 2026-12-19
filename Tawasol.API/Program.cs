@@ -206,6 +206,11 @@ var authLogoutWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting
 // تغيير كلمة السر: محاولات كلمة سر، فحدّه ضيق لكل مستخدم.
 var authPasswordLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthPassword:PermitLimit") ?? 10;
 var authPasswordWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthPassword:WindowSeconds") ?? 300;
+// استرداد كلمة السر (طلب للحكيم + فحص الرابط + تأكيده): حد بالساعة
+// ومتقسم بالعنوان + هاش الرقم في طلب الاسترداد، وبالعنوان بس في
+// فحص الرابط وتأكيده (مفيش رقم في جسمهم).
+var authPasswordResetLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthPasswordReset:PermitLimit") ?? 10;
+var authPasswordResetWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthPasswordReset:WindowSeconds") ?? 3600;
 // إنشاء حالة: رفع ملفات وطابور مراجعة، فحدّه بالساعة ولكل مستخدم
 // لوحده (فوق حد 3 حالات مفتوحة في الـhandler نفسه).
 var caseCreateLimit = builder.Configuration.GetValue<int?>("RateLimiting:CaseCreate:PermitLimit") ?? 10;
@@ -322,6 +327,19 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = authPasswordLimit,
             Window = TimeSpan.FromSeconds(authPasswordWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        })));
+
+    // استرداد كلمة السر: المسارات التلاتة (طلب/فحص رابط/تأكيد)
+    // مربوطة بالسياسة دي في AuthEndpoints، ولازم تتسجل هنا وإلا
+    // كل طلب بيقع 500 قبل ما يوصل للـendpoint أصلًا.
+    options.AddPolicy("auth-password-reset", context => RateLimitPolicy(context, "auth-password-reset", () => RateLimitPartition.GetFixedWindowLimiter(
+        AuthPhoneKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authPasswordResetLimit,
+            Window = TimeSpan.FromSeconds(authPasswordResetWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
         })));

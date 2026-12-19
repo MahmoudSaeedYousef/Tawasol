@@ -249,7 +249,7 @@ builder.Services.AddRateLimiter(options =>
         : path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase) ? authRefreshWindowSeconds
         : path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase) ? authLogoutWindowSeconds
         : path.Equals("/api/auth/change-password", StringComparison.OrdinalIgnoreCase) ? authPasswordWindowSeconds
-        : path.StartsWith("/api/auth/password-reset", StringComparison.OrdinalIgnoreCase) ? 3600
+        : path.StartsWithSegments("/api/auth/password-reset") ? 3600
         // تبرع الضيف نافذته ساعة: الاحتياطي لازم يبقى نافذة الساعة
         // مش النافذة العامة (دقيقة)، وإلا الانتظار المعروض يبقى غلط.
         : GuestDonationRateLimit.FallbackRetryAfterSeconds(

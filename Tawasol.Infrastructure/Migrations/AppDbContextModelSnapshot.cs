@@ -1177,6 +1177,54 @@ namespace Tawasol.Infrastructure.Migrations
                     b.ToTable("NotificationDeliveryAttempts");
                 });
 
+            modelBuilder.Entity("Tawasol.Domain.Entities.PasswordResetRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("RequestedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("TokenExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("TokenHash");
+
+                    b.HasIndex("UserId", "RequestedAtUtc");
+
+                    b.ToTable("PasswordResetRequests");
+                });
+
             modelBuilder.Entity("Tawasol.Domain.Entities.PendingFileDeletion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1617,6 +1665,23 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasColumnType("nvarchar(5)")
                         .HasDefaultValue("ar");
 
+                    b.Property<string>("RegistrationRejectedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("RegistrationReviewedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("RegistrationReviewedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RegistrationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Approved");
+
                     b.Property<DateTime?>("ScheduledDeletionAt")
                         .HasColumnType("datetime2");
 
@@ -1658,6 +1723,8 @@ namespace Tawasol.Infrastructure.Migrations
 
                     b.HasIndex("PhoneNumber")
                         .IsUnique();
+
+                    b.HasIndex("RegistrationStatus");
 
                     b.HasIndex("ScheduledDeletionAt");
 
@@ -1906,6 +1973,15 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasOne("Tawasol.Domain.Entities.Notification", null)
                         .WithMany()
                         .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Tawasol.Domain.Entities.PasswordResetRequest", b =>
+                {
+                    b.HasOne("Tawasol.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

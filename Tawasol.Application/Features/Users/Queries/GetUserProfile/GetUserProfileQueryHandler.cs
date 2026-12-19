@@ -47,7 +47,9 @@ namespace Tawasol.Application.Features.Users.Queries.GetUserProfile
                 user.IdentityReviewedAt,
                 ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration),
                 user.Governorate,
-                user.Village);
+                user.Village,
+                user.RegistrationStatus.ToString(),
+                user.RegistrationRejectedReason);
 
             return Result<UserProfileDto>.Success(profile);
         }

@@ -15,6 +15,7 @@ using Tawasol.Application.DTOs.Auth;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
+using Tawasol.Domain.ValueObjects;
 using Tawasol.Infrastructure.Persistence;
 
 namespace Tawasol.Infrastructure.Identity;
@@ -47,10 +48,32 @@ public class IdentityService(
         string fullName, string phoneNumber, string password,
         string? governorate = null, string? village = null, string? deviceId = null)
     {
-        // مستخدم واحد: بيانات الدخول والأدوار من Identity، وبيانات المشروع في نفس الصف
-        var user = new User(fullName, phoneNumber);
+        // صيغة واحدة للرقم (قرار 11): 010… و+2010… نفس الحساب.
+        // ولو فيه حساب قائم بأي صيغة قديمة للرقم نفسه، التسجيل
+        // بيترفض بدل ما يتعمل حساب تاني أو يندمج حسابين بصمت.
+        var normalizedPhone = PhoneNumber.Normalize(phoneNumber);
+        if (normalizedPhone.Length == 0)
+            return Result<AuthResponseDto>.Failure(
+                "PHONE_REQUIRED", "رقم الموبايل مطلوب.");
 
-        // مكان المستخدم اختياري: بيتحفظ بس لو اتبعت، والتسجيل القديم زي ما هو
+        var variants = PhoneNumber.Variants(phoneNumber);
+        var duplicate = await dbContext.Users.AsNoTracking().AnyAsync(
+            u => variants.Contains(u.PhoneNumber!) || variants.Contains(u.UserName!));
+        if (duplicate)
+            return Result<AuthResponseDto>.Failure(
+                "PHONE_ALREADY_REGISTERED",
+                "الرقم ده مسجل بالفعل. سجّل دخولك، أو اطلب تعيين كلمة سر جديدة لو نسيتها.");
+
+        // مستخدم واحد: بيانات الدخول والأدوار من Identity، وبيانات المشروع في نفس الصف
+        var user = new User(fullName, normalizedPhone);
+
+        // مفيش OTP (قرار 2): الحساب بيفتح طلب تسجيل مستني موافقة
+        // الحكيم، ويتصفح ويتبرع كضيف بس لحد الموافقة.
+        user.MarkRegistrationPending();
+
+        // القرية إلزامية في التسجيل الجديد وبتتحفظ فعلًا (قرار 13).
+        // غياب الحقل نفسه من عميل قديم لسه مقبول مؤقتًا (توافق
+        // موثق في العقد) لحد ما النسخ القديمة تخرج من الخدمة.
         user.SetPlace(governorate, village);
 
         var result = await userManager.CreateAsync(user, password);
@@ -81,13 +104,25 @@ public class IdentityService(
                 "تعذر تجهيز الحساب. جرّب تاني، ولو المشكلة استمرت كلّم الدعم.");
         }
 
-        // تسجيل جديد = عائلة جلسة جديدة
-        return await IssueSessionAsync(user, new List<string> { defaultRole }, HashDeviceId(deviceId));
+        // تسجيل جديد = عائلة جلسة جديدة، والحساب مستني موافقة
+        // الحكيم: يقدر يتصفح ويتبرع كضيف لحد ما يوافق.
+        var session = await IssueSessionAsync(user, new List<string> { defaultRole }, HashDeviceId(deviceId));
+        return session.IsSuccess
+            ? Result<AuthResponseDto>.Success(session.Data!,
+                "اتسجل طلبك ووصل للحكيم للموافقة. لحد ما يوافق تقدر تتصفح وتتبرع كضيف.")
+            : session;
     }
 
     public async Task<Result<AuthResponseDto>> LoginAsync(string phoneNumber, string password, string? deviceId = null)
     {
-        var user = await userManager.FindByNameAsync(phoneNumber);
+        // الدخول بأي صيغة للرقم (قرار 11): بنطبع وبندور بكل
+        // الصيغ القديمة المحتملة لحد ما الصفوف تتوحد.
+        var variants = PhoneNumber.Variants(phoneNumber);
+        var user = variants.Count == 0
+            ? null
+            : await dbContext.Users.FirstOrDefaultAsync(
+                u => variants.Contains(u.PhoneNumber!) || variants.Contains(u.UserName!));
+        user ??= await userManager.FindByNameAsync(phoneNumber);
 
         if (user == null)
         {
@@ -114,6 +149,19 @@ public class IdentityService(
         if (!user.IsActive && !CanEnterForDeletionCancellation(user))
         {
             return Result<AuthResponseDto>.Failure("الحساب موقوف. كلّم إدارة واصل.");
+        }
+
+        // طلب التسجيل المرفوض ما بيدخلش، والسبب بيوصله هنا بدل
+        // رسالة عامة. المنتظر بيدخل عادي بصلاحيات الضيف لحد
+        // موافقة الحكيم (القيود مفروضة في مسارات الحالة والتعهد).
+        if (user.RegistrationStatus == UserRegistrationStatus.Rejected)
+        {
+            var reason = string.IsNullOrWhiteSpace(user.RegistrationRejectedReason)
+                ? string.Empty
+                : $" السبب: {user.RegistrationRejectedReason}";
+            return Result<AuthResponseDto>.Failure(
+                "REGISTRATION_REJECTED",
+                "طلب تسجيلك ما اتوافقش عليه." + reason + " كلّم الحكيم لو شايف إن ده غلط.");
         }
 
         // آخر نشاط: بيتسجل مع كل دخول ناجح وبيظهر للحكيم في قايمة المستخدمين
@@ -621,7 +669,11 @@ public class IdentityService(
             user.GetTitle(), // Use the domain method to get the title
             ErrorLogsAccessPolicy.IsAllowed(user.PhoneNumber, roles.Contains("Hakim"), configuration),
             accessExpiresAt,
-            expiresAt));
+            expiresAt,
+            user.RegistrationStatus.ToString(),
+            user.RegistrationRejectedReason,
+            user.Village,
+            user.Governorate));
     }
 
     private static string HashToken(string token)

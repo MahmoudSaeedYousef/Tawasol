@@ -32,6 +32,20 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         // طابور المراجعة بيدور على Pending، والفهرس بيسرعه
         builder.HasIndex(u => u.IdentityStatus);
 
+        // موافقة الحكيم على التسجيل: الحالة نص مقروء، والقائم قبل
+        // الميزة بياخد Approved من الـmigration فمحدش بيتحبس منتظر
+        builder.Property(u => u.RegistrationStatus)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .HasDefaultValue(Domain.Enums.UserRegistrationStatus.Approved)
+            .IsRequired();
+
+        builder.Property(u => u.RegistrationRejectedReason)
+            .HasMaxLength(500);
+
+        // طابور طلبات التسجيل عند الحكيم بيدور على PendingApproval
+        builder.HasIndex(u => u.RegistrationStatus);
+
         // سبب التعطيل اللي الحكيم بيكتبه: نص قصير، بيتشال لما الحساب يرجع شغال
         builder.Property(u => u.SuspensionReason)
             .HasMaxLength(500);

@@ -73,6 +73,14 @@ public class CreateCaseCommandHandler(
                 "صورة بطاقتك اترفضت، ارفع صورة تانية الأول." + reason);
         }
 
+        // بوابة موافقة التسجيل: المنتظر لا ينشئ حالة لحد موافقة
+        // الحكيم (الحكيم نفسه مستثنى لأنه المراجع).
+        if (!isHakim && RegistrationGate.Block(requester) is { } registrationBlock)
+        {
+            return Result<CaseResponseDto>.Failure(
+                registrationBlock.Code, registrationBlock.Message);
+        }
+
         // إعادة الإرسال بنفس المفتاح بترجع الحالة الأصلية قبل أي حد:
         // المحاولة المعادة مش حالة جديدة ومش بتتحسب على صاحبها.
         var idempotencyKey = IdempotencyKey.Scope($"case:{request.CreatedBy}", request.IdempotencyKey);

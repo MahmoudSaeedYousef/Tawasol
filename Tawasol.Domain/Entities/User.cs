@@ -248,6 +248,57 @@ public class User : IdentityUser<Guid>
         IdentityRejectedReason = string.IsNullOrWhiteSpace(rejectionReason) ? null : rejectionReason.Trim();
     }
 
+    // ===== موافقة الحكيم على التسجيل =====
+    // مفيش OTP (قرار محمود 2026-12-19): التسجيل المباشر بيفتح الحساب
+    // في حالة انتظار موافقة الحكيم. الحسابات القائمة قبل الميزة
+    // Approved من الـmigration، والافتراضي هنا Approved عشان أي
+    // إنشاء داخلي (بذرة الحكيم مثلًا) ما يتحبسش في الانتظار؛ مسار
+    // التسجيل العام بس هو اللي بيحط PendingApproval صراحة.
+    // المنتظر يتصفح ويتبرع كضيف بس: لا إنشاء حالة ولا تعهد عيني
+    // ولا تبرع مالي مسجل حتى الموافقة (فرض في الـhandlers).
+    public UserRegistrationStatus RegistrationStatus { get; private set; }
+        = UserRegistrationStatus.Approved;
+    public DateTime? RegistrationReviewedAt { get; private set; }
+    public Guid? RegistrationReviewedBy { get; private set; }
+    public string? RegistrationRejectedReason { get; private set; }
+
+    public bool IsRegistrationApproved =>
+        RegistrationStatus == UserRegistrationStatus.Approved;
+
+    public void MarkRegistrationPending()
+    {
+        RegistrationStatus = UserRegistrationStatus.PendingApproval;
+        RegistrationReviewedAt = null;
+        RegistrationReviewedBy = null;
+        RegistrationRejectedReason = null;
+    }
+
+    // قرار الحكيم: موافقة، أو رفض بسبب مكتوب إلزامي. الرفض مش
+    // نهائي من جهة الحكيم: يقدر يعيد اعتماد المرفوض بعدين، لكن
+    // المعتمد ما بيترفضش من هنا (الإيقاف له مساره).
+    public void ReviewRegistration(bool approved, string? rejectionReason, Guid reviewerId, DateTime reviewedAt)
+    {
+        if (RegistrationStatus == UserRegistrationStatus.Approved)
+            throw new DomainException("الحساب ده معتمد بالفعل.");
+        if (reviewerId == Guid.Empty)
+            throw new DomainException("مراجع طلب التسجيل مطلوب.");
+        if (!approved && string.IsNullOrWhiteSpace(rejectionReason))
+            throw new DomainException("سبب رفض طلب التسجيل مطلوب.");
+
+        RegistrationReviewedAt = reviewedAt;
+        RegistrationReviewedBy = reviewerId;
+
+        if (approved)
+        {
+            RegistrationStatus = UserRegistrationStatus.Approved;
+            RegistrationRejectedReason = null;
+            return;
+        }
+
+        RegistrationStatus = UserRegistrationStatus.Rejected;
+        RegistrationRejectedReason = rejectionReason!.Trim();
+    }
+
     // ===== النشاط والتعطيل =====
     // آخر نشاط: بيتحدث عند الدخول الناجح وتجديد التوكن. null = مفيش نشاط مسجل.
     public DateTime? LastActiveAt { get; private set; }
@@ -369,6 +420,10 @@ public class User : IdentityUser<Guid>
         IdentityReviewedAt = null;
         IdentityReviewedBy = null;
         IdentityRejectedReason = null;
+
+        RegistrationReviewedAt = null;
+        RegistrationReviewedBy = null;
+        RegistrationRejectedReason = null;
 
         DeletedAt = nowUtc;
     }

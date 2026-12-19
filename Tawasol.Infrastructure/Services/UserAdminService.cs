@@ -6,6 +6,7 @@ using Tawasol.Application.DTOs.Admin;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Enums;
+using Tawasol.Domain.ValueObjects;
 using Tawasol.Infrastructure.Persistence;
 
 namespace Tawasol.Infrastructure.Services;
@@ -53,6 +54,16 @@ public class UserAdminService(
         else if (string.Equals(status, "inactive", StringComparison.OrdinalIgnoreCase))
         {
             query = query.Where(u => !u.IsActive);
+        }
+        else if (string.Equals(status, "pending-registration", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(u =>
+                u.RegistrationStatus == UserRegistrationStatus.PendingApproval);
+        }
+        else if (string.Equals(status, "rejected-registration", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(u =>
+                u.RegistrationStatus == UserRegistrationStatus.Rejected);
         }
 
         // فلترة بحالة الهوية: بتتدمج مع role وstatus (مثال: باحثين غير موثّقين).
@@ -108,7 +119,9 @@ public class UserAdminService(
                 u.CreatedAt,
                 u.IdentityStatus,
                 u.LastActiveAt,
-                u.SuspensionReason
+                u.SuspensionReason,
+                u.RegistrationStatus,
+                u.Village
             })
             .ToListAsync(ct);
 
@@ -135,7 +148,9 @@ public class UserAdminService(
                 p.IsActive,
                 p.Points,
                 p.VerifiedDeliveriesCount,
-                p.CreatedAt))
+                p.CreatedAt,
+                p.RegistrationStatus.ToString(),
+                p.Village))
             .ToList();
 
         return PagedResult<UserListItemDto>.Success(items, total, pageNumber, pageSize);
@@ -155,14 +170,19 @@ public class UserAdminService(
         if (user.IsDeletionPending)
             return Result<bool>.Failure("الحساب طالب حذف وموقوف لحد التنفيذ أو إلغاء صاحبه للطلب.");
 
-        string phone = NormalizePhone(phoneNumber);
+        // صيغة واحدة للرقم في تعديل الحكيم زي التسجيل والدخول
+        // (قرار 11)، والتعارض مع أي صيغة قديمة لحساب تاني بيترفض
+        // بدل دمج حسابين بصمت.
+        string phone = PhoneNumber.Normalize(phoneNumber);
         if (phone.Length == 0) return Result<bool>.Failure("رقم الموبايل مطلوب.");
 
         bool phoneChanged = !string.Equals(user.PhoneNumber, phone, StringComparison.Ordinal);
         if (phoneChanged)
         {
+            var variants = PhoneNumber.Variants(phoneNumber);
             bool taken = await context.Users
-                .AnyAsync(u => u.Id != userId && u.PhoneNumber == phone, ct);
+                .AnyAsync(u => u.Id != userId
+                    && (variants.Contains(u.PhoneNumber!) || variants.Contains(u.UserName!)), ct);
             if (taken) return Result<bool>.Failure("الرقم ده مستخدم في حساب تاني.");
         }
 
@@ -302,13 +322,5 @@ public class UserAdminService(
             .ToListAsync(ct);
 
         return roles.FirstOrDefault();
-    }
-
-    private static string NormalizePhone(string? phone)
-    {
-        if (string.IsNullOrWhiteSpace(phone)) return string.Empty;
-
-        string digits = new(phone.Where(char.IsDigit).ToArray());
-        return digits;
     }
 }

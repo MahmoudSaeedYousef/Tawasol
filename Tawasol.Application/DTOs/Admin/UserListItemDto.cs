@@ -14,4 +14,7 @@ public record UserListItemDto(
     bool IsActive,
     int Points,
     int VerifiedDeliveriesCount,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    // حالة موافقة الحكيم على التسجيل وقرية التسجيل
+    string RegistrationStatus = "Approved",
+    string? Village = null);

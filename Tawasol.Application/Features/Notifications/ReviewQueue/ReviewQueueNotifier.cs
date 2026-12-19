@@ -40,7 +40,8 @@ public class ReviewQueueNotifier(
     IUnitOfWork unitOfWork,
     ReviewQueuePushState pushState,
     TimeProvider timeProvider,
-    ILogger<ReviewQueueNotifier> logger) : IReviewQueueNotifier
+    ILogger<ReviewQueueNotifier> logger,
+    IPasswordResetRequestRepository? passwordResetRequests = null) : IReviewQueueNotifier
 {
     // العنوان العربي ثابت هنا للتوافق، والنص الفعلي بلغة كل مستلم
     // بيتبني من القوالب المركزية.
@@ -152,13 +153,27 @@ public class ReviewQueueNotifier(
 
         var identities = await userRepository.GetByStatusAsync(UserIdentityStatus.Pending, ct);
 
+        // طلبات التسجيل واسترداد كلمة السر شغل حكيم زي الهوية بالظبط:
+        // من غير عدّهم الطابور يقول صفر وفيه ناس مستنية موافقته.
+        var registrations = await userRepository.GetByRegistrationStatusAsync(
+            UserRegistrationStatus.PendingApproval, ct)
+            ?? new List<User>();
+        var passwordResets = passwordResetRequests is null
+            ? 0
+            : await passwordResetRequests.CountPendingAsync(ct);
+        var oldestPasswordReset = passwordResetRequests is null
+            ? null
+            : await passwordResetRequests.OldestPendingAtAsync(ct);
+
         var oldest = Oldest(
             donations.Select(d => (DateTime?)d.CreatedAt)
                 .Concat(pendingPledges.Select(d => (DateTime?)d.CreatedAt))
                 .Concat(pendingProofs.Select(d => d.ProofSubmittedAt))
                 .Concat(newCases.Select(c => (DateTime?)c.CreatedAt))
                 .Concat(researchedCases.Select(c => (DateTime?)c.CreatedAt))
-                .Concat(identities.Select(u => u.IdentitySubmittedAt)));
+                .Concat(identities.Select(u => u.IdentitySubmittedAt))
+                .Concat(registrations.Select(u => (DateTime?)u.CreatedAt))
+                .Concat(new[] { oldestPasswordReset }));
 
         return new ReviewQueueSnapshot(new[]
         {
@@ -168,6 +183,8 @@ public class ReviewQueueNotifier(
             (NotificationTemplates.QueueNewCases, newCases.Count),
             (NotificationTemplates.QueueFieldReports, researchedCases.Count),
             (NotificationTemplates.QueueIdentities, identities.Count),
+            (NotificationTemplates.QueueRegistrationRequests, registrations.Count),
+            (NotificationTemplates.QueuePasswordResetRequests, passwordResets),
         }, oldest);
     }
 

@@ -9,6 +9,7 @@ using Tawasol.Application.Features.Auth.Commands.Login;
 using Tawasol.Application.Features.Auth.Commands.Logout;
 using Tawasol.Application.Features.Auth.Commands.RefreshToken;
 using Tawasol.Application.Features.Auth.Commands.Register;
+using Tawasol.Application.Features.Auth.PasswordReset;
 
 namespace Tawasol.API.Endpoints;
 
@@ -22,6 +23,10 @@ public record ChangePasswordRequest(
     string NewPassword,
     string RefreshToken,
     string? DeviceId = null);
+
+public record PasswordResetRequestBody(string PhoneNumber);
+public record PasswordResetValidateBody(string Token);
+public record PasswordResetConfirmBody(string Token, string NewPassword);
 
 public static class AuthEndpoints
 {
@@ -115,5 +120,39 @@ public static class AuthEndpoints
         })
         .WithName("ChangePassword")
         .RequireRateLimiting("auth-password");
+
+        // استرداد كلمة السر بطلب للحكيم (قرار 12): طلب من شاشة
+        // الدخول، والرد عام دايمًا عشان ما يكشفش الرقم مسجل أو لأ.
+        group.MapPost("/password-reset/request", async (
+            [FromBody] PasswordResetRequestBody body, ISender mediator) =>
+        {
+            var result = await mediator.Send(new RequestPasswordResetCommand(body.PhoneNumber));
+            return Results.Ok(result);
+        })
+        .WithName("RequestPasswordReset")
+        .RequireRateLimiting("auth-password-reset");
+
+        // فحص رابط الاسترداد: الصفحة تعرف إنه انتهى قبل ما
+        // المستخدم يكتب كلمة السر، وتقوله يعمل طلب جديد.
+        group.MapPost("/password-reset/validate", async (
+            [FromBody] PasswordResetValidateBody body, ISender mediator) =>
+        {
+            var result = await mediator.Send(new ValidatePasswordResetTokenCommand(body.Token));
+            return Results.Ok(result);
+        })
+        .WithName("ValidatePasswordResetToken")
+        .RequireRateLimiting("auth-password-reset");
+
+        group.MapPost("/password-reset/confirm", async (
+            [FromBody] PasswordResetConfirmBody body, ISender mediator) =>
+        {
+            var result = await mediator.Send(
+                new ConfirmPasswordResetCommand(body.Token, body.NewPassword));
+            return result.IsSuccess
+                ? Results.Ok(result)
+                : Results.Json(result, statusCode: StatusCodes.Status400BadRequest);
+        })
+        .WithName("ConfirmPasswordReset")
+        .RequireRateLimiting("auth-password-reset");
     }
 }

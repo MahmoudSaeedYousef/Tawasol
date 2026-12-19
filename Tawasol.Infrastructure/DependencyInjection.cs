@@ -89,7 +89,6 @@ public static class DependencyInjection
         services.AddScoped<IRefreshTokenMaintenanceService, RefreshTokenMaintenanceService>();
         services.AddScoped<IAccountDeletionService, AccountDeletionService>();
         services.AddScoped<IFcmService, FcmService>();
-        services.AddSingleton<IPhoneVerificationService, FirebasePhoneVerificationService>();
         services.AddScoped<ICaseUpdateService, CaseUpdateService>();
         services.AddScoped<ISettingsService, SettingsService>();
         services.AddScoped<IDonationRepository, DonationRepository>();
@@ -122,6 +121,10 @@ public static class DependencyInjection
 
         // إدارة المستخدمين من لوحة الحكيم
         services.AddScoped<IUserAdminService, UserAdminService>();
+
+        // موافقة الحكيم على التسجيل واسترداد كلمة السر
+        services.AddScoped<IRegistrationApprovalService, RegistrationApprovalService>();
+        services.AddScoped<IPasswordResetRequestRepository, PasswordResetRequestRepository>();
 
         services.AddSignalR();
 

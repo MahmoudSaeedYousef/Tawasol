@@ -26,6 +26,7 @@ using Tawasol.Application.Features.Donations.Surplus;
 using Tawasol.Application.Features.Donations.Queries.GetDonorHistory;
 using Tawasol.Application.Features.Donations.Queries.GetGuestDonations;
 using Tawasol.Application.Features.Donations.Queries.GetAdminDonations;
+using Tawasol.Application.Features.Donations.Queries.GetAdminPledges;
 using Tawasol.Application.Features.Donations.Queries.GetFundsReport;
 using Tawasol.Application.Features.Donations.Queries.GetDonationReferenceCode;
 using Tawasol.Application.Features.Donations.Queries.GetMyDonationSummary;
@@ -556,6 +557,34 @@ public static class DonationEndpoints
             return Results.Ok(result);
         })
         .WithName("GetPendingPledges");
+
+        // ───────── صفحة تعهدات الحكيم ─────────
+
+        // قائمة شاملة للتعهدات العينية بحالاتها كلها (المنتظر مكانه صفحة
+        // المراجعة)، الأحدث أولاً، وبفلتر حالة اختياري. الحكيم بس،
+        // والباحث مالوش وصول. الرد قائمة AdminPledgeDto من غير غلاف،
+        // وحالة غلط بترجع 400.
+        group.MapGet("/admin-pledges", [Authorize(Roles = "Hakim")] async (
+            [FromQuery] string? status,
+            ClaimsPrincipal user,
+            ISender mediator,
+            CancellationToken ct) =>
+        {
+            var requesterIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(requesterIdClaim, out var requesterId))
+                return Results.Unauthorized();
+
+            var result = await mediator.Send(
+                new GetAdminPledgesQuery(requesterId, status), ct);
+
+            if (!result.IsSuccess && result.Errors?.Contains(CaseAccess.ForbiddenError) == true)
+                return Results.Forbid();
+
+            return result.IsSuccess
+                ? Results.Ok(result.Data)
+                : Results.BadRequest(result.Errors);
+        })
+        .WithName("GetAdminPledges");
 
         // قبول التعهد: بيحجز الكمية في البند ويحوّل الحالة لـ Verified
         group.MapPatch("/pledges/{id:guid}/accept", [Authorize(Roles = "Hakim")] async (Guid id, ISender mediator, CancellationToken ct) =>

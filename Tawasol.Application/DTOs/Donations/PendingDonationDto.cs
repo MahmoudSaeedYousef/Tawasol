@@ -76,4 +76,9 @@ public class PendingDonationDto
     public DateTime? CompletionDeadlineUtc { get; set; }
     public bool IsSuspensionOverdue { get; set; }
     public DateTime? AttachmentsCompletedAtUtc { get; set; }
+
+    // حساب المتبرع اتحذف والطلب لسه معلّق من غير إيصال: الحكيم
+    // يحسمه بنفسه بحالة واضحة (قرار 18)
+    public bool NeedsHakimSettlement { get; set; }
+    public DateTime? DonorDeletedAtUtc { get; set; }
 }

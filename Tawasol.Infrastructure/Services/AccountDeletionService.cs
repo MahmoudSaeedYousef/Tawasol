@@ -149,14 +149,19 @@ public class AccountDeletionService(
     {
         var state = await context.Users.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.DeletionRequestedAt, u.DeletedAt })
+            .Select(u => new { u.DeletionRequestedAt, u.DeletedAt, u.IsActive, u.SuspendedAt })
             .FirstOrDefaultAsync(ct);
 
         if (state is null || state.DeletedAt.HasValue)
             return AccountAccessState.Deleted;
 
-        return state.DeletionRequestedAt.HasValue
-            ? AccountAccessState.DeletionPending
+        if (state.DeletionRequestedAt.HasValue)
+            return AccountAccessState.DeletionPending;
+
+        // إيقاف الحكيم فوري حتى على توكن لسه ساري (قرار 18).
+        // المنتظر موافقة التسجيل حسابه نشط فما بيتحبسش هنا.
+        return !state.IsActive || state.SuspendedAt.HasValue
+            ? AccountAccessState.Suspended
             : AccountAccessState.Normal;
     }
 
@@ -221,7 +226,7 @@ public class AccountDeletionService(
             .Where(d => d.DonorId == userId)
             .ToListAsync(ct);
         foreach (var donation in donations)
-            filePaths.AddRange(donation.AnonymizeDonor());
+            filePaths.AddRange(donation.AnonymizeDonor(nowUtc));
 
         // التعهدات العينية: نفس القاعدة، وصورة التسليم بتفضل.
         var inKindDonations = await context.InKindDonations

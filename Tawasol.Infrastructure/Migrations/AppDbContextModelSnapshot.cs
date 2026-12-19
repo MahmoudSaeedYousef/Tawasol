@@ -719,6 +719,9 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<int>("DonationPurpose")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("DonorDeletedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid?>("DonorId")
                         .HasColumnType("uniqueidentifier");
 

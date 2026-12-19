@@ -87,7 +87,9 @@ public class GetPendingDonationsQueryHandler(
                 SuspendedAtUtc = donation.SuspendedAtUtc,
                 CompletionDeadlineUtc = donation.CompletionDeadlineUtc,
                 IsSuspensionOverdue = donation.IsSuspensionOverdue(DateTime.UtcNow),
-                AttachmentsCompletedAtUtc = donation.AttachmentsCompletedAtUtc
+                AttachmentsCompletedAtUtc = donation.AttachmentsCompletedAtUtc,
+                NeedsHakimSettlement = donation.NeedsHakimSettlement,
+                DonorDeletedAtUtc = donation.DonorDeletedAtUtc
             });
         }
 

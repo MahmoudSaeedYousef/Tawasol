@@ -24,7 +24,10 @@ public enum AccountAccessState
 {
     Normal,
     DeletionPending,
-    Deleted
+    Deleted,
+
+    // إيقاف الحكيم يسري فورًا على التوكنات السارية (قرار 18)
+    Suspended
 }
 
 // نتيجة تشغيلة التنفيذ الدورية: حسابات اتنفذ حذفها، وصور بطاقات

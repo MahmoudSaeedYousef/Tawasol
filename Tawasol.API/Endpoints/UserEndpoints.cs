@@ -16,7 +16,7 @@ using Tawasol.Application.Features.Users.Queries.GetUserProfile;
 
 namespace Tawasol.API.Endpoints;
 
-// جسم قرار الحكيم في صورة البطاقة: موافقة أو رفض، والسبب اختياري
+// جسم قرار الحكيم في صورة البطاقة: موافقة أو رفض، وسبب الرفض إلزامي
 public record ReviewIdentityRequest(bool Approve, string? Reason);
 
 public static class UserEndpoints
@@ -78,7 +78,7 @@ public static class UserEndpoints
         })
         .WithName("GetPendingIdentities");
 
-        // قرار الحكيم في صورة البطاقة: موافقة أو رفض بسبب اختياري
+        // قرار الحكيم في صورة البطاقة: موافقة أو رفض بسبب مكتوب إلزامي
         group.MapPost("/identity/{userId:guid}/review", [Authorize(Roles = "Hakim")] async (
             Guid userId, [FromBody] ReviewIdentityRequest body, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
         {

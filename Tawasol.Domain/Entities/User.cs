@@ -218,7 +218,7 @@ public class User : IdentityUser<Guid>
         IdentityReviewedBy = null;
     }
 
-    // قرار الحكيم: موافقة أو رفض بسبب اختياري
+    // قرار الحكيم: موافقة أو رفض بسبب مكتوب إلزامي (قرار 17)
     public void ReviewIdentity(bool approved, string? rejectionReason, Guid reviewerId, DateTime reviewedAt)
     {
         if (IdentityStatus != UserIdentityStatus.Pending)
@@ -226,6 +226,8 @@ public class User : IdentityUser<Guid>
 
         if (reviewerId == Guid.Empty)
             throw new DomainException("مراجع الهوية مطلوب.");
+        if (!approved && string.IsNullOrWhiteSpace(rejectionReason))
+            throw new DomainException("سبب رفض الهوية لازم يتكتب.");
 
         IdentityReviewedAt = reviewedAt;
         IdentityReviewedBy = reviewerId;
@@ -245,7 +247,7 @@ public class User : IdentityUser<Guid>
         }
 
         IdentityStatus = UserIdentityStatus.Rejected;
-        IdentityRejectedReason = string.IsNullOrWhiteSpace(rejectionReason) ? null : rejectionReason.Trim();
+        IdentityRejectedReason = rejectionReason!.Trim();
     }
 
     // ===== موافقة الحكيم على التسجيل =====

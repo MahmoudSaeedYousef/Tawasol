@@ -80,6 +80,10 @@ public class AdminDonationItemDto
     public string? SuspensionReason { get; set; }
     public DateTime? CompletionDeadlineUtc { get; set; }
     public bool IsSuspensionOverdue { get; set; }
+
+    // حساب المتبرع اتحذف والطلب لسه معلّق: حسم الحكيم مطلوب
+    public bool NeedsHakimSettlement { get; set; }
+    public DateTime? DonorDeletedAtUtc { get; set; }
 }
 
 /// <summary>

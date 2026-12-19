@@ -210,6 +210,10 @@ var authPasswordWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiti
 // لوحده (فوق حد 3 حالات مفتوحة في الـhandler نفسه).
 var caseCreateLimit = builder.Configuration.GetValue<int?>("RateLimiting:CaseCreate:PermitLimit") ?? 10;
 var caseCreateWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:CaseCreate:WindowSeconds") ?? 3600;
+// تفعيل بيان الإصدار (حكيم أو اعتماد CI): عملية نادرة، وحدّها
+// الضيق بيمنع تخمين اعتماد النشر من غير ما يعطّل نشرًا حقيقيًا.
+var manifestPublishLimit = builder.Configuration.GetValue<int?>("RateLimiting:ManifestPublish:PermitLimit") ?? 20;
+var manifestPublishWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:ManifestPublish:WindowSeconds") ?? 3600;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -256,7 +260,10 @@ builder.Services.AddRateLimiter(options =>
         httpContext.Request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase)
             && httpContext.Request.Path.Equals("/api/cases", StringComparison.OrdinalIgnoreCase)
             ? caseCreateWindowSeconds
-            : FallbackRetryAfterSeconds(httpContext.Request.Path);
+            : httpContext.Request.Method.Equals("PUT", StringComparison.OrdinalIgnoreCase)
+                && httpContext.Request.Path.StartsWithSegments("/api/admin/app-releases")
+                ? manifestPublishWindowSeconds
+                : FallbackRetryAfterSeconds(httpContext.Request.Path);
 
     // دخول: لكل عنوان + رقم هاتف لوحده، فمستخدمين ورا نفس عنوان الشبكة
     // ما يزحموش بعض، وتخمين كلمة سر رقم معين من عنوان واحد بيتوقف.
@@ -425,6 +432,16 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = publicMediaLimit,
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        })));
+
+    options.AddPolicy("manifest-publish", context => RateLimitPolicy(context, "manifest-publish", () => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = manifestPublishLimit,
+            Window = TimeSpan.FromSeconds(manifestPublishWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
         })));

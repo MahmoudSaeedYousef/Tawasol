@@ -42,5 +42,40 @@ public static class AppDownloadEndpoints
             .RequireRateLimiting("public-media")
             .ExcludeFromDescription()
             .WithName("AppDownload");
+
+        // الملف المرقّم الثابت اللي بيان الإصدار الموقّع بيشاور عليه:
+        // /download/wasel-<versionName>-<versionCode>-<sha12>.apk
+        // محفوظ في مجلد releases جنب Wasel.apk (الجديد والسابق بس).
+        // الاسم بنمط صارم في AppDownload، وأي اسم غير مطابق أو ملف
+        // مش موجود = 404 هادئ، فلا traversal ولا سرد مجلد.
+        app.MapGet("/download/{fileName}", (
+                string fileName,
+                HttpContext http,
+                IConfiguration configuration,
+                IWebHostEnvironment environment) =>
+            {
+                var apkPath = AppDownload.ResolvePath(
+                    configuration["AppDownload:ApkPath"], environment.ContentRootPath);
+                var path = AppDownload.ResolveVersionedPath(apkPath, fileName);
+
+                if (path is null || !AppDownload.IsAvailable(path))
+                    return Results.NotFound();
+
+                http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                // اسم ثابت المحتوى لا يُستبدل أبدًا، فكاش طويل آمن
+                // والاستئناف بـRange يفضل شغال على نفس البايتات.
+                http.Response.Headers.CacheControl =
+                    "public, max-age=31536000, immutable";
+
+                return Results.File(
+                    path,
+                    AppDownload.ContentType,
+                    fileName,
+                    enableRangeProcessing: true);
+            })
+            .AllowAnonymous()
+            .RequireRateLimiting("public-media")
+            .ExcludeFromDescription()
+            .WithName("AppDownloadVersioned");
     }
 }

@@ -2,6 +2,9 @@ using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
+using Tawasol.Application.Common.AppReleases;
+using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Admin.Commands.SaveAppReleaseManifest;
 using Tawasol.Application.Features.Admin.Commands.UpdateAppReleaseOperations;
 using Tawasol.Application.Features.Admin.Queries.GetAdminAppReleaseManifest;
@@ -100,13 +103,43 @@ public static class AppReleaseEndpoints
         })
         .WithName("GetAdminAppReleaseManifest");
 
-        admin.MapPut("/{channel}/{platform}", async (
+        // حفظ/تفعيل البيان: الحكيم بنفسه، أو اعتماد خدمة CI
+        // المقيّد (Bearer) اللي workflow النشر بيستخدمه لتفعيل
+        // البيان الموقّع أخيرًا — ممنوع توكن الحكيم الشخصي في CI.
+        // الاعتماد صلاحيته الحفظ ده بس، وقيوده (موقّع، بلا إيقاف)
+        // مفروضة في الـhandler كمان. باقي الإدارة فوق للحكيم فقط.
+        app.MapPut("/api/admin/app-releases/{channel}/{platform}", async (
             string channel, string platform,
             [FromBody] SaveAppReleaseManifestRequest body,
-            ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
+            HttpContext http, ClaimsPrincipal user,
+            IConfiguration configuration, ISender mediator, CancellationToken ct) =>
         {
-            if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
-                return Results.Forbid();
+            Guid actorId;
+            string? actorSource = null;
+            if (user.IsInRole("Hakim")
+                && Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var hakimId))
+            {
+                actorId = hakimId;
+            }
+            else
+            {
+                var configuredHash = configuration[ManifestPublishToken.ConfigKey];
+                if (!ManifestPublishToken.IsConfigured(configuredHash))
+                    return Results.Json(
+                        Result.Failure(
+                            "اعتماد نشر بيان الإصدار مش مهيأ على السيرفر.",
+                            "النشر غير مهيأ"),
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                if (!ManifestPublishToken.IsValid(
+                        BearerToken(http), configuredHash))
+                    return Results.Json(
+                        Result.Failure(
+                            "اعتماد نشر بيان الإصدار غير صالح.",
+                            "غير مصرح"),
+                        statusCode: StatusCodes.Status401Unauthorized);
+                actorId = ManifestPublishToken.CiActorId;
+                actorSource = ManifestPublishToken.CiActorSource;
+            }
 
             var result = await mediator.Send(new SaveAppReleaseManifestCommand(
                 channel, platform, body.SchemaVersion, body.ManifestSeq,
@@ -117,9 +150,11 @@ public static class AppReleaseEndpoints
                 body.ReleaseNotesEn, body.RolloutPercent, body.MessageAr,
                 body.CriticalReasonAr, body.SupportUrl, body.MinAndroidApi,
                 body.Abi, body.ExpiresAtUtc, body.Signature, body.KeyId,
-                body.Paused, body.Reason, actorId), ct);
+                body.Paused, body.Reason, actorId, actorSource), ct);
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
+        .AllowAnonymous()
+        .RequireRateLimiting("manifest-publish")
         .WithName("SaveAppReleaseManifest");
 
         admin.MapPatch("/{channel}/{platform}/operations", async (
@@ -150,6 +185,15 @@ public static class AppReleaseEndpoints
             Results.Ok(await mediator.Send(new GetAppClientVersionStatsQuery(
                 channel ?? "stable", platform ?? "android", days ?? 30), ct)))
             .WithName("GetAppClientVersionStats");
+    }
+
+    private static string? BearerToken(HttpContext http)
+    {
+        var header = http.Request.Headers.Authorization.ToString();
+        const string prefix = "Bearer ";
+        return header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? header[prefix.Length..].Trim()
+            : null;
     }
 
     private static bool IfNoneMatchMatches(string? header, string etag)

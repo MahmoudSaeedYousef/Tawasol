@@ -5,20 +5,18 @@ using Microsoft.Extensions.Configuration;
 
 namespace Tawasol.Infrastructure.Services;
 
-// نقطة واحدة لتهيئة Firebase Admin (يستخدمها التحقق من رقم الهاتف وإشعارات FCM).
+// نقطة واحدة لتهيئة Firebase Admin لإشعارات FCM بس. التحقق برقم
+// الهاتف (OTP) اتلغى نهائيًا بقرار محمود 2026-12-19، فمفيش علم
+// بيفرض Firebase على التسجيل: غياب الإعدادات بيوقف الـpush بس
+// ومش بيوقف التطبيق.
 // القيم كلها من الإعدادات أو متغيرات البيئة، ولا يُحفظ أي سر في المستودع:
 //   Firebase:ProjectId                    (متغير البيئة Firebase__ProjectId)
 //   Firebase:ServiceAccountPath           (متغير البيئة Firebase__ServiceAccountPath) مسار ملف JSON خارج المستودع
 //   Firebase:ServiceAccountJson           (متغير البيئة Firebase__ServiceAccountJson) محتوى JSON نفسه بدل المسار
-//   Firebase:RequireRegisterVerification  (الافتراضي true)
 public static class FirebaseSetup
 {
-    public static bool IsRequired(IConfiguration configuration) =>
-        configuration.GetValue("Firebase:RequireRegisterVerification", true);
-
     public static void Initialize(IConfiguration configuration)
     {
-        var required = IsRequired(configuration);
         var projectId = configuration["Firebase:ProjectId"];
         var path = configuration["Firebase:ServiceAccountPath"];
         var json = configuration["Firebase:ServiceAccountJson"];
@@ -27,26 +25,12 @@ public static class FirebaseSetup
         var hasJson = !string.IsNullOrWhiteSpace(json);
         var hasPath = !string.IsNullOrWhiteSpace(path);
 
-        var problems = new List<string>();
-        if (required)
-        {
-            if (!hasProject)
-                problems.Add("Firebase:ProjectId غير مضبوط (متغير البيئة Firebase__ProjectId)");
-            if (!hasJson && !hasPath)
-                problems.Add("بيانات حساب الخدمة غير مضبوطة: اضبط Firebase:ServiceAccountPath (مسار ملف JSON) أو Firebase:ServiceAccountJson (محتوى الملف)");
-        }
+        // مسار مضبوط وملفه مش موجود: نتجاوز بدون إيقاف التطبيق
+        // (FCM يبقى معطلاً)، والتسجيل والدخول مالهمش علاقة بـFirebase
         if (!hasJson && hasPath && !File.Exists(path))
-            problems.Add($"ملف حساب الخدمة غير موجود في المسار: {path}");
-
-        if (problems.Count > 0)
-        {
-            // لو التحقق غير مطلوب والمسار خاطئ فقط، نتجاوز بدون إيقاف التطبيق (FCM يبقى معطلاً)
-            if (required)
-                throw new InvalidOperationException("إعدادات Firebase ناقصة: " + string.Join("؛ ", problems));
             return;
-        }
 
-        if (!hasJson && !hasPath) return; // غير مطلوب وغير مضبوط: لا شيء للتهيئة
+        if (!hasJson && !hasPath) return; // غير مضبوط: لا شيء للتهيئة
         if (FirebaseApp.DefaultInstance != null) return;
 
         var credentialJson = hasJson ? json! : File.ReadAllText(path!);

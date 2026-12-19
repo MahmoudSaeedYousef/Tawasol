@@ -39,6 +39,9 @@ public static class PushNotificationData
     public const string DonationRejected = "donation_rejected";
     public const string IdentityApproved = "identity_approved";
     public const string IdentityRejected = "identity_rejected";
+    public const string RegistrationApproved = "registration_approved";
+    public const string RegistrationRejected = "registration_rejected";
+    public const string PasswordResetApproved = "password_reset_approved";
     public const string ReviewQueueHakim = "review_queue_hakim";
     public const string ReviewQueueResearcher = "review_queue_researcher";
     // الحالة اتفتحت تاني بعد رفض التعهد اللي قفلها، لجمهور طابورها

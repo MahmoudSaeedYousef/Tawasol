@@ -15,5 +15,12 @@ public record AuthResponseDto(
     // إضافة لا تكسر عميلاً قديماً: وقت انتهاء الـaccess ووقت انتهاء
     // رمز التجديد، عشان العميل يجدّد استباقياً من غير ما يفك الـJWT
     DateTime? AccessTokenExpiresAtUtc = null,
-    DateTime? RefreshTokenExpiresAtUtc = null
+    DateTime? RefreshTokenExpiresAtUtc = null,
+    // حالة موافقة الحكيم على التسجيل: Approved / PendingApproval /
+    // Rejected. المنتظر يتصفح ويتبرع كضيف بس لحد الموافقة.
+    string RegistrationStatus = "Approved",
+    string? RegistrationRejectedReason = null,
+    // قرية ومحافظة التسجيل المحفوظة فعلًا على الحساب
+    string? Village = null,
+    string? Governorate = null
 );

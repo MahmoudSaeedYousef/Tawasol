@@ -11,6 +11,7 @@ using Tawasol.Application.Features.Admin.Commands.SetTransferMethodEnabled;
 using Tawasol.Application.Features.Admin.Commands.SetDeliveryLocationVerification;
 using Tawasol.Application.Features.Admin.Commands.SetUserActive;
 using Tawasol.Application.Features.Admin.Commands.UpdateUser;
+using Tawasol.Application.Features.Admin.RegistrationRequests;
 using Tawasol.Application.Features.Admin.Queries.GetDeliveryLocationVerification;
 using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Admin.Queries.GetAllTransferMethods;
@@ -42,6 +43,9 @@ public record AddTestExemptionRequest(
 // مفتاح قواعد حد المحاولات المؤقت: enabled=false بيوقفها عن الكل
 // مؤقتاً وقت التجربة، وtrue بيرجّعها (الافتراضي true)
 public record RateLimitSettingsRequest(bool Enabled);
+// قرار الحكيم في طلب تسجيل أو استرداد كلمة سر: سبب الرفض إلزامي
+// في التسجيل، واختياري في الاسترداد
+public record ReviewRequestBody(bool Approve, string? Reason = null);
 
 public static class AdminEndpoints
 {
@@ -151,6 +155,50 @@ public static class AdminEndpoints
 
         // طرق التحويل: القايمة الكاملة (المقفول والمفتوح) عشان اللوحة تقدر تشغّل
         // وتوقف وتعدّل الرقم والاسم والترتيب من غير ديبلوي.
+        // طلبات التسجيل المستنية موافقة الحكيم (قرار 2): الافتراضي
+        // المستنية، و?status=Rejected للمرفوضة عشان إعادة الاعتماد
+        app.MapGet("/api/admin/registration-requests", [Authorize(Roles = "Hakim")]
+                async (string? status, ISender mediator) =>
+                {
+                    var result = await mediator.Send(new GetRegistrationRequestsQuery(status));
+                    return Results.Ok(result);
+                })
+            .WithName("GetRegistrationRequests");
+
+        app.MapPost("/api/admin/registration-requests/{userId:guid}/review",
+            [Authorize(Roles = "Hakim")] async (
+                Guid userId, [FromBody] ReviewRequestBody body,
+                ClaimsPrincipal user, ISender mediator) =>
+            {
+                var reviewerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                var result = await mediator.Send(
+                    new ReviewRegistrationCommand(userId, body.Approve, body.Reason, reviewerId));
+                return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+            })
+            .WithName("ReviewRegistration");
+
+        // طلبات استرداد كلمة السر المستنية الحكيم (قرار 12):
+        // الموافقة بترجع رابط 30 دقيقة مرة واحدة يبعته واتساب
+        app.MapGet("/api/admin/password-reset-requests", [Authorize(Roles = "Hakim")]
+                async (ISender mediator) =>
+                {
+                    var result = await mediator.Send(new GetPasswordResetRequestsQuery());
+                    return Results.Ok(result);
+                })
+            .WithName("GetPasswordResetRequests");
+
+        app.MapPost("/api/admin/password-reset-requests/{id:guid}/review",
+            [Authorize(Roles = "Hakim")] async (
+                Guid id, [FromBody] ReviewRequestBody body,
+                ClaimsPrincipal user, ISender mediator) =>
+            {
+                var reviewerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                var result = await mediator.Send(
+                    new ReviewPasswordResetCommand(id, body.Approve, body.Reason, reviewerId));
+                return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
+            })
+            .WithName("ReviewPasswordReset");
+
         app.MapGet("/api/admin/settings/transfer-methods", [Authorize(Roles = "Hakim")] async (ISender mediator) =>
         {
             var result = await mediator.Send(new GetAllTransferMethodsQuery());

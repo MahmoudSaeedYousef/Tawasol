@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -25,6 +26,11 @@ public class PledgeInKindDonationCommandHandler(
 {
     public async Task<Result<Guid>> Handle(PledgeInKindDonationCommand request, CancellationToken ct)
     {
+        // بوابة موافقة التسجيل: لا تعهد عيني قبل موافقة الحكيم
+        var pledgeDonor = await userRepository.GetByIdAsync(request.DonorId, ct);
+        if (RegistrationGate.Block(pledgeDonor) is { } registrationBlock)
+            return Result<Guid>.Failure(registrationBlock.Code, registrationBlock.Message);
+
         var idempotencyKey = IdempotencyKey.Scope($"pledge:{request.DonorId}", request.IdempotencyKey);
         if (idempotencyKey != null
             && await inKindDonationRepository.GetByIdempotencyKeyAsync(idempotencyKey, ct) is { } existing)

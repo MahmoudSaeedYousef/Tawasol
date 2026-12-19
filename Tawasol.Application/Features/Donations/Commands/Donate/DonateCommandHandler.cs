@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.DTOs.Donations;
@@ -25,11 +26,21 @@ public class DonateCommandHandler(
     IOptions<DonationOptions> donationOptions,
     IReviewQueueNotifier? reviewQueueNotifier = null,
     ITransferMethodRepository? transferMethodRepository = null,
-    IDonationQueueRepository? queueRepository = null)
+    IDonationQueueRepository? queueRepository = null,
+    IUserRepository? userRepository = null)
     : IRequestHandler<DonateCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateCommand request, CancellationToken ct)
     {
+        // بوابة موافقة التسجيل: المنتظر يتبرع كضيف بس، والتبرع
+        // المالي المسجل مقفول لحد موافقة الحكيم
+        if (userRepository is not null)
+        {
+            var donor = await userRepository.GetByIdAsync(request.DonorId, ct);
+            if (RegistrationGate.Block(donor) is { } registrationBlock)
+                return Result<Guid>.Failure(registrationBlock.Code, registrationBlock.Message);
+        }
+
         // قناة الدفع إجبارية: من غير قناة مفعّلة الطلب بيترفض قبل أي حاجة،
         // حتى قبل رد منع التكرار، عشان مفيش مسار يعدي من غير قناة.
         var (transferMethod, transferMethodError) = await TransferMethodSelection.ResolveAsync(

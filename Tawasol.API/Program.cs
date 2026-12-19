@@ -189,9 +189,9 @@ var donationTrackLimit = builder.Configuration.GetValue<int?>("RateLimiting:Dona
 var donationReceiptLimit = builder.Configuration.GetValue<int?>("RateLimiting:DonationReceipt:PermitLimit") ?? 20;
 var donationReceiptWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:DonationReceipt:WindowSeconds") ?? 3600;
 // مسارات الدخول: حد منفصل لكل مسار، ومتقسم لكل عميل (العنوان + هاش رقم
-// الهاتف أو رمز التجديد) مش عدّاد واحد لكل المستخدمين. التسجيل هو مسار
-// التحقق برقم الهاتف (OTP بيتم في الموبايل عبر Firebase وبيوصل هنا رمز
-// التحقق)، فحدّه بالساعة. مفيش طابور: الزيادة بتاخد 429 على طول.
+// الهاتف أو رمز التجديد) مش عدّاد واحد لكل المستخدمين. التسجيل
+// مباشر من غير OTP وبيروح طلب للحكيم، وحدّه بالساعة. مفيش طابور:
+// الزيادة بتاخد 429 على طول.
 var authLoginLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthLogin:PermitLimit") ?? 10;
 var authLoginWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:AuthLogin:WindowSeconds") ?? 300;
 var authRegisterLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthRegister:PermitLimit") ?? 10;
@@ -249,6 +249,7 @@ builder.Services.AddRateLimiter(options =>
         : path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase) ? authRefreshWindowSeconds
         : path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase) ? authLogoutWindowSeconds
         : path.Equals("/api/auth/change-password", StringComparison.OrdinalIgnoreCase) ? authPasswordWindowSeconds
+        : path.StartsWith("/api/auth/password-reset", StringComparison.OrdinalIgnoreCase) ? 3600
         // تبرع الضيف نافذته ساعة: الاحتياطي لازم يبقى نافذة الساعة
         // مش النافذة العامة (دقيقة)، وإلا الانتظار المعروض يبقى غلط.
         : GuestDonationRateLimit.FallbackRetryAfterSeconds(
@@ -277,7 +278,7 @@ builder.Services.AddRateLimiter(options =>
             QueueLimit = 0
         })));
 
-    // تسجيل (ومعه التحقق برقم الهاتف): نفس التقسيم، وحد بالساعة لأن
+    // تسجيل مباشر (طلب موافقة عند الحكيم): نفس التقسيم، وحد بالساعة لأن
     // إنشاء الحساب مش حاجة بتتكرر كل دقيقة.
     options.AddPolicy("auth-register", context => RateLimitPolicy(context, "auth-register", () => RateLimitPartition.GetFixedWindowLimiter(
         AuthPhoneKey(context),

@@ -77,6 +77,14 @@ public class UserRepository(UserManager<User> userManager, AppDbContext context)
             .ToListAsync(ct);
     }
 
+    public async Task<List<User>> GetByRegistrationStatusAsync(
+        Tawasol.Domain.Enums.UserRegistrationStatus status, CancellationToken ct = default)
+    {
+        return await context.Users
+            .Where(u => u.RegistrationStatus == status && u.DeletedAt == null)
+            .ToListAsync(ct);
+    }
+
     public async Task<int> ClearDeviceTokenFromAllUsersAsync(
         string deviceToken, CancellationToken ct = default)
     {

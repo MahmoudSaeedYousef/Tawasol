@@ -24,6 +24,9 @@ namespace Tawasol.Application.DTOs.Users
         bool CanViewLogs,
         // مكان المستخدم (اختياري): محافظة وقرية/مركز، لفلتر «قريب منك» في الموبايل
         string? Governorate = null,
-        string? Village = null
+        string? Village = null,
+        // حالة موافقة الحكيم على التسجيل وسبب الرفض لو موجود
+        string RegistrationStatus = "Approved",
+        string? RegistrationRejectedReason = null
     );
 }

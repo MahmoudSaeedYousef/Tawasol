@@ -108,6 +108,21 @@ public static class NotificationTemplates
                     "There's an update on your identity verification. Open Wasel to see the details.")
                 : new("تحديث على تأكيد الهوية",
                     "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.RegistrationApproved => en
+                ? new("Your Wasel account update",
+                    "There's an update on your account approval. Open Wasel to see the details.")
+                : new("تحديث على حسابك في واصل",
+                    "فيه تحديث على موافقة حسابك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.RegistrationRejected => en
+                ? new("Your Wasel account update",
+                    "There's an update on your account approval. Open Wasel to see the details.")
+                : new("تحديث على حسابك في واصل",
+                    "فيه تحديث على موافقة حسابك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.PasswordResetApproved => en
+                ? new("Password reset update",
+                    "There's an update on your password reset request. Open Wasel to see the details.")
+                : new("تحديث على طلب كلمة السر",
+                    "فيه تحديث على طلب تعيين كلمة سر جديدة، راجع التفاصيل داخل التطبيق."),
             PushNotificationData.CaseReopened => en
                 ? new("A case reopened for donations",
                     "A case you queued for reopened. Open Wasel to see the details.")
@@ -327,7 +342,37 @@ public static class NotificationTemplates
     public const string QueueNewCases = "new_cases";
     public const string QueueFieldReports = "field_reports";
     public const string QueueIdentities = "identities";
+    public const string QueueRegistrationRequests = "registration_requests";
+    public const string QueuePasswordResetRequests = "password_reset_requests";
     public const string QueueResearchRequests = "research_requests";
+
+    public static NotificationText RegistrationApproved(string? language) =>
+        En(language)
+            ? new("Your account is approved",
+                "The Hakim approved your registration. You can now submit cases and pledge in-kind donations.")
+            : new("تمت الموافقة على حسابك",
+                "الحكيم وافق على تسجيلك، وتقدر دلوقتي تقدم حالات وتتعهد بتبرعات عينية.");
+
+    public static NotificationText RegistrationRejected(
+        string? language, string? rejectionReason) =>
+        En(language)
+            ? new("Your registration was not approved",
+                string.IsNullOrWhiteSpace(rejectionReason)
+                    ? "Your registration request was not approved. Please contact the Hakim."
+                    : $"Your registration request was not approved. Reason: {rejectionReason}")
+            : new("طلب التسجيل ما اتوافقش عليه",
+                string.IsNullOrWhiteSpace(rejectionReason)
+                    ? "طلب تسجيلك ما اتوافقش عليه. كلّم الحكيم عشان تعرف السبب."
+                    : $"طلب تسجيلك ما اتوافقش عليه. السبب: {rejectionReason}");
+
+    // من غير الرابط نفسه قصدًا: الرابط بيروح واتساب من الحكيم،
+    // والإشعار المحفوظ ما ينفعش يبقى نسخة تانية من سر.
+    public static NotificationText PasswordResetApproved(string? language) =>
+        En(language)
+            ? new("Password reset approved",
+                "The Hakim approved your password reset request and will send you a link valid for 30 minutes to set a new password.")
+            : new("تمت الموافقة على تعيين كلمة سر جديدة",
+                "الحكيم وافق على طلبك وهيبعتلك رابط صالح 30 دقيقة تعيّن منه كلمة سر جديدة.");
 
     public static NotificationText CaseReopened(string? language, string? caseTitle) =>
         En(language)
@@ -385,6 +430,12 @@ public static class NotificationTemplates
             QueueIdentities => en
                 ? "identities awaiting review"
                 : "هويات بانتظار المراجعة",
+            QueueRegistrationRequests => en
+                ? "registration requests awaiting approval"
+                : "طلبات تسجيل بانتظار الموافقة",
+            QueuePasswordResetRequests => en
+                ? "password reset requests awaiting approval"
+                : "طلبات تعيين كلمة سر بانتظار الموافقة",
             QueueResearchRequests => en
                 ? "research requests awaiting a researcher"
                 : "طلبات بحث بانتظار الباحث",

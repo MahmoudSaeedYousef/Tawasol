@@ -48,7 +48,8 @@ public sealed class AuthRateLimitKeyMiddleware(RequestDelegate next)
 
         var path = context.Request.Path;
         if (path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/api/auth/register", StringComparison.OrdinalIgnoreCase))
+            path.Equals("/api/auth/register", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/auth/password-reset/request", StringComparison.OrdinalIgnoreCase))
             return ("phoneNumber", true);
 
         if (path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase))

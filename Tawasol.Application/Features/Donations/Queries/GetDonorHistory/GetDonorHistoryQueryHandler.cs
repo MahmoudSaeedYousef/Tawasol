@@ -50,7 +50,10 @@ public class GetDonorHistoryQueryHandler(
                 t.ReceiptUrl,
                 t.Status == DonationStatus.Pending ? t.ConfirmDeadline : null,
                 t.Status == DonationStatus.Pending ? t.HoursLeftToConfirm(DateTime.UtcNow) : null,
-                t.DonationPurpose.ToString()
+                t.DonationPurpose.ToString(),
+                t.IsSuspended,
+                t.IsSuspended ? t.SuspensionReason : null,
+                t.IsSuspended ? t.CompletionDeadlineUtc : null
             ));
         }
 

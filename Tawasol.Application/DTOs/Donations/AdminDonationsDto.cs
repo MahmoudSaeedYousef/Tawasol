@@ -74,6 +74,12 @@ public class AdminDonationItemDto
     public string? TransferMethodNumber { get; set; }
     public string? TransferMethodRecipientName { get; set; }
     public string? TransferMethodNoteInstruction { get; set; }
+
+    // تعليق عملية الدفع لنقص مرفقات (الحالة Pending والمبلغ محجوز)
+    public bool IsSuspended { get; set; }
+    public string? SuspensionReason { get; set; }
+    public DateTime? CompletionDeadlineUtc { get; set; }
+    public bool IsSuspensionOverdue { get; set; }
 }
 
 /// <summary>

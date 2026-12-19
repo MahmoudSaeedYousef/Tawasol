@@ -79,7 +79,7 @@ public class PaymentRequestReferenceCodeTests
         var donations = new List<Donation>();
         var method = new TransferMethod("InstaPay", "wasel@example", "واصل", 1);
         var unitOfWork = new FakeUnitOfWork();
-        var options = Options.Create(new DonationOptions());
+        var options = Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false });
 
         var mainCase = new Case("عملية", "وصف", null, target,
             CaseItemType.Monetary, Guid.NewGuid());
@@ -250,7 +250,7 @@ public class PaymentRequestReferenceCodeTests
         Assert.False(string.IsNullOrWhiteSpace(success.ReferenceCode));
         Assert.Equal(success.ReferenceCode, success.TrackingCode);
         Assert.Contains(success.ReferenceCode!, success.TrackingPath!);
-        Assert.NotNull(success.ConfirmDeadline);
+        Assert.Null(success.ConfirmDeadline);
 
         // التاني أكد تأكيد عادي (من غير alreadyPaid) والحالة اكتملت:
         // لازم يرجع بكود ثابت وحالة مهيكلة، مش «الحالة اكتملت» بس.

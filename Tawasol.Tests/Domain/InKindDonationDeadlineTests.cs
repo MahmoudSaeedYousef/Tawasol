@@ -4,8 +4,8 @@ using Xunit;
 
 namespace Tawasol.Tests.Domain;
 
-// ميعاد تأكيد التعهد: 48 ساعة من إنشاء التعهد، وهو نفس الرقم اللي
-// PledgeExpirationJob بيلغي بيه التعهدات المعلقة.
+// التعهد المعلّق مستني قرار الحكيم من غير مهلة إلغاء، وبعد
+// القبول مهلة الإثبات 48 ساعة بتذكير واحد والإثبات المتأخر بيتقبل.
 public class InKindDonationDeadlineTests
 {
     private static InKindDonation Pledge() =>
@@ -44,12 +44,27 @@ public class InKindDonationDeadlineTests
     }
 
     [Fact]
-    public void A_pending_pledge_shows_its_deadline_and_hours_left()
+    public void A_pending_pledge_shows_no_auto_cancel_deadline()
     {
         var pledge = Pledge();
 
-        Assert.Equal(pledge.ConfirmationDeadline, pledge.PendingConfirmationDeadline);
-        Assert.Equal(48, pledge.PendingHoursLeftToConfirm(pledge.CreatedAt));
+        Assert.Null(pledge.PendingConfirmationDeadline);
+        Assert.Null(pledge.PendingHoursLeftToConfirm(pledge.CreatedAt.AddYears(1)));
+        Assert.Equal(DonationStatus.Pending, pledge.Status);
+    }
+
+    [Fact]
+    public void One_proof_reminder_is_due_in_the_last_twelve_hours()
+    {
+        var pledge = Pledge();
+        pledge.Verify();
+        var deadline = pledge.ProofDeadline!.Value;
+
+        Assert.False(pledge.IsProofReminderDue(deadline.AddHours(-13)));
+        Assert.True(pledge.IsProofReminderDue(deadline.AddHours(-12)));
+
+        pledge.MarkProofReminderSent(deadline.AddHours(-12));
+        Assert.False(pledge.IsProofReminderDue(deadline.AddHours(-1)));
     }
 
     [Fact]

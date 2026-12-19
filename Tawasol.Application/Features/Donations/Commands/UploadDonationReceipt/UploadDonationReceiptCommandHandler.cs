@@ -19,6 +19,7 @@ public class UploadDonationReceiptCommandHandler(
     public async Task<Result<string>> Handle(UploadDonationReceiptCommand request, CancellationToken ct)
     {
         var donation = await donationRepository.GetByIdAsync(request.DonationId, ct);
+        var wasSuspended = donation?.IsSuspended == true;
         if (donation == null) return Result<string>.Failure("التبرع مش موجود.");
 
         // الفحص قبل حفظ الملف: لو الطلب مرفوض مايفضلش ملف يتيم على السيرفر
@@ -62,6 +63,8 @@ public class UploadDonationReceiptCommandHandler(
         if (reviewQueueNotifier is not null)
             await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
-        return Result<string>.Success(receiptUrl, "تم رفع الإيصال.");
+        return Result<string>.Success(receiptUrl, wasSuspended
+            ? "اترفع المرفق الجديد ورجع طلب الدفع للحكيم يراجعه."
+            : "تم رفع الإيصال.");
     }
 }

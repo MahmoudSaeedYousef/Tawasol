@@ -46,13 +46,18 @@ public class Donation
     
     public string? ProofPictureUrl { get; private set; }
 
-    // إيصال التبرع (اختياري): المتبرع بيرفعه بعد إنشاء التبرع، وممكن يستبدله
-    // لحد ما الحكيم يراجعه. حاجة تانية غير ProofPictureUrl اللي بتتبعت مع الإنشاء.
-    // مهلة تأكيد تحويل التعهد: ٧٢ ساعة، تذكيرين، وتمديد واحد
+    // إيصال التحويل إجباري من الأول في طلب الدفع المالي (تصحيح
+    // محمود 2026-12-19): مفيش مهلة على المتبرع، والحكيم يوافق أو
+    // يرفض بسبب مكتوب أو يعلّق العملية لنقص مرفقات. الثوابت دي
+    // لطلبات قديمة لسه من غير إيصال ولتمديد الحكيم الثابت.
     public const int ConfirmationWindowHours = 72;
     public const int FirstReminderAfterHours = 48;
     public const int FinalReminderAfterHours = 66;
     public const int ExtensionHours = 72;
+
+    // مهلة إكمال المرفقات الناقصة في عملية معلّقة: 72 ساعة من
+    // التعليق، وبعدها بترجع للحكيم (رفض/تمديد) بلا رفض تلقائي
+    public const int CompletionWindowHours = 72;
 
     public string? ReceiptUrl { get; private set; }
     public string? ReceiptContentType { get; private set; }
@@ -67,10 +72,40 @@ public class Donation
     public DateTime? ReminderSentAt { get; private set; }
     public DateTime? FinalReminderSentAt { get; private set; }
 
-    // وقت التمديد (null = متمددش). التمديد مرة واحدة بس.
+    // وقت آخر تمديد من الحكيم (ثابت +72 ساعة من لحظة التمديد)
     public DateTime? ExtendedAt { get; private set; }
 
-    // سبب الرفض أو التحرير
+    // تذكير الحكيم بعد رفع الإيصال اتبعت إمتى (مرة واحدة، وبيتصفر
+    // مع التمديد). منفصل عن تذكيرات المتبرع قبل الإيصال.
+    public DateTime? HakimReminderSentAt { get; private set; }
+
+    // ===== تعليق عملية الدفع من الحكيم =====
+    // خيار ثالث غير الموافقة والرفض: المرفقات ناقصة أو الإيصال
+    // قديم، فالعملية بتتعلّق بسبب مكتوب والمبلغ يفضل محجوز طول
+    // التعليق (الحالة بتفضل Pending فالحجز ما بيتحركش). المتبرع
+    // يكمل برفع جديد فترجع للحكيم يؤكد أو يرفض.
+    public string? SuspensionReason { get; private set; }
+    public DateTime? SuspendedAtUtc { get; private set; }
+    public DateTime? CompletionDeadlineUtc { get; private set; }
+    public DateTime? CompletionReminderSentAtUtc { get; private set; }
+
+    // مهلة الإكمال خلصت والطلب رجع للحكيم يحسمه (رفض/تمديد)
+    public DateTime? SuspensionReturnedAtUtc { get; private set; }
+
+    // المتبرع كمّل المرفقات برفع جديد بعد التعليق
+    public DateTime? AttachmentsCompletedAtUtc { get; private set; }
+
+    public bool IsSuspended =>
+        Status == DonationStatus.Pending
+        && SuspendedAtUtc.HasValue
+        && !AttachmentsCompletedAtUtc.HasValue;
+
+    public bool IsSuspensionOverdue(DateTime nowUtc) =>
+        IsSuspended
+        && CompletionDeadlineUtc.HasValue
+        && nowUtc >= CompletionDeadlineUtc.Value;
+
+    // سبب الرفض النهائي المكتوب من الحكيم
     public string? RejectionReason { get; private set; }
 
     // المتبرع اختار يخفي هويته: الاسم بيتحجب عن الناس، والمبلغ بيفضل ظاهر،
@@ -397,6 +432,7 @@ public class Donation
         ReceiptUrl = receiptUrl;
         ReceiptContentType = receiptContentType;
         ReceiptUploadedAt = uploadedAtUtc;
+        CompleteAttachments(uploadedAtUtc);
     }
 
     private void EnsureReceiptWindow()
@@ -409,7 +445,8 @@ public class Donation
     // المراجعة)، وكمان مايكونش فيه إيصال مرفوع قبل كده. الرفع بالكود
     // مابيستبدلش، فإيصال واحد بس لكل تبرع من المسار ده.
     public bool CanAttachReceiptByCode =>
-        CanChangeReceipt && string.IsNullOrWhiteSpace(ReceiptUrl);
+        CanChangeReceipt
+        && (string.IsNullOrWhiteSpace(ReceiptUrl) || IsSuspended);
 
     // الرفع بالكود: مفيش صاحب حساب نتأكد منه، فالكود هو المفتاح. نفس شروط
     // نافذة الإيصال، وبيرفض لو فيه إيصال موجود بدل ما يستبدله.
@@ -417,7 +454,9 @@ public class Donation
     {
         EnsureReceiptWindow();
 
-        if (!string.IsNullOrWhiteSpace(ReceiptUrl))
+        // الرفع بالكود ما بيستبدلش إيصال موجود، إلا لو العملية
+        // معلّقة من الحكيم والمطلوب مرفق جديد يكمل الناقص
+        if (!string.IsNullOrWhiteSpace(ReceiptUrl) && !IsSuspended)
             throw new DomainException("الإيصال مرفوع بالفعل للتبرع ده.");
     }
 
@@ -430,6 +469,7 @@ public class Donation
         ReceiptUrl = receiptUrl;
         ReceiptContentType = receiptContentType;
         ReceiptUploadedAt = uploadedAtUtc;
+        CompleteAttachments(uploadedAtUtc);
     }
 
     // رفع الإيصال أو استبداله قبل المراجعة
@@ -442,6 +482,7 @@ public class Donation
         ReceiptUrl = receiptUrl;
         ReceiptContentType = receiptContentType;
         ReceiptUploadedAt = uploadedAtUtc;
+        CompleteAttachments(uploadedAtUtc);
     }
 
     // بدء مهلة تأكيد التعهد (بتتنادى وقت إنشاء التعهد)
@@ -463,7 +504,7 @@ public class Donation
     public bool IsExpired(DateTime nowUtc) =>
         ConfirmDeadline.HasValue && nowUtc >= ConfirmDeadline.Value;
 
-    // تعليم إن التذكير اتبعت (isFinal = التذكير الأخير قبل التحرير)
+    // تعليم إن التذكير اتبعت (isFinal = التذكير الأخير قبل الإيصال)
     public void MarkReminderSent(bool isFinal)
     {
         if (isFinal)
@@ -472,23 +513,73 @@ public class Donation
             ReminderSentAt = DateTime.UtcNow;
     }
 
-    // آخر ٦ ساعات في المهلة: التذكير الأخير قبل التحرير
+    public void MarkHakimReminderSent(DateTime nowUtc) =>
+        HakimReminderSentAt = nowUtc;
+
+    public void MarkCompletionReminderSent(DateTime nowUtc) =>
+        CompletionReminderSentAtUtc = nowUtc;
+
+    public void MarkSuspensionReturned(DateTime nowUtc) =>
+        SuspensionReturnedAtUtc = nowUtc;
+
+    // آخر ٦ ساعات في المهلة القديمة: التذكير الأخير قبل الإيصال
     public const int FinalReminderWindowHours = 6;
 
-    // اللي الجوب المفروض يعمله للتعهد ده في اللحظة دي. الترتيب مقصود:
-    // التحرير أولاً، وبعده التذكير الأخير، وبعده التذكير الأول.
+    // اللي الجوب المفروض يعمله لطلب الدفع ده دلوقتي. مفيش انتهاء
+    // تلقائي أبدًا (قرار 9): قبل الإيصال التذكير للمتبرع، وبعد
+    // الإيصال للحكيم بس (قرارا 3 و4)، والمعلّقة ليها تذكير إكمال
+    // وبعد مهلتها بترجع للحكيم من غير رفض تلقائي.
     public DonationReminderAction NextReminderAction(DateTime nowUtc)
     {
-        // الفائض فلوس وصلت فعلاً ومستنية قرار الحكيم: مفيش تذكير
-        // ولا انتهاء تلقائي، القرار للحكيم بس (قبول كعام أو رد).
+        // الفائض مستني اختيار المتبرع/قرار الحكيم: مفيش تذكير
+        // مهلة ولا انتهاء، زي ما كان
         if (IsSurplus)
             return DonationReminderAction.None;
 
-        if (Status != DonationStatus.Pending || !ConfirmDeadline.HasValue)
+        if (Status != DonationStatus.Pending)
+            return DonationReminderAction.None;
+
+        if (IsSuspended)
+        {
+            if (IsSuspensionOverdue(nowUtc))
+                return SuspensionReturnedAtUtc.HasValue
+                    ? DonationReminderAction.None
+                    : DonationReminderAction.ReturnToHakim;
+
+            // تذكير واحد قبل مهلة الإكمال بيوم
+            if (CompletionDeadlineUtc.HasValue
+                && nowUtc >= CompletionDeadlineUtc.Value.AddHours(-24)
+                && !CompletionReminderSentAtUtc.HasValue)
+                return DonationReminderAction.CompletionReminder;
+
+            return DonationReminderAction.None;
+        }
+
+        var hasReceipt = !string.IsNullOrWhiteSpace(ReceiptUrl);
+
+        if (hasReceipt)
+        {
+            // القرار عند الحكيم: تذكير ليه هو بس بعد 48 ساعة من
+            // الطلب، ولا تذكير للمتبرع عن فعل مش بإيده
+            return nowUtc >= CreatedAt.AddHours(FirstReminderAfterHours)
+                   && !HakimReminderSentAt.HasValue
+                ? DonationReminderAction.HakimReminder
+                : DonationReminderAction.None;
+        }
+
+        // طلب قديم من غير إيصال: التذكير للمتبرع زي ما كان، بس
+        // من غير تحرير تلقائي لما المهلة تخلص
+        if (!ConfirmDeadline.HasValue)
             return DonationReminderAction.None;
 
         if (nowUtc >= ConfirmDeadline.Value)
-            return DonationReminderAction.Expire;
+        {
+            // المهلة عدت ولسه مفيش إيصال: الحسم للحكيم، وتذكيره
+            // مرة واحدة بدل الرفض التلقائي
+            return HakimReminderSentAt.HasValue
+                ? DonationReminderAction.None
+                : DonationReminderAction.HakimReminder;
+        }
 
         var hoursLeft = HoursLeftToConfirm(nowUtc);
 
@@ -501,20 +592,68 @@ public class Donation
         return DonationReminderAction.None;
     }
 
-    // تمديد المهلة مرة واحدة بس
-    public void Extend(int hours = ExtensionHours)
+    // تعليق عملية الدفع من الحكيم لنقص مرفقات: سبب/ناقص مكتوب
+    // إلزامي، ومهلة إكمال 72 ساعة من لحظة التعليق. الحالة بتفضل
+    // Pending فالمبلغ يفضل محجوز طول التعليق.
+    public void Suspend(string? reason, DateTime nowUtc)
     {
+        if (Status != DonationStatus.Pending)
+            throw new DomainException("التعليق لطلبات الدفع اللي لسه مستنية قرار الحكيم بس.");
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new DomainException("سبب تعليق عملية الدفع والناقص المطلوب لازم يتكتبوا.");
+
+        SuspensionReason = reason.Trim();
+        SuspendedAtUtc = nowUtc;
+        CompletionDeadlineUtc = nowUtc.AddHours(CompletionWindowHours);
+        CompletionReminderSentAtUtc = null;
+        SuspensionReturnedAtUtc = null;
+        AttachmentsCompletedAtUtc = null;
+    }
+
+    // إكمال المرفقات برفع جديد: التعليق بيخلص والطلب بيرجع
+    // للحكيم يؤكد أو يرفض. السبب بيفضل باين للحكيم يقارن بيه.
+    public bool CompleteAttachments(DateTime nowUtc)
+    {
+        if (!IsSuspended)
+            return false;
+
+        AttachmentsCompletedAtUtc = nowUtc;
+        CompletionDeadlineUtc = null;
+        SuspensionReturnedAtUtc = null;
+        // تذكير حكيم جديد بعد الإكمال لو اتأخر القرار
+        HakimReminderSentAt = null;
+        return true;
+    }
+
+    // تمديد الحكيم (قرار 7): ثابت +72 ساعة من لحظة التمديد،
+    // تصفير أعلام التذكير، من غير باراميتر ساعات حر. للمعلّقة
+    // بيمدد مهلة الإكمال، ولطلب قديم بمهلة بيمدد مهلته.
+    public void Extend(DateTime? nowUtc = null)
+    {
+        var now = nowUtc ?? DateTime.UtcNow;
+
         if (IsSurplus)
             throw new DomainException("الفائض مستني قرار الحكيم، ومالوش مهلة تتمدد.");
         if (Status != DonationStatus.Pending)
-            throw new DomainException("التمديد للتعهدات اللي لسه مستنية تأكيد بس.");
-        if (ExtendedAt.HasValue)
-            throw new DomainException("التعهد ده اتمدد قبل كده، والتمديد مرة واحدة.");
-        if (!ConfirmDeadline.HasValue)
-            throw new DomainException("التعهد ده مفيهوش مهلة أصلاً.");
+            throw new DomainException("التمديد لطلبات الدفع اللي لسه مستنية قرار الحكيم بس.");
 
-        ConfirmDeadline = ConfirmDeadline.Value.AddHours(hours);
-        ExtendedAt = DateTime.UtcNow;
+        if (IsSuspended)
+        {
+            CompletionDeadlineUtc = now.AddHours(ExtensionHours);
+            CompletionReminderSentAtUtc = null;
+            SuspensionReturnedAtUtc = null;
+            ExtendedAt = now;
+            return;
+        }
+
+        if (!ConfirmDeadline.HasValue)
+            throw new DomainException("طلب الدفع ده مفيهوش مهلة أصلاً تتمدد.");
+
+        ConfirmDeadline = now.AddHours(ExtensionHours);
+        ReminderSentAt = null;
+        FinalReminderSentAt = null;
+        HakimReminderSentAt = null;
+        ExtendedAt = now;
     }
 
     public void Verify()
@@ -542,6 +681,7 @@ public class Donation
             .ToList();
 
         IsAnonymous = true;
+        SuspensionReason = null;
         ProofPictureUrl = null;
         ReceiptUrl = null;
         ReceiptContentType = null;
@@ -553,12 +693,15 @@ public class Donation
         return files;
     }
 
+    // رفض الحكيم نهائي (قرار 10): سبب مكتوب إلزامي، ومفيش إعادة
+    // رفع على نفس الطلب بعد الرفض. القابل للإصلاح بيروح للتعليق
+    // مش للرفض.
     public void Reject(string? reason = null)
     {
         if (Status != DonationStatus.Pending) throw new DomainException("Only pending donations can be rejected.");
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new DomainException("سبب رفض طلب الدفع لازم يتكتب.");
         Status = DonationStatus.Rejected;
-
-        // السبب اختياري: بنشيل المسافات الزايدة، والفاضي بيتخزن null
-        RejectionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        RejectionReason = reason.Trim();
     }
 }

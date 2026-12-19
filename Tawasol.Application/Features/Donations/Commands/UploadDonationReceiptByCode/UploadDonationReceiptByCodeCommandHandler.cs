@@ -44,10 +44,12 @@ public class UploadDonationReceiptByCodeCommandHandler(
             return Result<string>.Failure(
                 CodeNotFound, "مفيش تبرع بالكود ده. راجع الكود وجرب تاني.");
 
+        var wasSuspended = donation.IsSuspended;
+
         // الفحص كله قبل أي حفظ: لو الطلب مرفوض مايفضلش ملف يتيم على السيرفر.
-        // الرفع بالكود مابيستبدلش إيصال موجود — بيرفض، لأن الكود مش توكن
-        // ومحدش يمسح إيصال رفعه صاحب التبرع.
-        if (!string.IsNullOrWhiteSpace(donation.ReceiptUrl))
+        // الرفع بالكود ما بيستبدلش إيصال موجود إلا لو العملية معلّقة
+        // من الحكيم والمطلوب مرفق جديد يكمل الناقص.
+        if (!string.IsNullOrWhiteSpace(donation.ReceiptUrl) && !wasSuspended)
             return Result<string>.Failure(
                 ReceiptAlreadyUploaded, "الإيصال مرفوع بالفعل للتبرع ده، ومش بيتبدّل بالكود.");
 
@@ -100,7 +102,9 @@ public class UploadDonationReceiptByCodeCommandHandler(
         if (reviewQueueNotifier is not null)
             await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
-        return Result<string>.Success(saved.Path, "تم رفع الإيصال.");
+        return Result<string>.Success(saved.Path, wasSuspended
+            ? "اترفع المرفق الجديد ورجع طلب الدفع للحكيم يراجعه."
+            : "تم رفع الإيصال.");
     }
 
     private static bool IsImage(string extension) =>

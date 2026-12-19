@@ -10,8 +10,8 @@ using Xunit;
 
 namespace Tawasol.Tests.Application;
 
-// جوب المهلة: التعهد اللي عدّت الـ٧٢ ساعة بيتحرر والمبلغ يرجع للمتبقي،
-// واللي لسه في وقته بيتسيب.
+// جوب التذكيرات: مفيش رفض تلقائي أبدًا، والطلب القديم اللي عدت
+// مهلته بيفضل Pending والمبلغ محجوز لحد قرار الحكيم.
 public class DonationExpiryJobTests
 {
     private static Case PublishedCase(decimal target = 1000m)
@@ -55,7 +55,7 @@ public class DonationExpiryJobTests
     }
 
     [Fact]
-    public async Task An_expired_pledge_is_released_and_the_case_gets_its_amount_back()
+    public async Task An_old_request_past_its_deadline_is_never_auto_rejected()
     {
         var @case = PublishedCase();
         @case.AddPledge(400m);
@@ -64,9 +64,10 @@ public class DonationExpiryJobTests
 
         await Build(donation, @case).Invoke();
 
-        Assert.Equal(DonationStatus.Rejected, donation.Status);
-        Assert.Equal(0m, @case.PledgedAmount);
-        Assert.Equal("انتهت مهلة تأكيد التحويل.", donation.RejectionReason);
+        Assert.Equal(DonationStatus.Pending, donation.Status);
+        Assert.Equal(400m, @case.PledgedAmount);
+        Assert.Null(donation.RejectionReason);
+        Assert.NotNull(donation.HakimReminderSentAt);
     }
 
     [Fact]

@@ -108,6 +108,21 @@ public static class NotificationTemplates
                     "There's an update on your identity verification. Open Wasel to see the details.")
                 : new("تحديث على تأكيد الهوية",
                     "فيه تحديث على تأكيد هويتك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.DonationSuspended => en
+                ? new("Update on your donation",
+                    "Your donation payment needs one more attachment. Open Wasel to see what's needed.")
+                : new("تحديث على تبرعك",
+                    "عملية دفع تبرعك محتاجة مرفق يكملها، راجع الناقص داخل التطبيق."),
+            PushNotificationData.DonationCompletionReminder => en
+                ? new("Reminder about your donation",
+                    "Your donation payment is still waiting for the missing attachment. Open Wasel to complete it.")
+                : new("تذكير بتبرعك",
+                    "عملية دفع تبرعك لسه مستنية المرفق الناقص، كمّله من داخل التطبيق."),
+            PushNotificationData.PledgeProofReminder => en
+                ? new("Reminder about your pledge",
+                    "Your accepted pledge still needs its proof photo. Open Wasel to upload it.")
+                : new("تذكير بتعهدك",
+                    "تعهدك المقبول لسه محتاج صورة الإثبات، ارفعها من داخل التطبيق."),
             PushNotificationData.RegistrationApproved => en
                 ? new("Your Wasel account update",
                     "There's an update on your account approval. Open Wasel to see the details.")
@@ -261,20 +276,20 @@ public static class NotificationTemplates
         string? caseTitle, int hoursLeft) =>
         En(language)
             ? new(isFinal
-                    ? "Last reminder: your pledge will expire soon"
+                    ? "Reminder: your pledge is still under review"
                     : "Reminder: your pledge is still under review",
                 $"Your pledge of ({quantity}) of “{itemName}”"
                 + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" for the case “{caseTitle}”")
-                + $" is still under review, with {hoursLeft} hours left before it expires automatically."
+                + " is still under review by the Hakim."
                 + (isFinal
                     ? " If anything is unclear, talk to the Wasel team."
                     : " You can cancel the pledge from My Pledges if you can't go ahead."))
             : new(isFinal
-                    ? "آخر تذكير: تعهدك هيتلغي قريب"
+                    ? "تذكير: تعهدك لسه تحت المراجعة"
                     : "تذكير: تعهدك لسه تحت المراجعة",
                 $"تعهدك بـ ({quantity}) من «{itemName}»"
                 + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" على حالة «{caseTitle}»")
-                + $" لسه تحت المراجعة، وفاضل {hoursLeft} ساعة وبعدها هيتلغي تلقائياً."
+                + " لسه تحت مراجعة الحكيم."
                 + (isFinal
                     ? " لو فيه حاجة مش واضحة كلّم فريق واصل."
                     : " تقدر تلغي التعهد من شاشة تعهداتي لو مش هتقدر تكمّل."));
@@ -294,28 +309,67 @@ public static class NotificationTemplates
                 $"تعهدك بـ ({quantity}) من «{itemName}» انتهت مهلته من غير ما يتراجع خلال 48 ساعة، فاتلغى تلقائياً. "
                 + "ده مش تقصير منك، ولو لسه حابب تساعد تقدر تتعهد تاني من صفحة الحالة. نرجو أن تكون بخير.");
 
+    // تذكير متبرع لسه ما رفعش إيصال (طلب قديم): مفيش انتهاء
+    // تلقائي، والنص بيطلب الإيصال بس من غير تهديد بإلغاء
     public static NotificationText DonationReminder(
         string? language, bool isFinal, decimal? amount,
         string? caseTitle, int hoursLeft) =>
         En(language)
-            ? new(isFinal
-                    ? "Last reminder: your pledge will expire soon"
-                    : "Reminder: your pledge is waiting for transfer confirmation",
-                $"Your pledge of ({amount}) EGP"
+            ? new("Reminder: your donation is waiting for the receipt",
+                $"Your donation of ({amount}) EGP"
                 + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" for the case “{caseTitle}”")
-                + $" is still waiting for the transfer to be confirmed, with {hoursLeft} hours left before it expires automatically."
-                + (isFinal
-                    ? " If you already transferred, send the receipt or talk to the Wasel team."
-                    : " If you can't go ahead, talk to the Wasel team."))
-            : new(isFinal
-                    ? "آخر تذكير: تعهدك هيتلغي قريب"
-                    : "تذكير: تعهدك مستني تأكيد التحويل",
-                $"تعهدك بـ ({amount}) جنيه"
+                + " is still waiting for the transfer receipt so the Hakim can confirm it."
+                + " If you already transferred, upload the receipt or talk to the Wasel team.")
+            : new("تذكير: تبرعك مستني الإيصال",
+                $"تبرعك بـ ({amount}) جنيه"
                 + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" على حالة «{caseTitle}»")
-                + $" لسه مستني تأكيد وصول التحويل، وفاضل {hoursLeft} ساعة وبعدها هيتلغي تلقائياً."
-                + (isFinal
-                    ? " لو حوّلت فعلاً ابعت الإيصال أو كلّم فريق واصل."
-                    : " لو مش هتقدر تكمّل كلّم فريق واصل."));
+                + " لسه مستني إيصال التحويل عشان الحكيم يأكده."
+                + " لو حوّلت فعلاً ارفع الإيصال أو كلّم فريق واصل.");
+
+    public static NotificationText DonationSuspended(
+        string? language, string? missingReason, int completionHours) =>
+        En(language)
+            ? new("Your donation payment is on hold for a missing attachment",
+                $"The Hakim put your donation payment on hold. What's needed: {missingReason} "
+                + $"Please upload it within {completionHours} hours and the request will go back to the Hakim. "
+                + "Your amount stays reserved meanwhile.")
+            : new("عملية دفع تبرعك متعلّقة لنقص مرفقات",
+                $"الحكيم علّق عملية دفع تبرعك. الناقص: {missingReason} "
+                + $"ارفع المطلوب خلال {completionHours} ساعة والطلب هيرجع للحكيم يأكده أو يرفضه. "
+                + "مبلغك يفضل محجوز طول التعليق.");
+
+    public static NotificationText DonationCompletionReminder(
+        string? language, string? missingReason, int hoursLeft) =>
+        En(language)
+            ? new("Reminder: complete your donation attachment",
+                $"Your donation payment is still on hold. What's needed: {missingReason} "
+                + $"About {hoursLeft} hours are left to upload it before it goes back to the Hakim to decide.")
+            : new("تذكير: كمّل مرفق تبرعك الناقص",
+                $"عملية دفع تبرعك لسه متعلّقة. الناقص: {missingReason} "
+                + $"فاضل حوالي {hoursLeft} ساعة ترفع فيها المطلوب قبل ما الطلب يرجع للحكيم يحسمه.");
+
+    // تذكير الحكيم بعد رفع الإيصال: القرار عنده، فالتذكير ليه بس
+    public static NotificationText DonationHakimReminder(
+        string? language, decimal? amount, string? caseTitle) =>
+        En(language)
+            ? new("Donation payment awaiting your decision",
+                $"A donation payment of ({amount}) EGP"
+                + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" for the case “{caseTitle}”")
+                + " has its receipt uploaded and is still awaiting your confirmation.")
+            : new("طلب دفع مستني قرارك",
+                $"طلب دفع تبرع بـ ({amount}) جنيه"
+                + (string.IsNullOrWhiteSpace(caseTitle) ? string.Empty : $" على حالة «{caseTitle}»")
+                + " إيصاله مرفوع ولسه مستني تأكيدك.");
+
+    public static NotificationText PledgeProofReminder(
+        string? language, int quantity, string itemName, int hoursLeft) =>
+        En(language)
+            ? new("Reminder: upload your pledge proof",
+                $"Your accepted pledge of ({quantity}) of “{itemName}” still needs its proof photo. "
+                + $"About {hoursLeft} hours are left in the 48-hour window, and late proof is still accepted.")
+            : new("تذكير: ارفع إثبات تعهدك",
+                $"تعهدك المقبول بـ ({quantity}) من «{itemName}» لسه محتاج صورة الإثبات. "
+                + $"فاضل حوالي {hoursLeft} ساعة في مهلة الـ48 ساعة، والإثبات المتأخر بيتقبل برضه.");
 
     public static NotificationText DonationExpired(
         string? language, decimal? amount, string? caseTitle) =>

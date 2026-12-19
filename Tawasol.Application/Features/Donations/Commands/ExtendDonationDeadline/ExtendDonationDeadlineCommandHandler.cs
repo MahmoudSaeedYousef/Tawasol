@@ -20,7 +20,7 @@ public class ExtendDonationDeadlineCommandHandler(
 
         try
         {
-            donation.Extend(request.Hours);
+            donation.Extend(DateTime.UtcNow);
         }
         catch (DomainException ex)
         {
@@ -33,6 +33,10 @@ public class ExtendDonationDeadlineCommandHandler(
         await caseUpdateService.NotifyDonationPendingCreatedAsync(
             donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
 
-        return Result<DateTime>.Success(donation.ConfirmDeadline!.Value, "تم تمديد المهلة.");
+        var deadline = donation.IsSuspended
+            ? donation.CompletionDeadlineUtc!.Value
+            : donation.ConfirmDeadline!.Value;
+        return Result<DateTime>.Success(deadline,
+            "اتمددت المهلة 72 ساعة من دلوقتي.");
     }
 }

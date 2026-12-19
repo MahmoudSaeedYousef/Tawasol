@@ -25,8 +25,16 @@ public class RejectDonationCommandHandler(
     IDonationQueueRepository? queueRepository = null)
     : IRequestHandler<RejectDonationCommand, Result<bool>>
 {
+    public const string ReasonRequired = "REJECTION_REASON_REQUIRED";
+
     public async Task<Result<bool>> Handle(RejectDonationCommand request, CancellationToken ct)
     {
+        // رفض الإيصال نهائي وبسبب مكتوب إلزامي (قرار 10)،
+        // والقابل للإصلاح بيروح للتعليق مش للرفض
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            return Result<bool>.Failure(
+                ReasonRequired, "سبب رفض طلب الدفع لازم يتكتب.");
+
         await unitOfWork.BeginTransactionAsync(ct);
 
         try
@@ -198,7 +206,7 @@ public class RejectDonationCommandHandler(
                 // الإشعار المحفوظ هو الأصل، والبث طرفي
             }
 
-            return Result<bool>.Success(true, "تم رفض التعهد، والمبلغ رجع للمتبقي.");
+            return Result<bool>.Success(true, "اترفض طلب الدفع نهائيًا، والمبلغ رجع للمتبقي.");
         }
         catch (Exception ex)
         {

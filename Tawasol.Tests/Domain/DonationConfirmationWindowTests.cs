@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Tawasol.Tests.Domain;
 
-// مهلة تأكيد التعهد: ٧٢ ساعة، تذكيرين، وتمديد واحد
+// مهلة قديمة لطلبات من غير إيصال + تمديد الحكيم الثابت ورفض بسبب
 public class DonationConfirmationWindowTests
 {
     private static Donation Pledge() =>
@@ -68,17 +68,25 @@ public class DonationConfirmationWindowTests
     }
 
     [Fact]
-    public void The_extension_adds_seventy_two_hours_once()
+    public void The_extension_is_fixed_seventy_two_hours_from_the_extension_moment()
     {
         var donation = Pledge();
         var start = new DateTime(2026, 12, 12, 10, 0, 0, DateTimeKind.Utc);
         donation.StartConfirmationWindow(start);
+        donation.MarkReminderSent(isFinal: false);
+        donation.MarkReminderSent(isFinal: true);
 
-        donation.Extend();
+        var extendedAt = start.AddHours(80);
+        donation.Extend(extendedAt);
 
-        Assert.Equal(start.AddHours(144), donation.ConfirmDeadline);
-        Assert.NotNull(donation.ExtendedAt);
-        Assert.Throws<DomainException>(() => donation.Extend());
+        Assert.Equal(extendedAt.AddHours(72), donation.ConfirmDeadline);
+        Assert.Equal(extendedAt, donation.ExtendedAt);
+        Assert.Null(donation.ReminderSentAt);
+        Assert.Null(donation.FinalReminderSentAt);
+
+        // يقدر الحكيم يمدد تاني، وكل مرة +72 من لحظتها
+        donation.Extend(extendedAt.AddHours(10));
+        Assert.Equal(extendedAt.AddHours(82), donation.ConfirmDeadline);
     }
 
     [Fact]
@@ -103,12 +111,12 @@ public class DonationConfirmationWindowTests
     }
 
     [Fact]
-    public void Rejecting_without_a_reason_leaves_it_empty()
+    public void Rejecting_without_a_written_reason_is_refused()
     {
         var donation = Pledge();
 
-        donation.Reject();
-
-        Assert.Null(donation.RejectionReason);
+        Assert.Throws<DomainException>(() => donation.Reject());
+        Assert.Throws<DomainException>(() => donation.Reject("   "));
+        Assert.Equal(DonationStatus.Pending, donation.Status);
     }
 }

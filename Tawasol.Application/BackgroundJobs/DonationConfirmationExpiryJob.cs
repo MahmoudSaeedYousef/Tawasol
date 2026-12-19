@@ -1,5 +1,6 @@
 using Coravel.Invocable;
 using Microsoft.Extensions.Logging;
+using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
@@ -9,9 +10,12 @@ using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.BackgroundJobs;
 
-// مهلة تأكيد التعهد المالي: تذكير عند ٤٨ ساعة، تذكير أخير في آخر ٦ ساعات،
-// وتحرير لما الـ٧٢ ساعة تخلص. القرار نفسه في الدومين (NextReminderAction)،
-// والجوب بس بينفذه. كل تذكير بيتبعت مرة واحدة (العلامات على صف التبرع).
+// تذكيرات طلبات الدفع المالية (قرارات محمود 3 و4 و9، 2026-12-19):
+// مفيش انتهاء أو رفض تلقائي لأي تبرع أبدًا (حالة/صندوق عام/ضيف).
+// قبل الإيصال التذكير للمتبرع، وبعد الإيصال للحكيم بس، والمعلّقة
+// لنقص مرفقات ليها تذكير إكمال وبعد مهلتها بترجع للحكيم يحسمها
+// (رفض/تمديد) والمبلغ يفضل محجوز. اسم الكلاس باقي عشان تسجيل
+// الجدولة ما يتغيرش.
 public class DonationConfirmationExpiryJob(
     IDonationRepository donationRepository,
     ICaseRepository caseRepository,
@@ -20,180 +24,200 @@ public class DonationConfirmationExpiryJob(
     ISmartNotificationService smartNotifications,
     ICaseUpdateService caseUpdateService,
     IUnitOfWork unitOfWork,
-    ILogger<DonationConfirmationExpiryJob> logger) : IInvocable
+    ILogger<DonationConfirmationExpiryJob> logger,
+    IReviewQueueNotifier? reviewQueueNotifier = null) : IInvocable
 {
     public async Task Invoke()
     {
-        logger.LogInformation(">>> Running DonationConfirmationExpiryJob...");
+        logger.LogInformation(">>> Running DonationReminderJob (no auto-expiry)...");
 
         var pending = await donationRepository.GetByStatusAsync(DonationStatus.Pending);
         var now = DateTime.UtcNow;
 
         foreach (var donation in pending)
         {
-            // كل تعهد لوحده: فشل واحد مايوقفش الباقي
             try
             {
                 switch (donation.NextReminderAction(now))
                 {
                     case DonationReminderAction.FirstReminder:
-                        await SendReminderAsync(donation, isFinal: false);
+                        await SendDonorReminderAsync(donation, isFinal: false);
                         break;
 
                     case DonationReminderAction.FinalReminder:
-                        await SendReminderAsync(donation, isFinal: true);
+                        await SendDonorReminderAsync(donation, isFinal: true);
                         break;
 
-                    case DonationReminderAction.Expire:
-                        await ReleaseExpiredAsync(donation);
+                    case DonationReminderAction.HakimReminder:
+                        await SendHakimReminderAsync(donation);
+                        break;
+
+                    case DonationReminderAction.CompletionReminder:
+                        await SendCompletionReminderAsync(donation);
+                        break;
+
+                    case DonationReminderAction.ReturnToHakim:
+                        await ReturnSuspendedToHakimAsync(donation);
                         break;
                 }
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "فشل معالجة مهلة التعهد {DonationId}", donation.Id);
+                logger.LogError(ex, "فشل معالجة تذكير طلب الدفع {DonationId}", donation.Id);
             }
         }
     }
 
-    // تذكير للمتعهد: المبلغ والحالة والوقت الباقي
-    private async Task SendReminderAsync(Donation donation, bool isFinal)
+    // تذكير متبرع لسه ما رفعش إيصال (طلب قديم)
+    private async Task SendDonorReminderAsync(Donation donation, bool isFinal)
     {
         var ct = CancellationToken.None;
-
-        // تبرع الضيف مالوش حساب، فمفيش حد يتبعتله تذكير
         var donor = donation.DonorId.HasValue
             ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
             : null;
         if (donor == null)
         {
-            // مفيش مستخدم يتبعتله: بنعلّم التعهد عشان الجوب مايفضلش يحاول كل ساعة
             donation.MarkReminderSent(isFinal);
             await unitOfWork.SaveChangesAsync(ct);
             return;
         }
 
-        var caseTitle = donation.CaseId.HasValue
-            ? (await caseRepository.GetByIdAsync(donation.CaseId.Value, ct))?.Title
-            : null;
-
-        var hoursLeft = donation.HoursLeftToConfirm(DateTime.UtcNow);
+        var caseTitle = await CaseTitleAsync(donation, ct);
         var text = NotificationTemplates.DonationReminder(
             donor.PreferredLanguage, isFinal, donation.Amount, caseTitle,
-            hoursLeft);
+            donation.HoursLeftToConfirm(DateTime.UtcNow));
 
         var notification = new Notification(donor.Id, text.Title, text.Message, donation.CaseId);
         await notificationRepository.AddAsync(notification, ct);
-
         donation.MarkReminderSent(isFinal);
         await unitOfWork.SaveChangesAsync(ct);
 
-        try
-        {
-            await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message,
-                PushNotificationData.DonationReminder,
-                $"{PushNotificationData.DonationReminder}:{donation.Id}:{(isFinal ? "final" : "first")}",
-                $"confirm:{donation.Id}", notification.CaseId);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "تعذر بث إشعار التذكير {NotificationId}", notification.Id);
-        }
-
+        await BroadcastAsync(notification, PushNotificationData.DonationReminder,
+            $"{PushNotificationData.DonationReminder}:{donation.Id}:{(isFinal ? "final" : "first")}",
+            $"confirm:{donation.Id}");
         await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
             new NotificationEventContext(
                 PushNotificationData.DonationReminder,
-                NotificationRecipientRelation.Pledger,
-                isFinal ? NotificationPriority.Critical : NotificationPriority.Personal,
+                NotificationRecipientRelation.Donor,
+                NotificationPriority.Personal,
                 EventKey: $"{PushNotificationData.DonationReminder}:{donation.Id}:{(isFinal ? "final" : "first")}",
                 SurfaceKey: $"confirm:{donation.Id}",
-                ExpiresAtUtc: donation.ConfirmDeadline,
                 NotificationsEnabled: donor.NotificationsEnabled,
                 Language: donor.PreferredLanguage), ct);
-
-        logger.LogInformation("اتبعت تذكير {Kind} للتعهد {DonationId} وفاضل {Hours} ساعة",
-            isFinal ? "أخير" : "أول", donation.Id, hoursLeft);
     }
 
-    // تحرير التعهد بعد انتهاء المهلة: بيرجع المبلغ للمتبقي ويبلغ المتعهد
-    private async Task ReleaseExpiredAsync(Donation stale)
+    // بعد رفع الإيصال القرار عند الحكيم: التذكير ليه هو بس،
+    // ولا تذكير للمتبرع عن فعل مش بإيده
+    private async Task SendHakimReminderAsync(Donation donation)
     {
         var ct = CancellationToken.None;
-        await unitOfWork.BeginTransactionAsync(ct);
+        var caseTitle = await CaseTitleAsync(donation, ct);
+        var hakims = await userRepository.GetByRoleAsync("Hakim", ct);
 
-        try
+        foreach (var hakim in hakims.Where(h => h.IsActive))
         {
-            // قفل صف التبرع وإعادة الفحص: لو الحكيم أكد في نفس اللحظة، اللي خد
-            // القفل الأول بيكسب والتاني بيلاقي الحالة اتغيرت ويسيب
-            var donation = await donationRepository.GetByIdForUpdateAsync(stale.Id, ct);
-            if (donation == null || donation.Status != DonationStatus.Pending
-                || !donation.IsExpired(DateTime.UtcNow))
-            {
-                await unitOfWork.RollbackTransactionAsync(ct);
-                return;
-            }
+            var text = NotificationTemplates.DonationHakimReminder(
+                hakim.PreferredLanguage, donation.Amount, caseTitle);
+            var notification = new Notification(hakim.Id, text.Title, text.Message, donation.CaseId);
+            await notificationRepository.AddAsync(notification, ct);
 
-            donation.Reject("انتهت مهلة تأكيد التحويل.");
+            await smartNotifications.NotifyAsync(notification, hakim.DeviceToken,
+                new NotificationEventContext(
+                    PushNotificationData.ReviewQueueHakim,
+                    NotificationRecipientRelation.Hakim,
+                    NotificationPriority.Personal,
+                    EventKey: $"donation_hakim_reminder:{donation.Id}",
+                    SurfaceKey: $"confirm:{donation.Id}",
+                    NotificationsEnabled: hakim.NotificationsEnabled,
+                    Language: hakim.PreferredLanguage), ct);
 
-            Case? owningCase = null;
-            if (donation.CaseId.HasValue)
-            {
-                owningCase = await caseRepository.GetByIdForUpdateAsync(donation.CaseId.Value, ct);
+            await BroadcastAsync(notification, PushNotificationData.ReviewQueueHakim,
+                $"donation_hakim_reminder:{donation.Id}", $"confirm:{donation.Id}");
+        }
 
-                // تبرع الضيف محجوز في المتعهد بيه زي المسجل، فبيتحرر بنفس
-                // الطريقة. والمزامنة من المعلّق الأول عشان حجز قديم مش في
-                // العمود مايبوّظش التحرير.
-                if (owningCase is not null)
-                {
-                    var pledged = await donationRepository.SumPendingByCaseAsync(owningCase.Id, ct);
-                    owningCase.SetPledgedAmount(pledged);
-                    owningCase.ReleasePledge(donation.Amount ?? 0);
-                }
-            }
+        donation.MarkHakimReminderSent(DateTime.UtcNow);
+        await unitOfWork.SaveChangesAsync(ct);
 
-            await unitOfWork.SaveChangesAsync(ct);
-            await unitOfWork.CommitTransactionAsync(ct);
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
-            // إشعار المتعهد بالتحرير
-            // تبرع الضيف مالوش حساب، فمفيش حد يتبعتله تذكير
+        logger.LogInformation(
+            "اتبعت تذكير للحكيم عن طلب دفع مستني قراره {DonationId}", donation.Id);
+    }
+
+    // تذكير إكمال المرفق الناقص في عملية معلّقة
+    private async Task SendCompletionReminderAsync(Donation donation)
+    {
+        var ct = CancellationToken.None;
         var donor = donation.DonorId.HasValue
             ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
             : null;
-            if (donor != null)
-            {
-                var text = NotificationTemplates.DonationExpired(
-                    donor.PreferredLanguage, donation.Amount,
-                    owningCase?.Title);
 
-                var notification = new Notification(donor.Id, text.Title, text.Message, donation.CaseId);
-                await notificationRepository.AddAsync(notification, ct);
-                await unitOfWork.SaveChangesAsync(ct);
+        donation.MarkCompletionReminderSent(DateTime.UtcNow);
 
-                await caseUpdateService.NotifyNotificationCreatedAsync(donor.Id, notification.Id, text.Title, text.Message,
-                PushNotificationData.DonationExpired,
-                $"{PushNotificationData.DonationExpired}:{donation.Id}",
-                null, notification.CaseId);
+        if (donor == null)
+        {
+            // ضيف: بيشوف الناقص والمهلة في متابعة التبرع بالكود
+            await unitOfWork.SaveChangesAsync(ct);
+            return;
+        }
 
-                await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
-                    new NotificationEventContext(
-                        PushNotificationData.DonationExpired,
-                        NotificationRecipientRelation.Pledger,
-                        NotificationPriority.Personal,
-                        EventKey: $"{PushNotificationData.DonationExpired}:{donation.Id}",
-                        NotificationsEnabled: donor.NotificationsEnabled,
+        var hoursLeft = donation.CompletionDeadlineUtc.HasValue
+            ? Math.Max(1, (int)Math.Ceiling(
+                (donation.CompletionDeadlineUtc.Value - DateTime.UtcNow).TotalHours))
+            : 0;
+        var text = NotificationTemplates.DonationCompletionReminder(
+            donor.PreferredLanguage, donation.SuspensionReason, hoursLeft);
+        var notification = new Notification(donor.Id, text.Title, text.Message, donation.CaseId);
+        await notificationRepository.AddAsync(notification, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+
+        await BroadcastAsync(notification, PushNotificationData.DonationCompletionReminder,
+            $"donation_completion_reminder:{donation.Id}", $"confirm:{donation.Id}");
+        await smartNotifications.NotifyAsync(notification, donor.DeviceToken,
+            new NotificationEventContext(
+                PushNotificationData.DonationCompletionReminder,
+                NotificationRecipientRelation.Donor,
+                NotificationPriority.Personal,
+                EventKey: $"donation_completion_reminder:{donation.Id}",
+                SurfaceKey: $"confirm:{donation.Id}",
+                ExpiresAtUtc: donation.CompletionDeadlineUtc,
+                NotificationsEnabled: donor.NotificationsEnabled,
                 Language: donor.PreferredLanguage), ct);
-            }
+    }
 
-            // الشاشات المفتوحة: المبلغ رجع للمتبقي
-            await caseUpdateService.NotifyDonationRejectedAsync(
-                donation.CaseId, donation.Id, donation.RejectionReason, donation.DonorId, donation.Amount ?? 0);
+    // مهلة الإكمال خلصت: الطلب بيرجع للحكيم يحسمه رفض أو تمديد،
+    // من غير رفض تلقائي والمبلغ يفضل محجوز
+    private async Task ReturnSuspendedToHakimAsync(Donation donation)
+    {
+        var ct = CancellationToken.None;
+        donation.MarkSuspensionReturned(DateTime.UtcNow);
+        await unitOfWork.SaveChangesAsync(ct);
 
-            logger.LogInformation("اتحرر التعهد {DonationId} بعد انتهاء المهلة", donation.Id);
+        if (reviewQueueNotifier is not null)
+            await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
+
+        logger.LogInformation(
+            "عملية دفع معلّقة رجعت للحكيم بعد مهلة الإكمال {DonationId}", donation.Id);
+    }
+
+    private async Task<string?> CaseTitleAsync(Donation donation, CancellationToken ct) =>
+        donation.CaseId.HasValue
+            ? (await caseRepository.GetByIdAsync(donation.CaseId.Value, ct))?.Title
+            : null;
+
+    private async Task BroadcastAsync(
+        Notification notification, string type, string eventKey, string? surfaceKey)
+    {
+        try
+        {
+            await caseUpdateService.NotifyNotificationCreatedAsync(
+                notification.UserId, notification.Id, notification.Title,
+                notification.Message, type, eventKey, surfaceKey, notification.CaseId);
         }
         catch (Exception ex)
         {
-            await unitOfWork.RollbackTransactionAsync(ct);
-            logger.LogError(ex, "فشل تحرير التعهد {DonationId}", stale.Id);
+            logger.LogWarning(ex, "تعذر بث إشعار {NotificationId}", notification.Id);
         }
     }
 }

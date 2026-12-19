@@ -1,7 +1,7 @@
 namespace Tawasol.Application.Common.Settings;
 
 /// <summary>
-/// إعدادات التعهد المالي. القسم في appsettings: Donations
+/// إعدادات طلب الدفع المالي. القسم في appsettings: Donations
 /// </summary>
 public class DonationOptions
 {
@@ -15,9 +15,9 @@ public class DonationOptions
     // أقصى عدد تبرعات ضيف من نفس الجهاز/العنوان في ٢٤ ساعة
     public int GuestDailyCap { get; set; } = 10;
 
-    // إيصال التحويل إلزامي مع تعهد الحالة. مقفول افتراضياً عشان النسخ القديمة
-    // من الموبايل (اللي مش بتبعت إيصال مع التعهد) ماتتكسرش، وبيتفتح لما
-    // الموبايل الجديد ينزل.
-    public bool RequireReceiptForCaseDonation { get; set; } = false;
+    // إيصال التحويل إجباري من الأول في كل طلب دفع مالي (تصحيح
+    // محمود 2026-12-19): مفيش طلب دفع من غير إيصال. العلم باقي
+    // كمفتاح طوارئ بس وافتراضيه مفتوح.
+    public bool RequireReceiptForCaseDonation { get; set; } = true;
 
 }

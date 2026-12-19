@@ -165,7 +165,7 @@ public class TestExemptionsTests
 
         var handler = new GuestDonateCommandHandler(
             cases.Object, donations.Object, new Mock<IFileService>().Object,
-            unitOfWork.Object, updates.Object, Options.Create(new DonationOptions()),
+            unitOfWork.Object, updates.Object, Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             httpContextAccessor: accessor,
             transferMethodRepository: channels.Object,
             rateLimitGate: h.Gate);

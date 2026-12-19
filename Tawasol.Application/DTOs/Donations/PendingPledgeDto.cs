@@ -19,5 +19,6 @@ public class PendingPledgeDto
     public int ItemPledgedAmount { get; set; }
     public int ItemRemainingAmount { get; set; }
     public DateTime CreatedAt { get; set; }
+    // مهمل للتوافق ودايمًا صفر: مفيش إلغاء تلقائي للتعهد المعلّق
     public int HoursLeftBeforeAutoCancel { get; set; }
 }

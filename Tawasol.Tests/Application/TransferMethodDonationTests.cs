@@ -144,7 +144,7 @@ public class TransferMethodDonationTests
 
         return new DonateCommandHandler(
             donations.Object, cases.Object, Mock.Of<IUnitOfWork>(), Mock.Of<IFileService>(),
-            Mock.Of<ICaseUpdateService>(), Options.Create(new DonationOptions()),
+            Mock.Of<ICaseUpdateService>(), Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: transferMethods);
     }
 
@@ -204,7 +204,7 @@ public class TransferMethodDonationTests
         var handler = new DonateToFundCommandHandler(
             wallets.Object, Donations(added).Object, Mock.Of<ITransactionRepository>(),
             Mock.Of<IFileService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>(),
-            Mock.Of<ICaseRepository>(), Options.Create(new DonationOptions()),
+            Mock.Of<ICaseRepository>(), Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: TransferMethods(method).Object);
 
         var result = await handler.Handle(new DonateToFundCommand(
@@ -230,7 +230,7 @@ public class TransferMethodDonationTests
         var handler = new DonateToFundCommandHandler(
             Mock.Of<IWalletRepository>(), Donations(added).Object, Mock.Of<ITransactionRepository>(),
             Mock.Of<IFileService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>(),
-            Mock.Of<ICaseRepository>(), Options.Create(new DonationOptions()),
+            Mock.Of<ICaseRepository>(), Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: TransferMethods(method).Object);
 
         var result = await handler.Handle(new DonateToFundCommand(
@@ -263,7 +263,7 @@ public class TransferMethodDonationTests
 
         return new GuestDonateCommandHandler(
             cases.Object, donations.Object, files.Object, Mock.Of<IUnitOfWork>(),
-            Mock.Of<ICaseUpdateService>(), Options.Create(new DonationOptions()),
+            Mock.Of<ICaseUpdateService>(), Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: transferMethods);
     }
 
@@ -394,7 +394,7 @@ public class TransferMethodDonationTests
         var handler = new DonateToFundCommandHandler(
             Mock.Of<IWalletRepository>(), Donations(added).Object, Mock.Of<ITransactionRepository>(),
             Mock.Of<IFileService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>(),
-            Mock.Of<ICaseRepository>(), Options.Create(new DonationOptions()),
+            Mock.Of<ICaseRepository>(), Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: TransferMethods(InstaPayMethod()).Object);
 
         var result = await handler.Handle(new DonateToFundCommand(

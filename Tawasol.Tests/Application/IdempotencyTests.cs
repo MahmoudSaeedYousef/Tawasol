@@ -57,7 +57,7 @@ public class IdempotencyTests
         var cases = new Mock<ICaseRepository>();
         cases.Setup(r => r.GetByIdForUpdateAsync(@case.Id, It.IsAny<CancellationToken>())).ReturnsAsync(@case);
         var handler = new DonateCommandHandler(donations.Object, cases.Object, Mock.Of<IUnitOfWork>(),
-            Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(), Options.Create(new DonationOptions()),
+            Mock.Of<IFileService>(), Mock.Of<ICaseUpdateService>(), Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: ChannelRepository());
         var donor = Guid.NewGuid();
         DonateCommand Cmd(string key) => new(donor, 100m, @case.Id, null, IdempotencyKey: key, TransferMethodId: Channel.Id);
@@ -86,7 +86,7 @@ public class IdempotencyTests
             .ReturnsAsync(false);
         var handler = new GuestDonateCommandHandler(Mock.Of<ICaseRepository>(), donations.Object,
             Mock.Of<IFileService>(), Mock.Of<IUnitOfWork>(), Mock.Of<ICaseUpdateService>(),
-            Options.Create(new DonationOptions()),
+            Options.Create(new DonationOptions { RequireReceiptForCaseDonation = false }),
             transferMethodRepository: ChannelRepository());
 
         var first = await handler.Handle(new GuestDonateCommand(Guid.Empty, 100m, "fp", "k1", TransferMethodId: Channel.Id), CancellationToken.None);

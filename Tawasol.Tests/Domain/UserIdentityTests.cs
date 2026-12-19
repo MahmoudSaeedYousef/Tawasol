@@ -97,6 +97,19 @@ public class UserIdentityTests
     }
 
     [Fact]
+    public void Rejecting_identity_without_a_written_reason_is_refused()
+    {
+        var user = NewUser();
+        user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
+
+        Assert.Throws<DomainException>(() =>
+            user.ReviewIdentity(false, null, Guid.NewGuid(), DateTime.UtcNow));
+        Assert.Throws<DomainException>(() =>
+            user.ReviewIdentity(false, "   ", Guid.NewGuid(), DateTime.UtcNow));
+        Assert.Equal(UserIdentityStatus.Pending, user.IdentityStatus);
+    }
+
+    [Fact]
     public void A_rejected_user_can_submit_a_new_image_and_the_old_reason_is_cleared()
     {
         var user = NewUser();

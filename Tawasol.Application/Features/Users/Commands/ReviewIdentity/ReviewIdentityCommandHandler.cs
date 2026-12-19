@@ -33,9 +33,15 @@ public class ReviewIdentityCommandHandler(
 {
     public const string UserNotFound = "USER_NOT_FOUND";
     public const string NotPending = "IDENTITY_NOT_PENDING";
+    public const string RejectionReasonRequired = "IDENTITY_REJECTION_REASON_REQUIRED";
 
     public async Task<Result<ReviewIdentityResponseDto>> Handle(ReviewIdentityCommand request, CancellationToken ct)
     {
+        // سبب رفض الهوية إلزامي فرضًا من الباك إند (قرار 17)
+        if (!request.Approve && string.IsNullOrWhiteSpace(request.Reason))
+            return Result<ReviewIdentityResponseDto>.Failure(
+                RejectionReasonRequired, "سبب رفض الهوية لازم يتكتب.");
+
         var user = await userRepository.GetByIdAsync(request.UserId, ct);
         if (user is null)
             return Result<ReviewIdentityResponseDto>.Failure(UserNotFound, "المستخدم مش موجود.");

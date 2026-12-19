@@ -108,6 +108,14 @@ public class Donation
     // سبب الرفض النهائي المكتوب من الحكيم
     public string? RejectionReason { get; private set; }
 
+    // حساب المتبرع اتحذف وطلب الدفع لسه معلّق: الإيصال اتمسح مع
+    // الحذف، فالطلب بيظهر للحكيم بحالة واضحة يحسمه بنفسه
+    // (موافقة/رفض بسبب) بدل ما يفضل معلّق من غير صاحب (قرار 18)
+    public DateTime? DonorDeletedAtUtc { get; private set; }
+
+    public bool NeedsHakimSettlement =>
+        Status == DonationStatus.Pending && DonorDeletedAtUtc.HasValue;
+
     // المتبرع اختار يخفي هويته: الاسم بيتحجب عن الناس، والمبلغ بيفضل ظاهر،
     // والحكيم وصاحب التبرع بيشوفوا الاسم الحقيقي.
     public bool IsAnonymous { get; private set; }
@@ -672,7 +680,7 @@ public class Donation
     // التتبع وقناة الدفع) كهوية مجهولة، والإيصال وصورة الإثبات ملفات
     // شخصية بتتمسح ومراجعها بتتشال هنا. بيرجع مسارات الملفات اللي لازم
     // تتحذف من التخزين بعد نجاح الحفظ.
-    public IReadOnlyList<string> AnonymizeDonor()
+    public IReadOnlyList<string> AnonymizeDonor(DateTime? deletedAtUtc = null)
     {
         var files = new[] { ProofPictureUrl, ReceiptUrl }
             .Where(f => !string.IsNullOrWhiteSpace(f))
@@ -681,6 +689,8 @@ public class Donation
             .ToList();
 
         IsAnonymous = true;
+        if (Status == DonationStatus.Pending)
+            DonorDeletedAtUtc = deletedAtUtc ?? DateTime.UtcNow;
         SuspensionReason = null;
         ProofPictureUrl = null;
         ReceiptUrl = null;

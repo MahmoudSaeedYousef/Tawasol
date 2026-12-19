@@ -128,6 +128,54 @@ public class AccountDeletionTests
     }
 
     [Fact]
+    public async Task A_hakim_suspended_account_is_blocked_immediately()
+    {
+        await using var context = NewContext();
+        var user = await SeedUserAsync(context);
+        var h = Build(context);
+
+        Assert.Equal(AccountAccessState.Normal,
+            await h.Service.GetAccessStateAsync(user.Id));
+
+        user.Suspend("مراجعة إدارية", Now);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(AccountAccessState.Suspended,
+            await h.Service.GetAccessStateAsync(user.Id));
+
+        user.Reactivate();
+        await context.SaveChangesAsync();
+        Assert.Equal(AccountAccessState.Normal,
+            await h.Service.GetAccessStateAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task A_pending_payment_of_a_deleted_account_waits_for_hakim_settlement()
+    {
+        await using var context = NewContext();
+        var user = await SeedUserAsync(context);
+        var donation = Donation.CreateFinancial(
+            user.Id, 500m, proofPictureUrl: null, caseId: Guid.NewGuid());
+        donation.SetReceipt(user.Id, "/uploads/receipts/receipt.jpg", "image/jpeg", Now);
+        context.Donations.Add(donation);
+        await context.SaveChangesAsync();
+
+        var h = Build(context);
+        await h.Service.RequestAsync(user.Id, CorrectPassword, Now);
+        await h.Service.ProcessDueAsync(Now.AddDays(30));
+
+        // الإيصال اتمسح مع الحذف، والطلب فضل معلّق بعلامة واضحة
+        // للحكيم يحسمه موافقة أو رفض بسبب، مش معلّق من غير صاحب
+        Assert.Equal(DonationStatus.Pending, donation.Status);
+        Assert.Null(donation.ReceiptUrl);
+        Assert.True(donation.NeedsHakimSettlement);
+        Assert.Equal(Now.AddDays(30), donation.DonorDeletedAtUtc);
+
+        donation.Reject("اتحذف حساب المتبرع والإيصال مش متاح للمراجعة");
+        Assert.False(donation.NeedsHakimSettlement);
+    }
+
+    [Fact]
     public async Task Repeating_the_request_keeps_the_original_schedule()
     {
         await using var context = NewContext();

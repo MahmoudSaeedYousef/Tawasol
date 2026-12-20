@@ -4,7 +4,13 @@ namespace Tawasol.Application.DTOs.AppReleases;
 // القانونية بالضبط اللي التوقيع اتعمل عليها (JSON بترتيب ثابت)،
 // والتطبيق يتحقق من التوقيع عليها ويقرأ الحقول الموقّعة منها،
 // لا من الحقول المكررة براها. Paused وEffectiveRolloutPercent
-// قيود تشغيلية غير موقّعة وتقدر تقلّل العرض بس.
+// قيود تشغيلية غير موقّعة وتقدر تقلّل العرض بس. وحقول
+// Operational* وEffective* درجة إلزام تشغيلية يضبطها الحكيم من
+// الإدارة بره التوقيع، والفعالة هي الأعلى بينها وبين الموقّعة
+// (SignedUrgency، وهي نفس Urgency الموقّعة)؛ التطبيق يتصرف على
+// الفعالة، وPaused يلغي أي إجبار فورًا مهما كانت الدرجة.
+// OperationalForceReasonCategory دايمًا null دلوقتي: مفيش تصنيف
+// سبب تشغيلي منفصل، وسبب رفع الدرجة المكتوب مكانه سجل التغييرات.
 public record AppReleaseManifestDto(
     string Channel,
     string Platform,
@@ -38,7 +44,13 @@ public record AppReleaseManifestDto(
     string SignedPayload,
     string ETag,
     DateTime UpdatedAtUtc,
-    Guid? UpdatedBy);
+    Guid? UpdatedBy,
+    string? OperationalUrgency,
+    DateTime? OperationalForceFromUtc,
+    string? OperationalForceReasonCategory,
+    string SignedUrgency,
+    string EffectiveUrgency,
+    DateTime? EffectiveForceFromUtc);
 
 public record AppReleaseManifestChangeLogDto(
     Guid Id,

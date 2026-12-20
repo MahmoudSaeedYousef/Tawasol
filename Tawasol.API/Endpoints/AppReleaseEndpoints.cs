@@ -44,10 +44,16 @@ public record SaveAppReleaseManifestRequest(
     bool Paused,
     string Reason);
 
+// تحديث تشغيلي من الحكيم: إيقاف وتدرج ودرجة إلزام تشغيلية.
+// Urgency اختيارية وnull معناها بلا تغيير للدرجة، وForceFromUtc
+// مهلتها (أو تحديث مهلة الدرجة الحالية لو وصلت لوحدها). رفع
+// الدرجة لإجباري من قيمة أقل بلا Reason مكتوب بيترفض 400.
 public record UpdateAppReleaseOperationsRequest(
     bool Paused,
     int? EffectiveRolloutPercent,
-    string Reason);
+    string Reason,
+    string? Urgency = null,
+    DateTime? ForceFromUtc = null);
 
 public static class AppReleaseEndpoints
 {
@@ -167,7 +173,7 @@ public static class AppReleaseEndpoints
 
             var result = await mediator.Send(new UpdateAppReleaseOperationsCommand(
                 channel, platform, body.Paused, body.EffectiveRolloutPercent,
-                body.Reason, actorId), ct);
+                body.Reason, actorId, body.Urgency, body.ForceFromUtc), ct);
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("UpdateAppReleaseOperations");

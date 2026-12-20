@@ -102,10 +102,19 @@ public static partial class AppReleaseManifestRules
 
     public static string? ValidateOperations(
         AppReleaseManifest manifest, int? effectiveRolloutPercent,
-        string? reason, Guid actorId)
+        string? reason, Guid actorId,
+        string? urgency = null, DateTime? forceFromUtc = null)
     {
         if (actorId == Guid.Empty)
             return "فاعل التغيير مش معروف.";
+        // رفع درجة الإلزام التشغيلية لإجباري من قيمة أقل قرار
+        // الحكيم بسبب مكتوب (قرار محمود 2026-12-20): بلا سبب
+        // يترفض، حتى لو باقي التحديث سليم.
+        var raisingToForced = urgency == AppReleaseUrgencies.Forced
+            && AppReleaseUrgencies.Rank(manifest.OperationalUrgency)
+                < AppReleaseUrgencies.Rank(AppReleaseUrgencies.Forced);
+        if (raisingToForced && string.IsNullOrWhiteSpace(reason))
+            return "رفع درجة الإلزام لإجباري لازم يكون بسبب مكتوب يظهر في سجل التغييرات.";
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length is < 3 or > 500)
             return "اكتب سبب التغيير من 3 لـ500 حرف، عشان يظهر في سجل التدقيق.";
         if (effectiveRolloutPercent is < 0 or > 100)
@@ -114,6 +123,19 @@ public static partial class AppReleaseManifestRules
         if (effectiveRolloutPercent is { } effective
             && effective > manifest.RolloutPercent)
             return "التدرج الفعّال ما يقدرش يتجاوز سقف البيان الموقّع.";
+        // درجة إلزام تشغيلية: null معناها بلا تغيير، وأي قيمة
+        // تانية لازم تكون من الدرجات الثلاث المعروفة.
+        if (urgency is not null && !AppReleaseUrgencies.IsKnown(urgency))
+            return "درجة الإلزام لازم تكون optional أو urgent أو forced.";
+        // زي البيان الموقّع: الاختياري ما لوش موعد إجبار.
+        if (urgency == AppReleaseUrgencies.Optional && forceFromUtc is not null)
+            return "الدرجة الاختيارية ما ينفعش يكون ليها موعد إجبار؛ خلّيها urgent.";
+        // مهلة لوحدها من غير درجة بتحدّث مهلة الدرجة التشغيلية
+        // الحالية، فما تنفعش لو مفيش درجة مُلحّة أو إجبارية أصلًا.
+        if (urgency is null && forceFromUtc is not null
+            && AppReleaseUrgencies.Rank(manifest.OperationalUrgency)
+                < AppReleaseUrgencies.Rank(AppReleaseUrgencies.Urgent))
+            return "موعد الإجبار بيتحط مع درجة urgent أو forced.";
         return null;
     }
 

@@ -81,14 +81,19 @@ public static class AppReleaseManifestCanonical
     }
 
     // ETag قوي للرد العام: الحمولة الموقّعة والتوقيع والقيود
-    // التشغيلية، فأي إيقاف أو تغيير تدرج يغيّره فورًا.
+    // التشغيلية، فأي إيقاف أو تغيير تدرج أو درجة إلزام تشغيلية
+    // يغيّره فورًا ويوصل عند الفحص اللي بعده بدل 304 قديمة.
     public static string ComputeETag(AppReleaseManifest manifest)
     {
         var material = string.Join("\n",
             Build(manifest),
             manifest.Signature ?? string.Empty,
             manifest.Paused ? "paused=1" : "paused=0",
-            "effectiveRollout=" + manifest.EffectiveRollout.ToString(CultureInfo.InvariantCulture));
+            "effectiveRollout=" + manifest.EffectiveRollout.ToString(CultureInfo.InvariantCulture),
+            "operationalUrgency=" + (manifest.OperationalUrgency ?? string.Empty),
+            "operationalForceFromUtc=" + (manifest.OperationalForceFromUtc is { } forceFrom
+                ? FormatUtc(forceFrom)
+                : string.Empty));
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(material));
         return "\"" + Convert.ToHexString(hash).ToLowerInvariant() + "\"";
     }

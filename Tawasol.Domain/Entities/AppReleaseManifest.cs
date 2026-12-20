@@ -25,6 +25,16 @@ public static class AppReleaseUrgencies
     public const string Urgent = "urgent";
     public const string Forced = "forced";
     public static bool IsKnown(string? value) => value is Optional or Urgent or Forced;
+
+    // ترتيب الدرجات للمقارنة: اختياري أقل من مُلحّ أقل من إجباري،
+    // وغياب درجة تشغيلية (null) أقل من الكل فلا يغيّر الموقّعة.
+    public static int Rank(string? value) => value switch
+    {
+        Optional => 0,
+        Urgent => 1,
+        Forced => 2,
+        _ => -1
+    };
 }
 
 // الإجبار مسموح في أربع حالات بس وبقرار محمود وقتها. التصنيف جزء من
@@ -45,6 +55,12 @@ public static class AppReleaseForceReasons
 // مجرد ناقل: اختراقه ما يقدرش يفرض إصدارًا أو رابطًا أو بصمة جديدة.
 // Paused والتدرج الفعّال قيود تشغيلية على السيرفر تقدر تقلّل العرض
 // بس (إيقاف فوري أو نسبة أقل من السقف الموقّع) ولا تقدر توسّعه.
+// درجة الإلزام التشغيلية (قرار محمود 2026-12-20، الحل الوسط) بره
+// التوقيع برضه، بس دي الوحيدة اللي تقدر ترفع الإلزام فوق الموقّع
+// بقرار الحكيم من الإدارة بسبب مكتوب وتأكيد وبتتسجل في سجل
+// التغييرات، والإيقاف المؤقت يفضل زر الطوارئ اللي يلغي أي إجبار
+// فورًا. الدرجة الفعالة اللي التطبيق يتصرف على أساسها هي الأعلى
+// بين الموقّعة والتشغيلية، فالتشغيلية ما تقدرش تخفّض إجبارًا موقّعًا.
 public class AppReleaseManifest
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
@@ -86,6 +102,11 @@ public class AppReleaseManifest
     public bool Paused { get; private set; }
     public int? EffectiveRolloutPercent { get; private set; }
 
+    // درجة إلزام تشغيلية يضبطها الحكيم من الإدارة، بره التوقيع.
+    // null معناها مفيش تجاوز تشغيلي والدرجة الموقّعة هي الفعالة.
+    public string? OperationalUrgency { get; private set; }
+    public DateTime? OperationalForceFromUtc { get; private set; }
+
     public DateTime UpdatedAtUtc { get; private set; } = DateTime.UtcNow;
     public Guid? UpdatedBy { get; private set; }
 
@@ -94,6 +115,36 @@ public class AppReleaseManifest
 
     public int EffectiveRollout => Math.Min(
         RolloutPercent, EffectiveRolloutPercent ?? RolloutPercent);
+
+    // الدرجة الفعالة: الأعلى بين الموقّعة والتشغيلية.
+    public string EffectiveUrgency =>
+        AppReleaseUrgencies.Rank(OperationalUrgency)
+            > AppReleaseUrgencies.Rank(Urgency)
+            ? OperationalUrgency!
+            : Urgency;
+
+    // مهلة الإجبار الفعالة: مهلة الدرجة الأعلى، وعند تساوي
+    // الدرجتين الأقرب تاريخًا لو الاتنين موجودين، والموجودة لو
+    // واحدة بس، وnull لو مفيش مهلة أصلًا (إجبار فوري أو اختياري).
+    public DateTime? EffectiveForceFromUtc
+    {
+        get
+        {
+            var signedRank = AppReleaseUrgencies.Rank(Urgency);
+            var operationalRank = AppReleaseUrgencies.Rank(OperationalUrgency);
+            if (operationalRank > signedRank)
+                return OperationalForceFromUtc;
+            if (signedRank > operationalRank)
+                return ForceFromUtc;
+            if (ForceFromUtc is null)
+                return OperationalForceFromUtc;
+            if (OperationalForceFromUtc is null)
+                return ForceFromUtc;
+            return ForceFromUtc.Value <= OperationalForceFromUtc.Value
+                ? ForceFromUtc
+                : OperationalForceFromUtc;
+        }
+    }
 
     private AppReleaseManifest() { }
 
@@ -105,18 +156,38 @@ public class AppReleaseManifest
     public void Replace(AppReleaseManifestData data, Guid? updatedBy) =>
         Apply(data, updatedBy);
 
-    // إيقاف/استئناف وتدرج فعّال: لا يغيّر أي حقل موقّع ولا الرقم
-    // التسلسلي، فالتوقيع يفضل صالحًا والإيقاف يشتغل فورًا.
-    public void SetOperations(bool paused, int? effectiveRolloutPercent, Guid? updatedBy)
+    // إيقاف/استئناف وتدرج فعّال ودرجة إلزام تشغيلية: لا يغيّر أي
+    // حقل موقّع ولا الرقم التسلسلي، فالتوقيع يفضل صالحًا والإيقاف
+    // يشتغل فورًا. urgency بـnull معناها الدرجة التشغيلية زي ما
+    // هي (ومهلتها معاها، إلا لو وصلت مهلة جديدة لوحدها فتتحدّث
+    // مهلة الدرجة الحالية)؛ ولو الدرجة وصلت فمهلتها هي اللي وصلت
+    // معاها، وnull معاها معناها بلا مهلة.
+    public void SetOperations(
+        bool paused, int? effectiveRolloutPercent, Guid? updatedBy,
+        string? urgency = null, DateTime? forceFromUtc = null)
     {
         Paused = paused;
         EffectiveRolloutPercent = effectiveRolloutPercent;
+        if (urgency is not null)
+        {
+            OperationalUrgency = urgency;
+            OperationalForceFromUtc = forceFromUtc;
+        }
+        else if (forceFromUtc is not null)
+        {
+            OperationalForceFromUtc = forceFromUtc;
+        }
         UpdatedBy = updatedBy;
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
     private void Apply(AppReleaseManifestData data, Guid? updatedBy)
     {
+        // توقيع نفس المسودة بنفس الرقم التسلسلي ما يمسحش درجة
+        // إلزام تشغيلية الحكيم ضبطها قبل التوقيع؛ أي بيان جديد
+        // برقم أكبر يبدأ من درجته الموقّعة بس.
+        var sameManifest = ManifestSeq == data.ManifestSeq
+            && Channel == data.Channel && Platform == data.Platform;
         Channel = data.Channel;
         Platform = data.Platform;
         SchemaVersion = data.SchemaVersion;
@@ -145,8 +216,16 @@ public class AppReleaseManifest
         KeyId = data.KeyId;
         Paused = data.Paused;
         // بيان جديد يبدأ بسقفه الموقّع، وقيد التدرج بتاع البيان
-        // اللي قبله ما يتنقلش له.
+        // اللي قبله ما يتنقلش له، ودرجة إلزامه التشغيلية كمان:
+        // تجاوز اتقرر لبيان قديم ما يفرضش نفسه على بيان جديد،
+        // ودرجة البيان الجديد الموقّعة هي اللي تحكم لحد ما الحكيم
+        // يقرر غير كده من الإدارة.
         EffectiveRolloutPercent = null;
+        if (!sameManifest)
+        {
+            OperationalUrgency = null;
+            OperationalForceFromUtc = null;
+        }
         UpdatedBy = updatedBy;
         UpdatedAtUtc = DateTime.UtcNow;
     }

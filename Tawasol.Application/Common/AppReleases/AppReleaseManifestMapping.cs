@@ -38,5 +38,13 @@ public static class AppReleaseManifestMapping
         AppReleaseManifestCanonical.Build(manifest),
         AppReleaseManifestCanonical.ComputeETag(manifest),
         manifest.UpdatedAtUtc,
-        manifest.UpdatedBy);
+        manifest.UpdatedBy,
+        manifest.OperationalUrgency,
+        manifest.OperationalForceFromUtc,
+        // مفيش تصنيف سبب تشغيلي منفصل؛ سبب الحكيم المكتوب في
+        // سجل التغييرات، وتصنيف الموقّعة هو ForceReasonCategory.
+        OperationalForceReasonCategory: null,
+        manifest.Urgency,
+        manifest.EffectiveUrgency,
+        manifest.EffectiveForceFromUtc);
 }

@@ -246,6 +246,13 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<int>("MinSupportedVersionCode")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("OperationalForceFromUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("OperationalUrgency")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<bool>("Paused")
                         .HasColumnType("bit");
 

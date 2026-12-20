@@ -18,6 +18,7 @@ public class AppReleaseManifestConfiguration : IEntityTypeConfiguration<AppRelea
         builder.Property(x => x.Platform).IsRequired().HasMaxLength(32);
         builder.Property(x => x.VersionName).IsRequired().HasMaxLength(32);
         builder.Property(x => x.Urgency).IsRequired().HasMaxLength(16);
+        builder.Property(x => x.OperationalUrgency).HasMaxLength(16);
         builder.Property(x => x.ForceReasonCategory).HasMaxLength(32);
         builder.Property(x => x.DownloadUrl).IsRequired().HasMaxLength(1000);
         builder.Property(x => x.Sha256).IsRequired().HasMaxLength(64);

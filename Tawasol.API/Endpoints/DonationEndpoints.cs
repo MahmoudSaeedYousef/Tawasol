@@ -304,17 +304,22 @@ public static class DonationEndpoints
             var caseIdStr = form["caseId"].ToString();
             Guid? caseId = string.IsNullOrEmpty(caseIdStr) ? null : Guid.Parse(caseIdStr);
             
-            // صورة الإثبات اختيارية: لو اتبعتت بتتحفظ، ولو لأ التبرع بيكمل من غيرها
+            // إيصال التحويل إجباري من الأول مع طلب الدفع. الموبايل الحالي
+            // بيبعت صورة الإيصال في proofImage وPDF في receipt، فغياب
+            // receipt بيخلي proofImage هو الإيصال (مش إثبات منفصل)،
+            // ووجود receipt بيخلي proofImage إثبات منفصل زي ما هو.
             var file = form.Files.GetFile("proofImage");
-            var fileModel = file == null
+            var proofModel = file == null
                 ? null
                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
-            // إيصال التحويل إجباري من الأول مع طلب الدفع
             var receipt = form.Files.GetFile("receipt");
-            var receiptModel = receipt == null
+            var receiptUpload = receipt == null
                 ? null
                 : new FileModel(receipt.OpenReadStream(), receipt.FileName, receipt.ContentType);
+
+            var (fileModel, receiptModel) =
+                RegisteredDonationFiles.Resolve(proofModel, receiptUpload);
 
             // اختياري: افتراضياً الاسم ظاهر، ولو isAnonymous=true بيتحجب عن الناس
             var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
@@ -393,17 +398,22 @@ public static class DonationEndpoints
                         DonationPurposeParser.InvalidPurposeMessage),
                     statusCode: StatusCodes.Status400BadRequest);
             
-            // صورة الإثبات اختيارية هنا كمان
+            // إيصال التحويل إجباري من الأول مع طلب الدفع، ونفس عقد
+            // مسار الحالة: الموبايل الحالي بيبعت صورة الإيصال في
+            // proofImage وPDF في receipt، فغياب receipt بيخلي
+            // proofImage هو الإيصال، ووجوده بيخليه إثبات منفصل.
             var file = form.Files.GetFile("proofImage");
-            var fileModel = file == null
+            var proofModel = file == null
                 ? null
                 : new FileModel(file.OpenReadStream(), file.FileName, file.ContentType);
 
-            // إيصال التحويل إجباري من الأول مع طلب الدفع
             var receipt = form.Files.GetFile("receipt");
-            var receiptModel = receipt == null
+            var receiptUpload = receipt == null
                 ? null
                 : new FileModel(receipt.OpenReadStream(), receipt.FileName, receipt.ContentType);
+
+            var (fileModel, receiptModel) =
+                RegisteredDonationFiles.Resolve(proofModel, receiptUpload);
 
             var isAnonymous = bool.TryParse(form["isAnonymous"], out var anon) && anon;
 

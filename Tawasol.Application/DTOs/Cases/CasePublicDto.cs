@@ -9,7 +9,11 @@ public record CasePublicItemDto(
     int TargetAmount,
     int PledgedAmount,
     int FulfilledAmount,
-    string Status);
+    string Status,
+    // نفس أرقام التقدم الصريحة في CaseItemDto: محجوز مقبول غير مسلّم،
+    // ومفتوح لتعهدات جديدة
+    int ReservedAmount = 0,
+    int RemainingAmount = 0);
 
 public partial record CasePublicDto(
     Guid Id,

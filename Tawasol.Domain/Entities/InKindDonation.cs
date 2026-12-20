@@ -23,7 +23,9 @@ public class InKindDonation
     public string? EvidencePhotoUrl { get; private set; }
     public string? DeliveryPhotoUrl { get; private set; }
 
-    // سبب الرفض: الحكيم يقدر يكتبه وقت الرفض، وممكن يسيبه فاضي
+    // سبب قرار الحكيم: اختياري وقت رفض المعلّق، وإلزامي وقت إلغاء
+    // المقبول (CancelByHakim). نفس العمود للحالتين عشان السبب يوصل
+    // للمتعهد في نفس الحقل اللي الواجهات بتقراه أصلًا، من غير migration.
     public string? RejectionReason { get; private set; }
 
     // آخر وقت لرفع صورة الإثبات، بيتحدد وقت قبول التعهد
@@ -70,9 +72,12 @@ public class InKindDonation
     // المتعهد رفع صورة الإثبات
     public bool ProofSubmitted => ProofSubmittedAt.HasValue;
 
-    // سبب الرفض اللي بيتعرض للمتعهد: بيظهر لو التعهد مرفوض بس
+    // سبب قرار الحكيم اللي بيتعرض للمتعهد: بيظهر لو التعهد مرفوض، أو
+    // ملغي بقرار الحكيم (إلغاء المتعهد نفسه مالوش سبب، فبيرجع null)
     public string? RejectionReasonForDonor =>
-        Status == DonationStatus.Rejected ? RejectionReason : null;
+        Status is DonationStatus.Rejected or DonationStatus.Cancelled
+            ? RejectionReason
+            : null;
 
     // وقت ما اتبعت تذكير الـ 24 ساعة، ووقت ما اتبعت التذكير الأخير قبل الإلغاء.
     // موجودين عشان كل تذكير يتبعت مرة واحدة بس مش مع كل تشغيل للجوب.
@@ -142,7 +147,8 @@ public class InKindDonation
 
     public void MarkAsDelivered(string deliveryPhotoUrl, bool locationVerificationSkipped = false)
     {
-        if (Status != DonationStatus.Verified && Status != DonationStatus.Pending) throw new DomainException("Donation must be verified or pending to be marked as delivered.");
+        // التسليم للمقبول بس: المعلّق ما بيُسلَّمش ولا بيُقبل ضمنيًا
+        if (Status != DonationStatus.Verified) throw new DomainException("Donation must be verified to be marked as delivered.");
         if (string.IsNullOrWhiteSpace(deliveryPhotoUrl)) throw new DomainException("A delivery photo is required to mark as delivered.");
         
         DeliveryPhotoUrl = deliveryPhotoUrl;
@@ -198,5 +204,21 @@ public class InKindDonation
 
         // السبب اختياري: بنشيل المسافات الزايدة، والفاضي بيتخزن null
         RejectionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+    }
+
+    // إلغاء الحكيم لتعهد مقبول (Verified) بسبب مكتوب إلزامي: الكمية
+    // المحجوزة بتتحرر في البند من الهاندلر (RevertPledge على Quantity،
+    // وهي الكمية غير المسلّمة بس — التسليم الجزئي بيصغّرها، فالجزء
+    // المسلّم ما بيتلغيش ولا بيتحرر). المعلّق مكانه الرفض، والمسلّم
+    // والملغي والمرفوض ما بيتلغوش تاني.
+    public void CancelByHakim(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new DomainException("سبب إلغاء التعهد لازم يتكتب.");
+        if (Status != DonationStatus.Verified)
+            throw new DomainException("التعهد ده مش مقبول، فمش بيتلغي من هنا.");
+
+        Status = DonationStatus.Cancelled;
+        RejectionReason = reason.Trim();
     }
 }

@@ -18,7 +18,9 @@ namespace Tawasol.Application.Interfaces.Services
         // لمجموعة الحالة، ومعاهم اسم البند والكمية عشان الشريط الطاير.
         Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false);
         // PledgeId واسم البند والكمية للكل، وDonorId للحكيم وللمتعهد نفسه بس.
-        Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? itemName = null, int quantity = 0);
+        // reason موجود بس في إلغاء الحكيم للمقبول، وبيروح للحكيم وللمتعهد
+        // نفسه بس — مش لمجموعة الحالة.
+        Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? itemName = null, int quantity = 0, string? reason = null);
         // اسم المتبرع واسم البند والكمية: بيتبعتوا للحكيم وللمتبرع نفسه بس،
         // ومش بيروحوا لمجموعة الحالة.
         Task NotifyPledgeAcceptedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0);

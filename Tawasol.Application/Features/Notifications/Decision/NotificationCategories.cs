@@ -41,6 +41,7 @@ public static class NotificationCategories
             case PushNotificationData.DonationRejected:
             case PushNotificationData.PledgeAccepted:
             case PushNotificationData.PledgeRejected:
+            case PushNotificationData.PledgeCancelled:
             case PushNotificationData.PledgeExpired:
             case PushNotificationData.DonationExpired:
             case PushNotificationData.DeliveryConfirmed:

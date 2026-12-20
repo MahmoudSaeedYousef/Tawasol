@@ -10,10 +10,16 @@ public record CaseItemDto(
     
     // 🚀 التعديل الإستراتيجي: تحويل النوع لـ int صريح ومطابق للمعمارية الجديدة
     int TargetAmount,      // الكمية الكلية المطلوبة
-    int PledgedAmount,     // الكمية المتعهد بها حالياً
+    int PledgedAmount,     // المحجوز الكلي بالمقبول (بيضم المسلّم)
     int FulfilledAmount,   // الكمية التي تم تسليمها فعلياً للمستفيد
-    
-    string Status
+
+    string Status,
+
+    // أرقام شريط التقدم بلونين، صريحة عشان الواجهة ما تحسبش:
+    // ReservedAmount = محجوز بمقبول ولسه ما اتسلمش (Pledged - Fulfilled)
+    // RemainingAmount = المفتوح لتعهدات جديدة (Target - Pledged)
+    int ReservedAmount = 0,
+    int RemainingAmount = 0
 );
 
 public class DonationDto

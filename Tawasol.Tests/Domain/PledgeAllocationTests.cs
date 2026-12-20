@@ -5,8 +5,8 @@ using Xunit;
 
 namespace Tawasol.Tests.Domain;
 
-// توزيع الكمية المسلّمة على تعهدات البند: الأقدم الأول، وكل تعهد بياخد اللي
-// يكفي منه، والباقي بيفضل على التعهدات اللي بعده.
+// توزيع الكمية المسلّمة على تعهدات البند المقبولة بس: الأقدم الأول، وكل
+// تعهد بياخد اللي يكفي منه، والمعلّق ما بيدخلش التوزيع أبدًا.
 public class PledgeAllocationTests
 {
     private static InKindDonation Pledge(int quantity, DateTime createdAt, DonationStatus status = DonationStatus.Verified)
@@ -82,15 +82,45 @@ public class PledgeAllocationTests
     }
 
     [Fact]
-    public void Pending_pledges_are_allocated_like_verified_ones()
+    public void Pending_pledges_are_never_allocated()
     {
+        // المعلّق ما بيُسلَّمش ولا بيُقبل ضمنيًا: القبول قرار حكيم صريح
+        // قبل أي تسليم، فالتوزيع على المقبول بس.
         var pending = Pledge(3, new DateTime(2026, 1, 1), DonationStatus.Pending);
 
         var result = PledgeAllocation.Allocate(new[] { pending }, 3);
 
+        Assert.Equal(PledgeAllocationStatus.NoActivePledges, result.Status);
+        Assert.Empty(result.Allocations);
+    }
+
+    [Fact]
+    public void An_older_pending_pledge_is_skipped_for_a_newer_verified_one()
+    {
+        // الخلل القديم: الحارس كان بيعدي بقدر المقبول، والتوزيع بيستهلك
+        // المعلّق الأقدم الأول فياخد نقاط وإشعار من غير قبول.
+        var pendingOlder = Pledge(3, new DateTime(2026, 1, 1), DonationStatus.Pending);
+        var verifiedNewer = Pledge(3, new DateTime(2026, 2, 1), DonationStatus.Verified);
+
+        var result = PledgeAllocation.Allocate(new[] { pendingOlder, verifiedNewer }, 3);
+
         Assert.Equal(PledgeAllocationStatus.Allocated, result.Status);
-        Assert.Same(pending, result.Allocations.Single().Pledge);
+        Assert.Same(verifiedNewer, result.Allocations.Single().Pledge);
         Assert.Equal(3, result.Allocations.Single().Quantity);
+        Assert.Equal(DonationStatus.Pending, pendingOlder.Status);
+    }
+
+    [Fact]
+    public void Delivery_beyond_the_verified_quantity_is_insufficient_even_with_pending_cover()
+    {
+        var pending = Pledge(5, new DateTime(2026, 1, 1), DonationStatus.Pending);
+        var verified = Pledge(2, new DateTime(2026, 2, 1), DonationStatus.Verified);
+
+        var result = PledgeAllocation.Allocate(new[] { pending, verified }, 4);
+
+        Assert.Equal(PledgeAllocationStatus.InsufficientQuantity, result.Status);
+        Assert.Same(verified, result.Allocations.Single().Pledge);
+        Assert.Equal(2, result.Remaining);
     }
 
     [Fact]

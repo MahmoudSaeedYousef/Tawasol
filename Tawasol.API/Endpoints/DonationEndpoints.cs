@@ -9,6 +9,7 @@ using Tawasol.Application.Common.Security;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Features.Donations.Commands.AcceptPledge;
+using Tawasol.Application.Features.Donations.Commands.CancelAcceptedPledge;
 using Tawasol.Application.Features.Donations.Commands.ConfirmDelivery;
 using Tawasol.Application.Features.Donations.Commands.Donate;
 using Tawasol.Application.Features.Donations.Commands.DonateToFund;
@@ -614,6 +615,18 @@ public static class DonationEndpoints
         })
         .WithName("RejectPledge");
 
+        // إلغاء الحكيم لتعهد مقبول: الكمية المحجوزة بتتحرر وترجع مفتوحة
+        // لغيره، والمتعهد بيوصله إشعار بالسبب. نفس شكل الرفض بالظبط
+        // (PATCH + reason في الـ query + Result<bool> أو 400 بقائمة
+        // أخطاء) بس السبب هنا إلزامي، والتعهد لازم يكون مقبولًا
+        // (Verified) — المعلّق مكانه الرفض اللي فوق.
+        group.MapPatch("/pledges/{id:guid}/cancel-accepted", [Authorize(Roles = "Hakim")] async (Guid id, [FromQuery] string? reason, ISender mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new CancelAcceptedPledgeCommand(id, reason), ct);
+            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result.Errors);
+        })
+        .WithName("CancelAcceptedPledge");
+
         // المتعهد بيرفع صورة إثبات التعهد بعد قبول الحكيم.
         // multipart بصورة واحدة، وصاحب التعهد بيتحدد من التوكن.
         group.MapPost("/pledges/{id:guid}/proof", [Authorize] async (Guid id, IFormFileCollection files, ClaimsPrincipal user, ISender mediator, CancellationToken ct) =>
@@ -799,3 +812,4 @@ public static class DonationEndpoints
         return null;
     }
 }
+

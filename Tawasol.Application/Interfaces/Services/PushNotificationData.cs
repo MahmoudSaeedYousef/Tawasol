@@ -29,6 +29,8 @@ public static class PushNotificationData
     public const string DonationVerified = "donation_verified";
     public const string PledgeAccepted = "pledge_accepted";
     public const string PledgeRejected = "pledge_rejected";
+    // الحكيم ألغى تعهدًا كان مقبولًا وحاجز كمية، بسبب مكتوب
+    public const string PledgeCancelled = "pledge_cancelled";
     public const string DeliveryConfirmed = "delivery_confirmed";
     public const string CasePublished = "case_published";
     public const string CaseRejected = "case_rejected";

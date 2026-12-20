@@ -17,6 +17,15 @@ public partial record CasePublicDto
 
     public bool IsUrgent { get; init; }
 
+    // مجاميع تقدم البنود العينية على مستوى الحالة، زي CaseResponseDto
+    public int ItemsTargetAmount { get; init; }
+
+    public int ItemsReservedAmount { get; init; }
+
+    public int ItemsFulfilledAmount { get; init; }
+
+    public int ItemsRemainingAmount { get; init; }
+
     public CasePublicDto WithGuestView(CaseResponseDto source)
     {
         var images = source.Attachments
@@ -38,7 +47,11 @@ public partial record CasePublicDto
             RemainingToPledge = source.RemainingToPledge,
             IsAwaitingConfirmation = source.IsAwaitingConfirmation,
             DonorsCount = source.DonorsCount,
-            IsUrgent = source.IsUrgent
+            IsUrgent = source.IsUrgent,
+            ItemsTargetAmount = source.ItemsTargetAmount,
+            ItemsReservedAmount = source.ItemsReservedAmount,
+            ItemsFulfilledAmount = source.ItemsFulfilledAmount,
+            ItemsRemainingAmount = source.ItemsRemainingAmount
         };
     }
 

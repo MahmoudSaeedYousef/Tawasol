@@ -111,7 +111,7 @@ namespace Tawasol.Infrastructure.Services
         // إلغاء التعهد: PledgeId بيتبعت للكل عشان الشريط يعرف يمسح/يحدّث الشريط
         // بتاع التعهد ده، لكن DonorId بيفضل للحكيم وللمتعهد نفسه بس (نفس تقسيم
         // PledgeRejected)، ومجموعة الحالة بتاخد اسم البند والكمية من غير DonorId.
-        public async Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? itemName = null, int quantity = 0)
+        public async Task NotifyPledgeCancelledAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? itemName = null, int quantity = 0, string? reason = null)
         {
             await PublishAsync(
                 new CaseEventEnvelope("PledgeCancelled", caseId, DateTime.UtcNow, EnvelopeVersion,
@@ -122,6 +122,9 @@ namespace Tawasol.Infrastructure.Services
                         PledgeId = pledgeId,
                         Status = "Cancelled",
                         DonorId = donorId,
+                        // سبب إلغاء الحكيم: للحكيم وللمتعهد بس، ومش في
+                        // نسخة مجموعة الحالة تحت
+                        Reason = reason,
                         ItemName = itemName,
                         Quantity = quantity
                     }),

@@ -22,6 +22,7 @@ public class NotificationTemplatesTests
         PushNotificationData.DonationVerified,
         PushNotificationData.PledgeAccepted,
         PushNotificationData.PledgeRejected,
+        PushNotificationData.PledgeCancelled,
         PushNotificationData.DeliveryConfirmed,
         PushNotificationData.CasePublished,
         PushNotificationData.CaseRejected,

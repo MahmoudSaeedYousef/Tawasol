@@ -57,7 +57,7 @@ public class ConfirmDeliveryCommandHandler(
             if (item.FulfilledAmount + request.DeliveredQuantity > item.PledgedAmount)
             {
                 await unitOfWork.RollbackTransactionAsync(ct);
-                return Result<bool>.Failure($"الكمية المراد تسليمها أكبر من الكمية المتعهد بها حالياً. المتعهد به المتبقي: {item.PledgedAmount - item.FulfilledAmount}");
+                return Result<bool>.Failure($"الكمية المراد تسليمها أكبر من الكمية المحجوزة بتعهدات مقبولة. المحجوز المتبقي: {item.ReservedAmount}");
             }
 
             var @case = await caseRepository.GetByIdAsync(item.CaseId, ct);
@@ -113,14 +113,14 @@ public class ConfirmDeliveryCommandHandler(
             if (allocation.Status == PledgeAllocationStatus.NoActivePledges)
             {
                 await unitOfWork.RollbackTransactionAsync(ct);
-                return Result<bool>.Failure("No active in-kind donation found for this item.");
+                return Result<bool>.Failure("مفيش تعهد مقبول على البند ده. التعهد المعلّق لازم الحكيم يقبله الأول قبل أي تسليم.");
             }
 
             if (allocation.Status == PledgeAllocationStatus.InsufficientQuantity)
             {
                 await unitOfWork.RollbackTransactionAsync(ct);
                 return Result<bool>.Failure(
-                    $"الكمية المسلّمة أكبر من إجمالي التعهدات المتاحة للبند. المتبقي بلا تعهد: {allocation.Remaining}");
+                    $"الكمية المسلّمة أكبر من إجمالي التعهدات المقبولة على البند. الزيادة عن المقبول: {allocation.Remaining}");
             }
 
             var allocations = allocation.Allocations;
@@ -140,21 +140,15 @@ public class ConfirmDeliveryCommandHandler(
             // حفظ صورة إثبات التسليم ميدانياً
             var proofUrl = await fileService.SaveFileAsync(request.DeliveryPhoto.Stream, request.DeliveryPhoto.FileName, "deliveries", ct);
 
-            // التعهد المعلّق مابيحجزش كمية، فتأكيد التسليم نفسه هو القبول: بنحجز
-            // الجزء اللي بيتسلم دلوقتي بس. التعهد المقبول محجوز بالكامل من وقته،
-            // فاللي بيتسلم منه بيتحسب في FulfilledAmount والباقي بيفضل محجوز.
+            // التوزيع على المقبول بس (PledgeAllocation): التعهد المعلّق
+            // ما بيُسلَّمش ولا بيُقبل ضمنيًا أبدًا. المقبول محجوز بالكامل
+            // من وقت قبوله، فاللي بيتسلم منه بيتحسب في FulfilledAmount
+            // والباقي بيفضل محجوز.
             foreach (var allocated in allocations)
             {
                 var pledge = allocated.Pledge;
                 var take = allocated.Quantity;
                 var fullyDelivered = take == pledge.Quantity;
-
-                if (pledge.Status == DonationStatus.Pending)
-                {
-                    item.Pledge(take);
-                    if (fullyDelivered)
-                        pledge.Verify();
-                }
 
                 if (fullyDelivered)
                 {

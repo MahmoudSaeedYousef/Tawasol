@@ -23,6 +23,11 @@ public class CaseItem
     // 🚀 حقل محسوب Dynamic لمعرفة المتبقي المطلوب للتعهد
     public int RemainingAmount => TargetAmount - PledgedAmount;
 
+    // المحجوز بتعهدات مقبولة ولسه ما اتسلمش: PledgedAmount بيضم الجزء
+    // المسلّم (Fulfill ما بينقصوش)، فالمحجوز غير المسلّم هو الفرق.
+    // ده اللون التاني في شريط التقدم، والمسلّم FulfilledAmount.
+    public int ReservedAmount => Math.Max(0, PledgedAmount - FulfilledAmount);
+
     private CaseItem() { }
 
     // الـ Constructor المحدث: إجبار وجود كمية مستهدفة أكبر من صفر لأي عنصر

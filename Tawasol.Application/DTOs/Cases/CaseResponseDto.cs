@@ -88,6 +88,18 @@ public class CaseResponseDto
     /// </summary>
     public string? DefaultImageUrl { get; set; }
     public List<CaseItemDto> Items { get; set; } = [];
+
+    /// <summary>مجموع المطلوب في بنود الحالة العينية.</summary>
+    public int ItemsTargetAmount { get; set; }
+
+    /// <summary>مجموع المحجوز بتعهدات مقبولة ولسه ما اتسلمش على كل البنود.</summary>
+    public int ItemsReservedAmount { get; set; }
+
+    /// <summary>مجموع المسلّم فعلياً على كل البنود.</summary>
+    public int ItemsFulfilledAmount { get; set; }
+
+    /// <summary>مجموع المفتوح لتعهدات جديدة على كل البنود.</summary>
+    public int ItemsRemainingAmount { get; set; }
     public List<DonationDto> Donations { get; set; } = [];
 
     // عدد المتبرعين المختلفين على الحالة (مش عدد التبرعات).

@@ -58,6 +58,11 @@ public class CaseMappingProfile : Profile
             .ForMember(dest => dest.IsAwaitingIdentity, opt => opt.MapFrom(src => src.IsAwaitingIdentity))
             .ForMember(dest => dest.DonorsCount, opt => opt.Ignore())
             .ForMember(dest => dest.Items, opt => opt.MapFrom(src => src.Items))
+            // مجاميع تقدم البنود على مستوى الحالة، من نفس أرقام البنود
+            .ForMember(dest => dest.ItemsTargetAmount, opt => opt.MapFrom(src => src.Items.Sum(i => i.TargetAmount)))
+            .ForMember(dest => dest.ItemsReservedAmount, opt => opt.MapFrom(src => src.Items.Sum(i => i.ReservedAmount)))
+            .ForMember(dest => dest.ItemsFulfilledAmount, opt => opt.MapFrom(src => src.Items.Sum(i => i.FulfilledAmount)))
+            .ForMember(dest => dest.ItemsRemainingAmount, opt => opt.MapFrom(src => src.Items.Sum(i => i.RemainingAmount)))
             .ForMember(dest => dest.Donations, opt => opt.MapFrom(src => src.Donations.OrderByDescending(d => d.CreatedAt)))
             .ForMember(dest => dest.VerificationReports, opt => opt.MapFrom(src => src.VerificationReports.OrderByDescending(r => r.CreatedAt)));
         

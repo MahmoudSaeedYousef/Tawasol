@@ -536,7 +536,8 @@ public static class CaseEndpoints
         c.AttachmentUrls.ToList(),
         c.Items.Select(i => new CasePublicItemDto(
             i.Name, i.Description, i.Type,
-            i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status)).ToList(),
+            i.TargetAmount, i.PledgedAmount, i.FulfilledAmount, i.Status,
+            i.ReservedAmount, i.RemainingAmount)).ToList(),
         c.Deadline,
         c.HideName,
         c.HideContact,

@@ -73,6 +73,11 @@ public static class NotificationTemplates
                     "There's an update on your pledge. Open Wasel to see the details.")
                 : new("تحديث على تعهدك",
                     "فيه تحديث على تعهدك، راجع التفاصيل داخل التطبيق."),
+            PushNotificationData.PledgeCancelled => en
+                ? new("Update on your pledge",
+                    "There's an update on your pledge. Open Wasel to see the details.")
+                : new("تحديث على تعهدك",
+                    "فيه تحديث على تعهدك، راجع التفاصيل داخل التطبيق."),
             PushNotificationData.PledgeReminder => en
                 ? new("Reminder about your pledge",
                     "Your pledge is still waiting. Open Wasel to see the details and deadline.")
@@ -215,6 +220,18 @@ public static class NotificationTemplates
                 + (string.IsNullOrWhiteSpace(rejectionReason)
                     ? " لو حابب تعرف السبب كلّم فريق واصل."
                     : $" السبب: {rejectionReason}"));
+
+    // إلغاء الحكيم لتعهد كان مقبولًا: السبب إلزامي وبيظهر للمتعهد هنا
+    // وفي تعهداته (RejectionReason)، والكمية هي المحررة غير المسلّمة.
+    public static NotificationText PledgeCancelledByHakim(
+        string? language, int quantity, string itemName, string? reason) =>
+        En(language)
+            ? new("Your accepted pledge was cancelled",
+                $"Your accepted pledge of ({quantity}) of \u201c{itemName}\u201d was cancelled by the Wasel team."
+                + (string.IsNullOrWhiteSpace(reason) ? "" : $" Reason: {reason}"))
+            : new("تم إلغاء تعهدك المقبول",
+                $"تم إلغاء تعهدك المقبول بـ ({quantity}) من «{itemName}» من فريق واصل."
+                + (string.IsNullOrWhiteSpace(reason) ? "" : $" السبب: {reason}"));
 
     public static NotificationText DeliveryConfirmed(
         string? language, int quantity, string itemName, int points) =>

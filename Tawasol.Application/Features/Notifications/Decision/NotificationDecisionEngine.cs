@@ -138,7 +138,8 @@ public static class NotificationDecisionEngine
                     ? NotificationPriority.Personal
                     : NotificationPriority.Operational,
             PushNotificationData.DonationVerified or PushNotificationData.PledgeAccepted
-                or PushNotificationData.PledgeRejected or PushNotificationData.DeliveryConfirmed
+                or PushNotificationData.PledgeRejected or PushNotificationData.PledgeCancelled
+                or PushNotificationData.DeliveryConfirmed
                 or PushNotificationData.CaseRejected or PushNotificationData.PledgeExpired
                 or PushNotificationData.DonationExpired or PushNotificationData.DonationRejected
                 or PushNotificationData.IdentityApproved or PushNotificationData.IdentityRejected

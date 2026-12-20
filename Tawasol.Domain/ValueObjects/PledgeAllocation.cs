@@ -9,10 +9,10 @@ public enum PledgeAllocationStatus
     // اتوزعت بالكامل على تعهدات موجودة
     Allocated = 1,
 
-    // مفيش تعهدات نشطة (مستنية أو مقبولة) على البند
+    // مفيش تعهدات مقبولة على البند (المعلّق مش بيتحسب: القبول قبل التسليم)
     NoActivePledges = 2,
 
-    // التعهدات النشطة مش كافية لتغطية الكمية المسلّمة
+    // التعهدات المقبولة مش كافية لتغطية الكمية المسلّمة
     InsufficientQuantity = 3
 }
 
@@ -32,9 +32,11 @@ public static class PledgeAllocation
 {
     public static PledgeAllocationResult Allocate(IEnumerable<InKindDonation>? pledges, int quantity)
     {
-        // التعهدات النشطة بس: المستنية أو المقبولة. المسلّمة والمرفوضة والملغية مش داخلة
+        // المقبولة بس: التعهد المعلّق ما بيتحجزش ولا بيُسلَّم ولا بيُقبل
+        // ضمنيًا أبدًا — القبول قرار حكيم صريح قبل أي تسليم، حتى لو المعلّق
+        // أقدم من المقبول. المسلّمة والمرفوضة والملغية مش داخلة كمان.
         var active = (pledges ?? Enumerable.Empty<InKindDonation>())
-            .Where(p => p.Status == DonationStatus.Pending || p.Status == DonationStatus.Verified)
+            .Where(p => p.Status == DonationStatus.Verified)
             .OrderBy(p => p.CreatedAt)
             .ThenBy(p => p.Id)
             .ToList();

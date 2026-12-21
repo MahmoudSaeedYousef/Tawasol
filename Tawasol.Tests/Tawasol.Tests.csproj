@@ -21,10 +21,11 @@
     <ProjectReference Include="..\Tawasol.Infrastructure\Tawasol.Infrastructure.csproj" />
   </ItemGroup>
 
-  <!-- سياسة CORS عايشة في طبقة API اللي الاختبارات ما بترجعلوش كمشروع،
-       فبنربط ملفها النقي بس عشان يتغطى باختبارات. -->
+  <!-- سياسة CORS وبث التقاط الرد عايشين في طبقة API اللي الاختبارات
+       ما بترجعلوش كمشروع، فبنربط ملفاتهم النقية بس عشان تتغطى باختبارات. -->
   <ItemGroup>
     <Compile Include="..\Tawasol.API\Cors\CorsOriginPolicy.cs" Link="Api\CorsOriginPolicy.cs" />
+    <Compile Include="..\Tawasol.API\Middleware\ResponseCaptureStream.cs" Link="Api\ResponseCaptureStream.cs" />
   </ItemGroup>
 
 </Project>

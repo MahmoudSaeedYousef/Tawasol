@@ -13,7 +13,7 @@ public class RegistrationApprovalTests
     [Theory]
     [InlineData("01000000000", "01000000000")]
     [InlineData("+201000000000", "01000000000")]
-    [InlineData("002010000000000", "01000000000")]
+    [InlineData("00201000000000", "01000000000")]
     [InlineData("201000000000", "01000000000")]
     [InlineData("010 0000 0000", "01000000000")]
     [InlineData("٠١٠٠٠٠٠٠٠٠٠", "01000000000")]
@@ -26,7 +26,7 @@ public class RegistrationApprovalTests
         var variants = PhoneNumber.Variants("+201000000000");
         Assert.Contains("01000000000", variants);
         Assert.Contains("+201000000000", variants);
-        Assert.Contains("002010000000000", variants);
+        Assert.Contains("00201000000000", variants);
         Assert.Contains("201000000000", variants);
     }
 

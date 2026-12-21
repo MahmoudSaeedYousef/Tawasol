@@ -14,9 +14,9 @@ public class PublicAppSettingsTests
     [Theory]
     [InlineData(AppSettingKeys.DeliveryLocationVerificationEnabled, "false", null)]
     [InlineData(AppSettingKeys.SupportWhatsAppDisplay, "01000000000", null)]
-    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "+201033187700", "01033187700")]
-    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "201033187700", "01000000000")]
-    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "201033187700", null)]
+    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "+201000000000", "01000000000")]
+    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "201000000000", "01011111111")]
+    [InlineData(AppSettingKeys.SupportWhatsAppNumber, "201000000000", null)]
     public async Task Rejects_out_of_scope_keys_and_mismatched_phone_pairs(
         string key, string value, string? display)
     {
@@ -25,6 +25,14 @@ public class PublicAppSettingsTests
             NullLogger<UpdateAppSettingCommandHandler>.Instance);
         var result = await handler.Handle(new(key, value, display, Guid.NewGuid()), default);
         Assert.False(result.IsSuccess);
+    }
+
+    // الافتراضي قبل الإطلاق رقم تجريبي واضح، مش رقم شخصي
+    [Fact]
+    public void Defaults_are_the_clearly_sample_number()
+    {
+        Assert.Equal("201000000000", PublicSettingsDefaults.SupportWhatsAppNumber);
+        Assert.Equal("01000000000", PublicSettingsDefaults.SupportWhatsAppDisplay);
     }
 
     [Fact]

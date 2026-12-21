@@ -11,29 +11,29 @@ namespace Tawasol.Tests.Domain;
 public class RegistrationApprovalTests
 {
     [Theory]
-    [InlineData("01033187700", "01033187700")]
-    [InlineData("+201033187700", "01033187700")]
-    [InlineData("00201033187700", "01033187700")]
-    [InlineData("201033187700", "01033187700")]
-    [InlineData("010 3318 7700", "01033187700")]
-    [InlineData("٠١٠٣٣١٨٧٧٠٠", "01033187700")]
+    [InlineData("01000000000", "01000000000")]
+    [InlineData("+201000000000", "01000000000")]
+    [InlineData("002010000000000", "01000000000")]
+    [InlineData("201000000000", "01000000000")]
+    [InlineData("010 0000 0000", "01000000000")]
+    [InlineData("٠١٠٠٠٠٠٠٠٠٠", "01000000000")]
     public void Phone_normalizes_to_one_format(string input, string expected)
         => Assert.Equal(expected, PhoneNumber.Normalize(input));
 
     [Fact]
     public void Phone_variants_cover_legacy_formats()
     {
-        var variants = PhoneNumber.Variants("+201033187700");
-        Assert.Contains("01033187700", variants);
-        Assert.Contains("+201033187700", variants);
-        Assert.Contains("00201033187700", variants);
-        Assert.Contains("201033187700", variants);
+        var variants = PhoneNumber.Variants("+201000000000");
+        Assert.Contains("01000000000", variants);
+        Assert.Contains("+201000000000", variants);
+        Assert.Contains("002010000000000", variants);
+        Assert.Contains("201000000000", variants);
     }
 
     [Fact]
     public void New_registration_waits_for_hakim_and_rejection_needs_a_reason()
     {
-        var user = new User("مستخدم جديد", "01033187700");
+        var user = new User("مستخدم جديد", "01000000000");
         // الإنشاء الداخلي معتمد افتراضيًا، ومسار التسجيل العام بس
         // هو اللي بيحطه منتظر
         Assert.True(user.IsRegistrationApproved);

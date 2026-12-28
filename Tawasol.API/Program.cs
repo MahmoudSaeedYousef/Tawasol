@@ -219,6 +219,11 @@ var caseCreateWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting
 // الضيق بيمنع تخمين اعتماد النشر من غير ما يعطّل نشرًا حقيقيًا.
 var manifestPublishLimit = builder.Configuration.GetValue<int?>("RateLimiting:ManifestPublish:PermitLimit") ?? 20;
 var manifestPublishWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:ManifestPublish:WindowSeconds") ?? 3600;
+// إرسال «شكوى أو اقتراح» العام: حد انفجار بالساعة لكل عميل فوق
+// حدي الإزعاج في الـhandler نفسه (5/يوم للعنوان و5/30 يوم للرقم،
+// من الجدول)، عشان المحاولات المرفوضة نفسها ما تبقاش إزعاج.
+var feedbackLimit = builder.Configuration.GetValue<int?>("RateLimiting:Feedback:PermitLimit") ?? 10;
+var feedbackWindowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:Feedback:WindowSeconds") ?? 3600;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -255,6 +260,7 @@ builder.Services.AddRateLimiter(options =>
         : path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase) ? authLogoutWindowSeconds
         : path.Equals("/api/auth/change-password", StringComparison.OrdinalIgnoreCase) ? authPasswordWindowSeconds
         : path.StartsWithSegments("/api/auth/password-reset") ? 3600
+        : path.Equals("/api/feedback", StringComparison.OrdinalIgnoreCase) ? feedbackWindowSeconds
         // تبرع الضيف نافذته ساعة: الاحتياطي لازم يبقى نافذة الساعة
         // مش النافذة العامة (دقيقة)، وإلا الانتظار المعروض يبقى غلط.
         : GuestDonationRateLimit.FallbackRetryAfterSeconds(
@@ -461,6 +467,19 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = manifestPublishLimit,
             Window = TimeSpan.FromSeconds(manifestPublishWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        })));
+
+    // «شكوى أو اقتراح»: لكل عميل لوحده (المسجل بمعرّفه والزائر
+    // بعنوانه)، و429 مع Retry-After. الحدود الأطول (يوم/30 يوم)
+    // في الـhandler من الجدول نفسه.
+    options.AddPolicy("feedback", context => RateLimitPolicy(context, "feedback", () => RateLimitPartition.GetFixedWindowLimiter(
+        PublicClientKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = feedbackLimit,
+            Window = TimeSpan.FromSeconds(feedbackWindowSeconds),
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 0
         })));
@@ -752,6 +771,7 @@ app.MapAdminEndpoints();
 app.MapFileEndpoints();
 app.MapSettingsEndpoints();
 app.MapPublicAppSettingEndpoints();
+app.MapFeedbackEndpoints();
 app.MapAppReleaseEndpoints();
 app.MapNotificationEndpoints();
 app.MapAppDownloadEndpoints();

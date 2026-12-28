@@ -17,6 +17,8 @@ public class PublicAppSettingsTests
     [InlineData(AppSettingKeys.SupportWhatsAppNumber, "+201000000000", "01000000000")]
     [InlineData(AppSettingKeys.SupportWhatsAppNumber, "201000000000", "01011111111")]
     [InlineData(AppSettingKeys.SupportWhatsAppNumber, "201000000000", null)]
+    [InlineData(AppSettingKeys.FeedbackEnabled, "maybe", null)]
+    [InlineData(AppSettingKeys.FeedbackEnabled, "false", "01000000000")]
     public async Task Rejects_out_of_scope_keys_and_mismatched_phone_pairs(
         string key, string value, string? display)
     {
@@ -54,11 +56,31 @@ public class PublicAppSettingsTests
     }
 
     [Fact]
-    public async Task Public_query_requests_only_four_keys_and_uses_existing_defaults()
+    // مفتاح استقبال الشكاوى والاقتراحات عند الحكيم: true/false
+    // بس، وبيتخزن بصيغته الموحدة مع مين عدّله
+    [Fact]
+    public async Task Feedback_switch_accepts_only_true_or_false()
     {
         var settings = new Mock<ISettingsService>(MockBehavior.Strict);
-        var keys = AppSettingKeys.PublicContactAndIdentityKeys();
-        Assert.Equal(4, keys.Length);
+        var actor = Guid.NewGuid();
+        settings.Setup(s => s.UpdateExistingAsync(
+                AppSettingKeys.FeedbackEnabled, "false", null, actor, default))
+            .ReturnsAsync(new AppSetting(AppSettingKeys.FeedbackEnabled, "false", actor));
+        var handler = new UpdateAppSettingCommandHandler(settings.Object, Mock.Of<ICaseUpdateService>(),
+            NullLogger<UpdateAppSettingCommandHandler>.Instance);
+        var result = await handler.Handle(
+            new(AppSettingKeys.FeedbackEnabled, "False", null, actor), default);
+        Assert.True(result.IsSuccess);
+        Assert.Equal("false", result.Data!.Value);
+    }
+
+    [Fact]
+    public async Task Public_query_requests_only_five_keys_and_uses_existing_defaults()
+    {
+        var settings = new Mock<ISettingsService>(MockBehavior.Strict);
+        var keys = AppSettingKeys.PublicSettingsKeys();
+        Assert.Equal(5, keys.Length);
+        Assert.Contains(AppSettingKeys.FeedbackEnabled, keys);
         Assert.DoesNotContain(AppSettingKeys.DeliveryLocationVerificationEnabled, keys);
         settings.Setup(s => s.GetByKeysAsync(It.Is<string[]>(k => k.SequenceEqual(keys)), default))
             .ReturnsAsync(Array.Empty<AppSetting>());
@@ -68,5 +90,21 @@ public class PublicAppSettingsTests
         Assert.Equal(PublicSettingsDefaults.SupportWhatsAppDisplay, result.Data.SupportWhatsAppDisplay);
         Assert.Equal(PublicSettingsDefaults.VillageName, result.Data.VillageName);
         Assert.Equal(PublicSettingsDefaults.CommitteeName, result.Data.CommitteeName);
+        // استقبال الشكاوى والاقتراحات مفتوح افتراضياً
+        Assert.True(result.Data.FeedbackEnabled);
+    }
+
+    [Fact]
+    public async Task Public_query_reports_feedback_disabled_when_hakim_closed_it()
+    {
+        var settings = new Mock<ISettingsService>(MockBehavior.Strict);
+        settings.Setup(s => s.GetByKeysAsync(It.IsAny<string[]>(), default))
+            .ReturnsAsync(new[]
+            {
+                new AppSetting(AppSettingKeys.FeedbackEnabled, "false")
+            });
+        var result = await new GetPublicSettingsQueryHandler(settings.Object).Handle(new(), default);
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Data!.FeedbackEnabled);
     }
 }

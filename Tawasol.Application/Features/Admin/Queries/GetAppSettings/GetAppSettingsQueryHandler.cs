@@ -11,7 +11,7 @@ public class GetAppSettingsQueryHandler(ISettingsService settingsService)
 {
     public async Task<Result<List<AppSettingDto>>> Handle(GetAppSettingsQuery request, CancellationToken ct)
     {
-        var settings = await settingsService.GetByKeysAsync(AppSettingKeys.PublicContactAndIdentityKeys(), ct);
+        var settings = await settingsService.GetByKeysAsync(AppSettingKeys.PublicSettingsKeys(), ct);
 
         var result = settings
             .Where(s => string.IsNullOrEmpty(request.Group) || s.Group == request.Group)

@@ -30,6 +30,13 @@ public class UpdateAppSettingCommandHandler(
                 if (value.Length is < 1 or > 160 || value.Any(char.IsControl) || request.DisplayValue != null)
                     return Result<AppSettingDto>.Failure("اكتب اسم من حرف واحد لـ160 حرف على سطر واحد.");
                 break;
+            case AppSettingKeys.FeedbackEnabled:
+                // مفتاح قفل/فتح استقبال الشكاوى والاقتراحات عند
+                // الحكيم: true/false بس، وبيتخزن بصيغته الموحدة
+                if (!bool.TryParse(value, out var feedbackEnabled) || request.DisplayValue != null)
+                    return Result<AppSettingDto>.Failure("قيمة مفتاح استقبال الشكاوى والاقتراحات لازم تكون true أو false.");
+                value = feedbackEnabled ? "true" : "false";
+                break;
             default:
                 return Result<AppSettingDto>.Failure("المفتاح مش متاح للتعديل من هنا.");
         }

@@ -11,8 +11,17 @@ public static class AppSettingKeys
     public const string VillageName = "village.name";
     public const string CommitteeName = "committee.name";
 
-    public static string[] PublicContactAndIdentityKeys() =>
-        [SupportWhatsAppNumber, SupportWhatsAppDisplay, VillageName, CommitteeName];
+    // مفتاح الحكيم لاستقبال «شكوى أو اقتراح»: true (الافتراضي) =
+    // الاستقبال مفتوح، وfalse = مقفول والعملاء بيخفوا المدخل.
+    // بيظهر في الإعدادات العامة باسم feedbackEnabled.
+    public const string FeedbackEnabled = "feedback.enabled";
+
+    public const string FeedbackEnabledDescription =
+        "استقبال رسائل الشكاوى والاقتراحات: تشغيله بيفتح الإرسال للزائر والمستخدم، وإيقافه بيقفل الاستقبال وبيخفي المدخل.";
+
+    // المفاتيح اللي الإعدادات العامة بتقراها ولوحة الحكيم بتعرضها
+    public static string[] PublicSettingsKeys() =>
+        [SupportWhatsAppNumber, SupportWhatsAppDisplay, VillageName, CommitteeName, FeedbackEnabled];
 
     // قفل/فتح فحص موقع التسليم من صفحة إعدادات المدير
     public const string DeliveryLocationVerificationEnabled = "Delivery:LocationVerification:Enabled";

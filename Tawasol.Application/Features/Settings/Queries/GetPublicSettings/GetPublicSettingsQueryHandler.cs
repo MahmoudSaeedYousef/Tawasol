@@ -11,9 +11,10 @@ public class GetPublicSettingsQueryHandler(ISettingsService settingsService)
 {
     public async Task<Result<PublicSettingsDto>> Handle(GetPublicSettingsQuery request, CancellationToken ct)
     {
-        // مفاتيح التواصل والأسماء + مفتاح استقبال البلاغات، عشان
-        // مدخل «بلّغ عن حالة» يظهر ويختفي مع حالة المفتاح عند الحكيم
-        var keys = AppSettingKeys.PublicContactAndIdentityKeys()
+        // المفاتيح العامة (التواصل والأسماء ومفتاح الشكاوى) + مفتاح
+        // استقبال البلاغات، عشان مدخلي «بلّغ عن حالة» و«شكوى أو
+        // اقتراح» يظهروا ويختفوا مع حالة المفاتيح عند الحكيم
+        var keys = AppSettingKeys.PublicSettingsKeys()
             .Append(AppSettingKeys.CaseReportsEnabled)
             .ToArray();
         var rows = await settingsService.GetByKeysAsync(keys, ct);
@@ -24,6 +25,11 @@ public class GetPublicSettingsQueryHandler(ISettingsService settingsService)
         var number = Read(AppSettingKeys.SupportWhatsAppNumber, PublicSettingsDefaults.SupportWhatsAppNumber);
         var displayFallback = number == PublicSettingsDefaults.SupportWhatsAppNumber
             ? PublicSettingsDefaults.SupportWhatsAppDisplay : number;
+        // استقبال الشكاوى والاقتراحات مفتوح افتراضياً، وبيتقفل
+        // بس لو الحكيم كتب false صراحة في المفتاح
+        var feedbackEnabled = !values.TryGetValue(AppSettingKeys.FeedbackEnabled, out var feedbackValue)
+            || !bool.TryParse(feedbackValue, out var parsedFeedback)
+            || parsedFeedback;
         var dto = new PublicSettingsDto(
             number,
             Read(AppSettingKeys.SupportWhatsAppDisplay, displayFallback),
@@ -32,7 +38,8 @@ public class GetPublicSettingsQueryHandler(ISettingsService settingsService)
             // الافتراضي الاستقبال شغال لو الصف لسه ما اتكتبش
             !values.TryGetValue(AppSettingKeys.CaseReportsEnabled, out var caseReports)
                 || !bool.TryParse(caseReports, out var caseReportsEnabled)
-                || caseReportsEnabled);
+                || caseReportsEnabled,
+            feedbackEnabled);
 
         return Result<PublicSettingsDto>.Success(dto, "تم جلب الإعدادات");
     }

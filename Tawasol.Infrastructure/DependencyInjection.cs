@@ -129,6 +129,9 @@ public static class DependencyInjection
         // بلاغات «بلّغ عن حالة» (للحكيم بس، من غير إشعارات)
         services.AddScoped<ICaseReportRepository, CaseReportRepository>();
 
+        // رسائل «شكوى أو اقتراح»: استقبال عام وقائمة للحكيم بس
+        services.AddScoped<IFeedbackMessageRepository, FeedbackMessageRepository>();
+
         services.AddSignalR();
 
         return services;

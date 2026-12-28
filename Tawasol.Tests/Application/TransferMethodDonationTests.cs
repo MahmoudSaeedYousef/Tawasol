@@ -30,7 +30,8 @@ public class TransferMethodDonationTests
     {
         var method = new TransferMethod(
             TransferMethodKinds.InstaPay, "wasel.example@instapay", "اسم تجريبي", 1,
-            noteInstruction: "تبرع");
+            noteInstruction: "تبرع",
+            paymentLink: "https://ipn.eg/S/wasel.example/instapay/EXAMPLE");
         if (!enabled)
             method.SetEnabled(false, null);
         return method;
@@ -421,6 +422,9 @@ public class TransferMethodDonationTests
         Assert.Equal("wasel.example@instapay", donation.TransferMethodNumber);
         Assert.Equal("اسم تجريبي", donation.TransferMethodRecipientName);
         Assert.Equal("تبرع", donation.TransferMethodNoteInstruction);
+        Assert.Equal(
+            "https://ipn.eg/S/wasel.example/instapay/EXAMPLE",
+            donation.TransferMethodPaymentLink);
     }
 
     // ───────── سجل تغييرات طرق التحويل ─────────
@@ -581,6 +585,9 @@ public class TransferMethodDonationTests
         Assert.Equal("wasel.example@instapay", pendingItem.TransferMethodNumber);
         Assert.Equal("اسم تجريبي", pendingItem.TransferMethodRecipientName);
         Assert.Equal("تبرع", pendingItem.TransferMethodNoteInstruction);
+        Assert.Equal(
+            "https://ipn.eg/S/wasel.example/instapay/EXAMPLE",
+            pendingItem.TransferMethodPaymentLink);
 
         var admin = await new GetAdminDonationsQueryHandler(
                 donations.Object, Mock.Of<ICaseRepository>(), users.Object)
@@ -591,5 +598,121 @@ public class TransferMethodDonationTests
         Assert.Equal("wasel.example@instapay", adminItem.TransferMethodNumber);
         Assert.Equal("اسم تجريبي", adminItem.TransferMethodRecipientName);
         Assert.Equal("تبرع", adminItem.TransferMethodNoteInstruction);
+        Assert.Equal(
+            "https://ipn.eg/S/wasel.example/instapay/EXAMPLE",
+            adminItem.TransferMethodPaymentLink);
+    }
+
+    // ───────── رابط الدفع InstaPay ─────────
+
+    [Fact]
+    public async Task A_valid_instapay_payment_link_is_saved_trimmed_and_logged()
+    {
+        var logs = new List<TransferMethodChangeLog>();
+        var repository = new Mock<ITransferMethodRepository>();
+        TransferMethod? added = null;
+        repository
+            .Setup(r => r.AddAsync(It.IsAny<TransferMethod>(), It.IsAny<CancellationToken>()))
+            .Callback<TransferMethod, CancellationToken>((method, _) => added = method)
+            .Returns(Task.CompletedTask);
+        repository
+            .Setup(r => r.AddChangeLogAsync(
+                It.IsAny<TransferMethodChangeLog>(), It.IsAny<CancellationToken>()))
+            .Callback<TransferMethodChangeLog, CancellationToken>((log, _) => logs.Add(log))
+            .Returns(Task.CompletedTask);
+        repository
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var handler = new SaveTransferMethodCommandHandler(
+            repository.Object, Mock.Of<ICaseUpdateService>());
+
+        var result = await handler.Handle(new SaveTransferMethodCommand(
+            null, TransferMethodKinds.InstaPay, "wasel.example@instapay", "اسم تجريبي", 1,
+            Guid.NewGuid(),
+            PaymentLink: "  https://ipn.eg/S/wasel.example/instapay/EXAMPLE  "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(
+            "https://ipn.eg/S/wasel.example/instapay/EXAMPLE", result.Data!.PaymentLink);
+        Assert.Equal(
+            "https://ipn.eg/S/wasel.example/instapay/EXAMPLE", added!.PaymentLink);
+        var log = Assert.Single(logs);
+        Assert.Null(log.OldPaymentLink);
+        Assert.Equal(
+            "https://ipn.eg/S/wasel.example/instapay/EXAMPLE", log.NewPaymentLink);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task An_empty_payment_link_is_accepted_as_null(string? paymentLink)
+    {
+        var repository = new Mock<ITransferMethodRepository>();
+        TransferMethod? added = null;
+        repository
+            .Setup(r => r.AddAsync(It.IsAny<TransferMethod>(), It.IsAny<CancellationToken>()))
+            .Callback<TransferMethod, CancellationToken>((method, _) => added = method)
+            .Returns(Task.CompletedTask);
+        repository
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var handler = new SaveTransferMethodCommandHandler(
+            repository.Object, Mock.Of<ICaseUpdateService>());
+
+        var result = await handler.Handle(new SaveTransferMethodCommand(
+            null, TransferMethodKinds.VodafoneCash, "01000000000", null, 1, Guid.NewGuid(),
+            PaymentLink: paymentLink), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Data!.PaymentLink);
+        Assert.Null(added!.PaymentLink);
+    }
+
+    [Theory]
+    [InlineData("http://ipn.eg/S/wasel.example/instapay/EXAMPLE")]
+    [InlineData("https://www.ipn.eg/S/wasel.example/instapay/EXAMPLE")]
+    [InlineData("https://ipn.eg.example.com/S/wasel.example/instapay/EXAMPLE")]
+    [InlineData("https://example.com/S/wasel.example/instapay/EXAMPLE")]
+    [InlineData("ipn.eg/S/wasel.example/instapay/EXAMPLE")]
+    [InlineData("https://ipn.eg/S/wasel example/instapay/EXAMPLE")]
+    public async Task A_payment_link_outside_official_instapay_is_refused(string paymentLink)
+    {
+        var repository = new Mock<ITransferMethodRepository>();
+        var handler = new SaveTransferMethodCommandHandler(
+            repository.Object, Mock.Of<ICaseUpdateService>());
+
+        var result = await handler.Handle(new SaveTransferMethodCommand(
+            null, TransferMethodKinds.InstaPay, "wasel.example@instapay", null, 1,
+            Guid.NewGuid(), PaymentLink: paymentLink), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        repository.Verify(
+            r => r.AddAsync(It.IsAny<TransferMethod>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Updating_the_payment_link_logs_before_and_after()
+    {
+        var method = InstaPayMethod();
+        var logs = new List<TransferMethodChangeLog>();
+        var handler = new SaveTransferMethodCommandHandler(
+            ChangeLogRepository(logs, method).Object, Mock.Of<ICaseUpdateService>());
+
+        var result = await handler.Handle(new SaveTransferMethodCommand(
+            method.Id, TransferMethodKinds.InstaPay, "wasel.example@instapay", "اسم تجريبي", 1,
+            Guid.NewGuid(), NoteInstruction: "تبرع", PaymentLink: null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Data!.PaymentLink);
+        var log = Assert.Single(logs);
+        Assert.Equal(
+            "https://ipn.eg/S/wasel.example/instapay/EXAMPLE", log.OldPaymentLink);
+        Assert.Null(log.NewPaymentLink);
     }
 }

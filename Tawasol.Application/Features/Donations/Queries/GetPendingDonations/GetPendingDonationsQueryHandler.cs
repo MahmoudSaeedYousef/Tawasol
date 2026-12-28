@@ -82,6 +82,7 @@ public class GetPendingDonationsQueryHandler(
                 TransferMethodNumber = donation.TransferMethodNumber,
                 TransferMethodRecipientName = donation.TransferMethodRecipientName,
                 TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction,
+                TransferMethodPaymentLink = donation.TransferMethodPaymentLink,
                 IsSuspended = donation.IsSuspended,
                 SuspensionReason = donation.SuspensionReason,
                 SuspendedAtUtc = donation.SuspendedAtUtc,

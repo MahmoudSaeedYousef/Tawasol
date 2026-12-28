@@ -836,6 +836,10 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("TransferMethodPaymentLink")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
                     b.Property<string>("TransferMethodRecipientName")
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
@@ -1476,6 +1480,10 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("PaymentLink")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
                     b.Property<string>("RecipientName")
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
@@ -1530,6 +1538,10 @@ namespace Tawasol.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("NewPaymentLink")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
                     b.Property<string>("NewRecipientName")
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
@@ -1551,6 +1563,10 @@ namespace Tawasol.Infrastructure.Migrations
                     b.Property<string>("OldNumber")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("OldPaymentLink")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
 
                     b.Property<string>("OldRecipientName")
                         .HasMaxLength(120)

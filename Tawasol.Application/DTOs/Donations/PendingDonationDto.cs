@@ -67,6 +67,7 @@ public class PendingDonationDto
     public string? TransferMethodNumber { get; set; }
     public string? TransferMethodRecipientName { get; set; }
     public string? TransferMethodNoteInstruction { get; set; }
+    public string? TransferMethodPaymentLink { get; set; }
 
     // تعليق عملية الدفع من الحكيم لنقص مرفقات: الحالة بتفضل
     // Pending والمبلغ محجوز، والناقص ومهلة الإكمال هنا

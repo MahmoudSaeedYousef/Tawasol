@@ -26,10 +26,12 @@ public class GetTransferMethodChangeLogsQueryHandler(ITransferMethodRepository r
                 ? null
                 : new TransferMethodStateDto(
                     log.OldKind, log.OldNumber ?? string.Empty, log.OldRecipientName,
-                    log.OldNoteInstruction, log.OldIsEnabled ?? false, log.OldDisplayOrder ?? 0),
+                    log.OldNoteInstruction, log.OldIsEnabled ?? false, log.OldDisplayOrder ?? 0,
+                    log.OldPaymentLink),
             new TransferMethodStateDto(
                 log.NewKind, log.NewNumber, log.NewRecipientName,
-                log.NewNoteInstruction, log.NewIsEnabled, log.NewDisplayOrder))).ToList();
+                log.NewNoteInstruction, log.NewIsEnabled, log.NewDisplayOrder,
+                log.NewPaymentLink))).ToList();
 
         return Result<List<TransferMethodChangeLogDto>>.Success(result, "تم جلب سجل تغييرات طرق التحويل");
     }

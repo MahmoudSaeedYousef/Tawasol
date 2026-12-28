@@ -182,6 +182,11 @@ public static class CaseEndpoints
 
                 var result = await mediator.Send(command);
 
+                // بوابة المرحلة الأولى: الإنشاء لفريق اللجنة بس،
+                // 403 بالرسالة العربية بدل 200 برسالة فشل
+                if (!result.IsSuccess && result.Errors?.Contains(PhaseOneCaseCreationPolicy.Code) == true)
+                    return Results.Json(result, statusCode: StatusCodes.Status403Forbidden);
+
                 // بوابة الهوية: 403 بكود واضح بدل 200 برسالة فشل
                 if (!result.IsSuccess && result.Errors?.Contains(CreateCaseCommandHandler.IdentityRejected) == true)
                     return Results.Json(result, statusCode: StatusCodes.Status403Forbidden);
@@ -193,7 +198,11 @@ public static class CaseEndpoints
 
                 return Results.Ok(result);
             })
-            // 🚀 السماح للـ الباحث والـ الحكيم والـ الأدمن بإنشاء الحالات
+            // المرحلة الأولى: الإنشاء فعلياً للباحث والحكيم بس،
+            // والفرض في الـhandler (PhaseOneCaseCreationPolicy).
+            // GeneralUser باقي في القائمة عن قصد عشان المستخدم
+            // العادي يوصله 403 بالرسالة العربية، مش 403 فاضي من
+            // الـframework. الزائر من غير دخول بياخد 401 زي ما هو.
             .RequireAuthorization(policy => policy.RequireRole("Researcher", "Hakim", "GeneralUser"))
             .RequireRateLimiting("case-create")
             .DisableAntiforgery()

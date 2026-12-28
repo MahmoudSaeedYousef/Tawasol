@@ -63,6 +63,17 @@ public class CreateCaseCommandHandler(
         var isHakim = requesterRoles.Contains(CaseAccess.HakimRole);
         var isResearcher = requesterRoles.Contains(CaseAccess.ResearcherRole);
 
+        // بوابة المرحلة الأولى (مؤقتة، قرار 2026-12-27): الإنشاء
+        // لفريق اللجنة بس (باحث/حكيم). أول فحص بعد الأدوار، قبل
+        // الهوية والتسجيل وأي حفظ أو رفع ملفات، فالمستخدم العادي
+        // والمنتظر بيترفضوا برسالة واضحة من غير ما يتكتب أي حاجة.
+        // التفاصيل وطريقة الفتح لاحقاً في PhaseOneCaseCreationPolicy.
+        if (PhaseOneCaseCreationPolicy.Block(requesterRoles) is { } phaseOneBlock)
+        {
+            return Result<CaseResponseDto>.Failure(
+                phaseOneBlock.Code, phaseOneBlock.Message);
+        }
+
         if (!isHakim && requester.IdentityStatus == UserIdentityStatus.Rejected)
         {
             var reason = string.IsNullOrWhiteSpace(requester.IdentityRejectedReason)

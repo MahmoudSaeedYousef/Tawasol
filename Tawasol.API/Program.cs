@@ -745,6 +745,7 @@ app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
 app.MapAccountEndpoints();
 app.MapCaseEndpoints();
+app.MapCaseReportEndpoints();
 app.MapDonationEndpoints();
 app.MapDonationQueueEndpoints();
 app.MapUserEndpoints();

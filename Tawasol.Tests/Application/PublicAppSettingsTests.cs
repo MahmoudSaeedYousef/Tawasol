@@ -54,11 +54,15 @@ public class PublicAppSettingsTests
     }
 
     [Fact]
-    public async Task Public_query_requests_only_four_keys_and_uses_existing_defaults()
+    public async Task Public_query_requests_only_public_keys_and_uses_existing_defaults()
     {
         var settings = new Mock<ISettingsService>(MockBehavior.Strict);
-        var keys = AppSettingKeys.PublicContactAndIdentityKeys();
-        Assert.Equal(4, keys.Length);
+        // مفاتيح التواصل والأسماء الأربعة + مفتاح استقبال بلاغات
+        // «بلّغ عن حالة» عشان المدخل يختفي وقت القفل، وبس
+        var keys = AppSettingKeys.PublicContactAndIdentityKeys()
+            .Append(AppSettingKeys.CaseReportsEnabled)
+            .ToArray();
+        Assert.Equal(5, keys.Length);
         Assert.DoesNotContain(AppSettingKeys.DeliveryLocationVerificationEnabled, keys);
         settings.Setup(s => s.GetByKeysAsync(It.Is<string[]>(k => k.SequenceEqual(keys)), default))
             .ReturnsAsync(Array.Empty<AppSetting>());
@@ -68,5 +72,21 @@ public class PublicAppSettingsTests
         Assert.Equal(PublicSettingsDefaults.SupportWhatsAppDisplay, result.Data.SupportWhatsAppDisplay);
         Assert.Equal(PublicSettingsDefaults.VillageName, result.Data.VillageName);
         Assert.Equal(PublicSettingsDefaults.CommitteeName, result.Data.CommitteeName);
+        // الافتراضي استقبال البلاغات شغال لو الصف لسه ما اتكتبش
+        Assert.True(result.Data.CaseReportsEnabled);
+    }
+
+    [Fact]
+    public async Task Public_query_reflects_closed_case_reports_intake()
+    {
+        var settings = new Mock<ISettingsService>(MockBehavior.Strict);
+        settings.Setup(s => s.GetByKeysAsync(It.IsAny<string[]>(), default))
+            .ReturnsAsync(new[]
+            {
+                new AppSetting(AppSettingKeys.CaseReportsEnabled, "false")
+            });
+        var result = await new GetPublicSettingsQueryHandler(settings.Object).Handle(new(), default);
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Data!.CaseReportsEnabled);
     }
 }

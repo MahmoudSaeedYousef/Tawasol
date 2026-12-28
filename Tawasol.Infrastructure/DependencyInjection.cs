@@ -126,6 +126,9 @@ public static class DependencyInjection
         services.AddScoped<IRegistrationApprovalService, RegistrationApprovalService>();
         services.AddScoped<IPasswordResetRequestRepository, PasswordResetRequestRepository>();
 
+        // بلاغات «بلّغ عن حالة» (للحكيم بس، من غير إشعارات)
+        services.AddScoped<ICaseReportRepository, CaseReportRepository>();
+
         services.AddSignalR();
 
         return services;

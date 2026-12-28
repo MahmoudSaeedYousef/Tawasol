@@ -307,8 +307,11 @@ public class CreateCasePhase1Tests
         Mock<IUnitOfWork> UnitOfWork,
         User User);
 
+    // الدور الافتراضي باحث: في المرحلة الأولى الإنشاء للجنة بس
+    // (PhaseOneCaseCreationPolicy)، والاختبارات دي بتختبر حدود
+    // وتصنيف وبوابة هوية لسه شغالة تحت الغطا.
     private static Harness Build(
-        string role = "GeneralUser", int openCases = 0, string identity = "verified")
+        string role = "Researcher", int openCases = 0, string identity = "verified")
     {
         var user = new User("مقدم الحالة", "01000000000");
         var users = new Mock<IUserRepository>();
@@ -347,10 +350,14 @@ public class CreateCasePhase1Tests
         return new Harness(handler, cases, files, unitOfWork, user);
     }
 
-    [Fact]
+    // حد الـ3 حالات للمستخدم العادي لسه موجود في الـhandler، بس
+    // في المرحلة الأولى المستخدم العادي مبيوصلوش أصلاً (بوابة
+    // اللجنة بس قبله) والباحث والحكيم مستثنيان من الحد، فمفيش
+    // فاعل يقدر يختبره دلوقتي. يرجع يشتغل لما تتفتح الإضافة.
+    [Fact(Skip = "Phase one: case creation is staff-only, so the general-user open-case limit is unreachable until creation reopens.")]
     public async Task A_user_with_three_open_cases_cannot_create_another()
     {
-        var harness = Build(openCases: 3);
+        var harness = Build(role: "GeneralUser", openCases: 3);
         var command = ValidCommand();
         command.CreatedBy = harness.User.Id;
 

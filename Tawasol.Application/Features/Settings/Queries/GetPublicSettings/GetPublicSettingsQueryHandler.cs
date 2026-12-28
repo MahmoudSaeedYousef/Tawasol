@@ -11,7 +11,13 @@ public class GetPublicSettingsQueryHandler(ISettingsService settingsService)
 {
     public async Task<Result<PublicSettingsDto>> Handle(GetPublicSettingsQuery request, CancellationToken ct)
     {
-        var rows = await settingsService.GetByKeysAsync(AppSettingKeys.PublicSettingsKeys(), ct);
+        // المفاتيح العامة (التواصل والأسماء ومفتاح الشكاوى) + مفتاح
+        // استقبال البلاغات، عشان مدخلي «بلّغ عن حالة» و«شكوى أو
+        // اقتراح» يظهروا ويختفوا مع حالة المفاتيح عند الحكيم
+        var keys = AppSettingKeys.PublicSettingsKeys()
+            .Append(AppSettingKeys.CaseReportsEnabled)
+            .ToArray();
+        var rows = await settingsService.GetByKeysAsync(keys, ct);
         var values = rows.ToDictionary(s => s.Key, s => s.Value);
         string Read(string key, string fallback) =>
             values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : fallback;
@@ -29,6 +35,10 @@ public class GetPublicSettingsQueryHandler(ISettingsService settingsService)
             Read(AppSettingKeys.SupportWhatsAppDisplay, displayFallback),
             Read(AppSettingKeys.VillageName, PublicSettingsDefaults.VillageName),
             Read(AppSettingKeys.CommitteeName, PublicSettingsDefaults.CommitteeName),
+            // الافتراضي الاستقبال شغال لو الصف لسه ما اتكتبش
+            !values.TryGetValue(AppSettingKeys.CaseReportsEnabled, out var caseReports)
+                || !bool.TryParse(caseReports, out var caseReportsEnabled)
+                || caseReportsEnabled,
             feedbackEnabled);
 
         return Result<PublicSettingsDto>.Success(dto, "تم جلب الإعدادات");

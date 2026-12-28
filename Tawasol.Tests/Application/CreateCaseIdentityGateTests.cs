@@ -14,6 +14,9 @@ namespace Tawasol.Tests.Application;
 // بوابة الهوية (B127): الإرسال مسموح قبل تأكيد الهوية، لكن الحالة بتتحفظ معلّقة
 // ومش بتظهر لحد ما الحكيم يوافق. المرفوض بس هو اللي صورته اترفضت.
 // الحكيم مستثنى لأنه هو المراجع نفسه.
+// ملحوظة المرحلة الأولى (2026-12-27): الإنشاء للباحث والحكيم بس
+// (PhaseOneCaseCreationPolicy)، فالاختبارات دي شغالة بدور الباحث
+// عشان تفضل بتختبر بوابة الهوية نفسها زي ما هي تحت الغطا.
 public class CreateCaseIdentityGateTests
 {
     private static User NewUser() => new("محمود يوسف", "01000000000");
@@ -63,7 +66,7 @@ public class CreateCaseIdentityGateTests
     public async Task A_user_who_never_submitted_an_identity_can_send_a_case_and_it_waits()
     {
         var user = NewUser();
-        var (handler, cases) = Build(user, nameof(UserRole.GeneralUser));
+        var (handler, cases) = Build(user, nameof(UserRole.Researcher));
 
         Case? saved = null;
         cases.Setup(r => r.AddAsync(It.IsAny<Case>(), It.IsAny<CancellationToken>()))
@@ -101,7 +104,7 @@ public class CreateCaseIdentityGateTests
         var user = NewUser();
         user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
         user.ReviewIdentity(false, "الصورة مش واضحة", Guid.NewGuid(), DateTime.UtcNow);
-        var (handler, cases) = Build(user, nameof(UserRole.GeneralUser));
+        var (handler, cases) = Build(user, nameof(UserRole.Researcher));
 
         var result = await handler.Handle(Command(user.Id), CancellationToken.None);
 
@@ -117,7 +120,7 @@ public class CreateCaseIdentityGateTests
         var user = NewUser();
         user.SubmitIdentity("/uploads/identity/a.jpg", "image/jpeg", DateTime.UtcNow);
         user.ReviewIdentity(true, null, Guid.NewGuid(), DateTime.UtcNow);
-        var (handler, cases) = Build(user, nameof(UserRole.GeneralUser));
+        var (handler, cases) = Build(user, nameof(UserRole.Researcher));
 
         var result = await handler.Handle(Command(user.Id), CancellationToken.None);
 

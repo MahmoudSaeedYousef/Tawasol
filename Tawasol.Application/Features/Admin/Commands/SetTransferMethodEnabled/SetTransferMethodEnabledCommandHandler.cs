@@ -36,7 +36,7 @@ public class SetTransferMethodEnabledCommandHandler(
 
         var dto = new TransferMethodDto(
             method.Id, method.Kind, method.Number, method.RecipientName, method.DisplayOrder, method.IsEnabled,
-            method.NoteInstruction);
+            method.NoteInstruction, method.PaymentLink);
 
         return Result<TransferMethodDto>.Success(
             dto, request.IsEnabled ? "تم تشغيل طريقة التحويل" : "تم إيقاف طريقة التحويل");

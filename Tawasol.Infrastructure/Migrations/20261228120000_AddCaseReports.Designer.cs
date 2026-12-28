@@ -12,8 +12,8 @@ using Tawasol.Infrastructure.Persistence;
 namespace Tawasol.Infrastructure.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261228120000_AddFeedbackMessages")]
-    partial class AddFeedbackMessages
+    [Migration("20261228120000_AddCaseReports")]
+    partial class AddCaseReports
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -696,6 +696,61 @@ namespace Tawasol.Infrastructure.Migrations
                     b.ToTable("CaseItems");
                 });
 
+            modelBuilder.Entity("Tawasol.Domain.Entities.CaseReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Area")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ContactPhone")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("FamilyConsent")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("FamilyName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("IpHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("NeedSummary")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("StatusUpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContactPhone");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.HasIndex("IpHash", "CreatedAt");
+
+                    b.ToTable("CaseReports");
+                });
+
             modelBuilder.Entity("Tawasol.Domain.Entities.Donation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -950,61 +1005,6 @@ namespace Tawasol.Infrastructure.Migrations
                     b.HasIndex("CaseId", "Status", "JoinedAtUtc");
 
                     b.ToTable("DonationQueueEntries");
-                });
-
-            modelBuilder.Entity("Tawasol.Domain.Entities.FeedbackMessage", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("ContactPhone")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("DonationTrackingCode")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<string>("IpHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("nvarchar(64)");
-
-                    b.Property<string>("Message")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("nvarchar(10)");
-
-                    b.Property<DateTime?>("StatusUpdatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("StatusUpdatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Type")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Status", "CreatedAt");
-
-                    b.HasIndex("Type", "CreatedAt");
-
-                    b.HasIndex("IpHash", "CreatedAt");
-
-                    b.HasIndex("ContactPhone", "CreatedAt");
-
-                    b.ToTable("FeedbackMessages");
                 });
 
             modelBuilder.Entity("Tawasol.Domain.Entities.HomeBannerState", b =>

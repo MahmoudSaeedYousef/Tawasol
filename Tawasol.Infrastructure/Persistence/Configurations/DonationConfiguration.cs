@@ -41,6 +41,9 @@ public class DonationConfiguration : IEntityTypeConfiguration<Donation>
         builder.Property(x => x.TransferMethodNoteInstruction)
             .HasMaxLength(120);
 
+        builder.Property(x => x.TransferMethodPaymentLink)
+            .HasMaxLength(512);
+
         builder.HasOne<TransferMethod>()
             .WithMany()
             .HasForeignKey(x => x.TransferMethodId)

@@ -32,6 +32,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AppReleaseManifestChangeLog> AppReleaseManifestChangeLogs => Set<AppReleaseManifestChangeLog>();
     public DbSet<AppClientVersionStat> AppClientVersionStats => Set<AppClientVersionStat>();
     public DbSet<PasswordResetRequest> PasswordResetRequests => Set<PasswordResetRequest>();
+    public DbSet<CaseReport> CaseReports => Set<CaseReport>();
     public DbSet<FeedbackMessage> FeedbackMessages => Set<FeedbackMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

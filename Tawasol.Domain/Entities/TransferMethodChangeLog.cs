@@ -7,11 +7,13 @@ public readonly record struct TransferMethodState(
     string? RecipientName,
     string? NoteInstruction,
     bool IsEnabled,
-    int DisplayOrder)
+    int DisplayOrder,
+    string? PaymentLink = null)
 {
     public static TransferMethodState Capture(TransferMethod method) => new(
         method.Kind, method.Number, method.RecipientName,
-        method.NoteInstruction, method.IsEnabled, method.DisplayOrder);
+        method.NoteInstruction, method.IsEnabled, method.DisplayOrder,
+        method.PaymentLink);
 }
 
 public static class TransferMethodChangeActions
@@ -24,7 +26,7 @@ public static class TransferMethodChangeActions
 
 // سجل تغييرات طرق التحويل: كل إضافة/تعديل/تفعيل/إيقاف بيتسجل بمين عمله
 // وامتى، وبالحالة قبل وبعد كاملة (النوع والرقم/اليوزرنيم واسم المستلم
-// وكلمة الملاحظة والحالة والترتيب)، عشان أي تغيير في أرقام التحويل يبقى
+// وكلمة الملاحظة ورابط الدفع والحالة والترتيب)، عشان أي تغيير في أرقام التحويل يبقى
 // ليه أثر واضح الحكيم يقدر يراجعه. السجل بيتكتب في نفس حفظ التغيير نفسه.
 public class TransferMethodChangeLog
 {
@@ -43,6 +45,7 @@ public class TransferMethodChangeLog
     public string? OldNumber { get; private set; }
     public string? OldRecipientName { get; private set; }
     public string? OldNoteInstruction { get; private set; }
+    public string? OldPaymentLink { get; private set; }
     public bool? OldIsEnabled { get; private set; }
     public int? OldDisplayOrder { get; private set; }
 
@@ -51,6 +54,7 @@ public class TransferMethodChangeLog
     public string NewNumber { get; private set; } = string.Empty;
     public string? NewRecipientName { get; private set; }
     public string? NewNoteInstruction { get; private set; }
+    public string? NewPaymentLink { get; private set; }
     public bool NewIsEnabled { get; private set; }
     public int NewDisplayOrder { get; private set; }
 
@@ -70,6 +74,7 @@ public class TransferMethodChangeLog
             OldNumber = old.Number;
             OldRecipientName = old.RecipientName;
             OldNoteInstruction = old.NoteInstruction;
+            OldPaymentLink = old.PaymentLink;
             OldIsEnabled = old.IsEnabled;
             OldDisplayOrder = old.DisplayOrder;
         }
@@ -79,6 +84,7 @@ public class TransferMethodChangeLog
         NewNumber = after.Number;
         NewRecipientName = after.RecipientName;
         NewNoteInstruction = after.NoteInstruction;
+        NewPaymentLink = after.PaymentLink;
         NewIsEnabled = after.IsEnabled;
         NewDisplayOrder = after.DisplayOrder;
     }

@@ -74,12 +74,17 @@ public class PublicAppSettingsTests
     }
 
     [Fact]
-    public async Task Public_query_requests_only_five_keys_and_uses_existing_defaults()
+    public async Task Public_query_requests_only_six_keys_and_uses_existing_defaults()
     {
         var settings = new Mock<ISettingsService>(MockBehavior.Strict);
-        var keys = AppSettingKeys.PublicSettingsKeys();
-        Assert.Equal(5, keys.Length);
+        // المفاتيح العامة الخمسة (التواصل والأسماء ومفتاح الشكاوى)
+        // + مفتاح استقبال بلاغات «بلّغ عن حالة»، وبس
+        var keys = AppSettingKeys.PublicSettingsKeys()
+            .Append(AppSettingKeys.CaseReportsEnabled)
+            .ToArray();
+        Assert.Equal(6, keys.Length);
         Assert.Contains(AppSettingKeys.FeedbackEnabled, keys);
+        Assert.Contains(AppSettingKeys.CaseReportsEnabled, keys);
         Assert.DoesNotContain(AppSettingKeys.DeliveryLocationVerificationEnabled, keys);
         settings.Setup(s => s.GetByKeysAsync(It.Is<string[]>(k => k.SequenceEqual(keys)), default))
             .ReturnsAsync(Array.Empty<AppSetting>());
@@ -89,7 +94,8 @@ public class PublicAppSettingsTests
         Assert.Equal(PublicSettingsDefaults.SupportWhatsAppDisplay, result.Data.SupportWhatsAppDisplay);
         Assert.Equal(PublicSettingsDefaults.VillageName, result.Data.VillageName);
         Assert.Equal(PublicSettingsDefaults.CommitteeName, result.Data.CommitteeName);
-        // استقبال الشكاوى والاقتراحات مفتوح افتراضياً
+        // الافتراضي استقبال البلاغات والشكاوى شغال لو الصفوف لسه ما اتكتبتش
+        Assert.True(result.Data.CaseReportsEnabled);
         Assert.True(result.Data.FeedbackEnabled);
     }
 
@@ -105,5 +111,19 @@ public class PublicAppSettingsTests
         var result = await new GetPublicSettingsQueryHandler(settings.Object).Handle(new(), default);
         Assert.True(result.IsSuccess);
         Assert.False(result.Data!.FeedbackEnabled);
+    }
+
+    [Fact]
+    public async Task Public_query_reflects_closed_case_reports_intake()
+    {
+        var settings = new Mock<ISettingsService>(MockBehavior.Strict);
+        settings.Setup(s => s.GetByKeysAsync(It.IsAny<string[]>(), default))
+            .ReturnsAsync(new[]
+            {
+                new AppSetting(AppSettingKeys.CaseReportsEnabled, "false")
+            });
+        var result = await new GetPublicSettingsQueryHandler(settings.Object).Handle(new(), default);
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Data!.CaseReportsEnabled);
     }
 }

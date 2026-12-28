@@ -55,7 +55,6 @@ public class PublicAppSettingsTests
         settings.Verify(s => s.UpdateExistingAsync(key, number, display, actor, default), Times.Once);
     }
 
-    [Fact]
     // مفتاح استقبال الشكاوى والاقتراحات عند الحكيم: true/false
     // بس، وبيتخزن بصيغته الموحدة مع مين عدّله
     [Fact]

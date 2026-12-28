@@ -110,6 +110,7 @@ public class DonationConfirmationResult : Result<Guid>
     public string? TransferMethodKind { get; private set; }
     public string? TransferMethodNumber { get; private set; }
     public string? TransferMethodRecipientName { get; private set; }
+    public string? TransferMethodPaymentLink { get; private set; }
     public bool HasReceipt { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime? ConfirmDeadline { get; private set; }
@@ -167,6 +168,7 @@ public class DonationConfirmationResult : Result<Guid>
         TransferMethodKind = donation.TransferMethodKind;
         TransferMethodNumber = donation.TransferMethodNumber;
         TransferMethodRecipientName = donation.TransferMethodRecipientName;
+        TransferMethodPaymentLink = donation.TransferMethodPaymentLink;
         HasReceipt = !string.IsNullOrWhiteSpace(donation.ReceiptUrl);
         CreatedAt = donation.CreatedAt;
         ConfirmDeadline = donation.ConfirmDeadline;

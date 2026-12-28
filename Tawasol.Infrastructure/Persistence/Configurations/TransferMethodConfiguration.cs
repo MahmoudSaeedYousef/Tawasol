@@ -30,6 +30,10 @@ public class TransferMethodConfiguration : IEntityTypeConfiguration<TransferMeth
         builder.Property(x => x.NoteInstruction)
             .HasMaxLength(120);
 
+        // رابط الدفع الاختياري اللي الحكيم يدخّله (ipn.eg لإنستاباي)
+        builder.Property(x => x.PaymentLink)
+            .HasMaxLength(512);
+
         // استعلام الصفحة العامة: المفعّل بس بترتيب العرض
         builder.HasIndex(x => new { x.IsEnabled, x.DisplayOrder });
     }

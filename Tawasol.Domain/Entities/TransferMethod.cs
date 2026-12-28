@@ -20,6 +20,12 @@ public class TransferMethod
     // القناة بتطلبها. اختياري: فاضي معناها مفيش كلمة ملاحظة مطلوبة.
     public string? NoteInstruction { get; private set; }
 
+    // رابط الدفع الجاهز اللي الحكيم يدخّله بنفسه (لإنستاباي رابط
+    // ipn.eg الرسمي)، والزرار في شيت التبرع بيفتحه. اختياري: null
+    // معناها مفيش زرار، والمتبرع بيحوّل يدوي بالرقم/اليوزرنيم.
+    // الرابط ما بيتبنيش من اليوزرنيم أبداً.
+    public string? PaymentLink { get; private set; }
+
     public bool IsEnabled { get; private set; } = true;
 
     // ترتيب العرض بين الطرق: الأصغر الأول
@@ -31,12 +37,13 @@ public class TransferMethod
     private TransferMethod() { }
 
     public TransferMethod(string kind, string number, string? recipientName, int displayOrder, Guid? updatedBy = null,
-        string? noteInstruction = null)
+        string? noteInstruction = null, string? paymentLink = null)
     {
         Kind = kind.Trim();
         Number = number.Trim();
         RecipientName = NormalizeName(recipientName);
         NoteInstruction = NormalizeName(noteInstruction);
+        PaymentLink = NormalizeName(paymentLink);
         DisplayOrder = displayOrder;
         UpdatedBy = updatedBy;
         UpdatedAt = DateTime.UtcNow;
@@ -45,12 +52,13 @@ public class TransferMethod
     // تعديل بيانات الطريقة. التشغيل/الإيقاف ليه ميثود لوحده، عشان يبان في الكود
     // إن تغيير الرقم مش هو تغيير حالة.
     public void Update(string kind, string number, string? recipientName, int displayOrder, Guid? updatedBy,
-        string? noteInstruction = null)
+        string? noteInstruction = null, string? paymentLink = null)
     {
         Kind = kind.Trim();
         Number = number.Trim();
         RecipientName = NormalizeName(recipientName);
         NoteInstruction = NormalizeName(noteInstruction);
+        PaymentLink = NormalizeName(paymentLink);
         DisplayOrder = displayOrder;
         UpdatedBy = updatedBy;
         UpdatedAt = DateTime.UtcNow;

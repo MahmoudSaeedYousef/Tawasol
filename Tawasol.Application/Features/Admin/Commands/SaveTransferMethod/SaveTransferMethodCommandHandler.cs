@@ -46,6 +46,20 @@ public class SaveTransferMethodCommandHandler(
                 "تحقق من البيانات");
         }
 
+        // رابط الدفع اختياري لأي طريقة، ولو اتكتب لازم يكون رابط
+        // إنستاباي الرسمي نفسه: https ونطاقه ipn.eg بالظبط (مش
+        // subdomain ولا http ولا أي نطاق تاني)، عشان زرار «افتح
+        // InstaPay وحوّل» ما يودّيش المتبرع لمكان غلط. الفاضي = مفيش رابط.
+        var paymentLink = string.IsNullOrWhiteSpace(request.PaymentLink)
+            ? null
+            : request.PaymentLink.Trim();
+        if (paymentLink is not null && !IsValidPaymentLink(paymentLink))
+        {
+            return Result<TransferMethodDto>.Failure(
+                "رابط الدفع لازم يكون رابط إنستاباي رسمي بيبدأ بـ https://ipn.eg/ أو يفضل فاضي.",
+                "تحقق من البيانات");
+        }
+
         TransferMethod method;
         TransferMethodState? before = null;
         string action;
@@ -63,13 +77,13 @@ public class SaveTransferMethodCommandHandler(
             // لقطة قبل التعديل، عشان السجل يقول إيه اللي اتغيّر بالظبط
             before = TransferMethodState.Capture(existing);
             action = TransferMethodChangeActions.Updated;
-            existing.Update(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId, noteInstruction);
+            existing.Update(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId, noteInstruction, paymentLink);
             method = existing;
         }
         else
         {
             action = TransferMethodChangeActions.Created;
-            method = new TransferMethod(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId, noteInstruction);
+            method = new TransferMethod(kind, number, request.RecipientName, request.DisplayOrder, request.ActorId, noteInstruction, paymentLink);
             await repository.AddAsync(method, ct);
         }
 
@@ -82,9 +96,24 @@ public class SaveTransferMethodCommandHandler(
 
         var dto = new TransferMethodDto(
             method.Id, method.Kind, method.Number, method.RecipientName, method.DisplayOrder, method.IsEnabled,
-            method.NoteInstruction);
+            method.NoteInstruction, method.PaymentLink);
 
         return Result<TransferMethodDto>.Success(dto, "تم حفظ طريقة التحويل");
+    }
+
+    // رابط الدفع: مطلق، https بس، والنطاق ipn.eg بالحرف من غير
+    // subdomain ولا بيانات دخول ولا بورت غريب ولا مسافات جواه.
+    private static bool IsValidPaymentLink(string paymentLink)
+    {
+        if (paymentLink.Length > 512
+            || paymentLink.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            return false;
+
+        return Uri.TryCreate(paymentLink, UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && string.Equals(uri.Host, "ipn.eg", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrEmpty(uri.UserInfo)
+            && uri.IsDefaultPort;
     }
 
     // التحقق حسب النوع: الطرق الرقمية زي ما هي بالحرف، وإنستاباي أوسع

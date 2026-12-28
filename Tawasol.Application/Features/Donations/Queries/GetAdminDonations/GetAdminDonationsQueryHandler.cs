@@ -156,6 +156,7 @@ public class GetAdminDonationsQueryHandler(
                 TransferMethodNumber = donation.TransferMethodNumber,
                 TransferMethodRecipientName = donation.TransferMethodRecipientName,
                 TransferMethodNoteInstruction = donation.TransferMethodNoteInstruction,
+                TransferMethodPaymentLink = donation.TransferMethodPaymentLink,
                     IsSuspended = donation.IsSuspended,
                     SuspensionReason = donation.SuspensionReason,
                     CompletionDeadlineUtc = donation.CompletionDeadlineUtc,

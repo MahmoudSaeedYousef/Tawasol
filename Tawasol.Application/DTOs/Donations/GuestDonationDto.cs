@@ -42,6 +42,7 @@ public record GuestDonationResponseDto(Guid Id, string ReferenceCode, string Sta
     string? TransferMethodKind = null,
     string? TransferMethodNumber = null,
     string? TransferMethodRecipientName = null,
+    string? TransferMethodPaymentLink = null,
     bool HasReceipt = false,
     DateTime CreatedAt = default,
     DateTime? ConfirmDeadline = null,

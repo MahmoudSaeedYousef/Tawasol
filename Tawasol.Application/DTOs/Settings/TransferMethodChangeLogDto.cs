@@ -17,4 +17,5 @@ public record TransferMethodStateDto(
     string? RecipientName,
     string? NoteInstruction,
     bool IsEnabled,
-    int DisplayOrder);
+    int DisplayOrder,
+    string? PaymentLink = null);

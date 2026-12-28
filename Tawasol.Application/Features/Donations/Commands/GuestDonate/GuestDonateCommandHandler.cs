@@ -340,6 +340,7 @@ public class GuestDonateCommandHandler(
             TransferMethodKind: donation.TransferMethodKind,
             TransferMethodNumber: donation.TransferMethodNumber,
             TransferMethodRecipientName: donation.TransferMethodRecipientName,
+            TransferMethodPaymentLink: donation.TransferMethodPaymentLink,
             HasReceipt: !string.IsNullOrWhiteSpace(donation.ReceiptUrl),
             CreatedAt: donation.CreatedAt,
             ConfirmDeadline: donation.ConfirmDeadline,

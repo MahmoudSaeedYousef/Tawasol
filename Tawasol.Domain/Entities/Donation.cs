@@ -134,6 +134,7 @@ public class Donation
     public string? TransferMethodNumber { get; private set; }
     public string? TransferMethodRecipientName { get; private set; }
     public string? TransferMethodNoteInstruction { get; private set; }
+    public string? TransferMethodPaymentLink { get; private set; }
 
     // تسجيل قناة الدفع المختارة على التبرع. القناة لازم تكون موجودة ومفعّلة
     // وقت التبرع؛ التحقق من وجودها مسؤولية الـhandler، وهنا بنحفظ الـsnapshot.
@@ -147,6 +148,7 @@ public class Donation
         TransferMethodNumber = method.Number;
         TransferMethodRecipientName = method.RecipientName;
         TransferMethodNoteInstruction = method.NoteInstruction;
+        TransferMethodPaymentLink = method.PaymentLink;
     }
 
     // نفس الـsnapshot من حجز مبلغ سابق: القناة كانت مفعّلة وقت الحجز،

@@ -32,8 +32,9 @@ public record UpdateUserRequest(string FullName, string PhoneNumber, string? Rol
 public record SetUserActiveRequest(bool IsActive, string? Reason = null);
 // طرق التحويل: نفس الحقول اللي بتتعدّل من لوحة الحكيم
 // NoteInstruction كلمة/تعليمة الملاحظة الاختيارية لخانة ملاحظة التحويل
+// PaymentLink رابط الدفع الاختياري (لإنستاباي https://ipn.eg/... بيتحقق منه في الـhandler)
 public record SaveTransferMethodRequest(string Kind, string Number, string? RecipientName, int DisplayOrder,
-    string? NoteInstruction = null);
+    string? NoteInstruction = null, string? PaymentLink = null);
 public record SetTransferMethodEnabledRequest(bool IsEnabled);
 // استثناء تجربة: type = "device" ومعاه fingerprint (نفس قيمة
 // X-Device-Id، وبتتخزن مهشّمة) أو "account" ومعاه
@@ -211,7 +212,8 @@ public static class AdminEndpoints
         {
             var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var result = await mediator.Send(new SaveTransferMethodCommand(
-                null, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId, body.NoteInstruction));
+                null, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId, body.NoteInstruction,
+                body.PaymentLink));
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("CreateTransferMethod");
@@ -221,7 +223,8 @@ public static class AdminEndpoints
         {
             var actorId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var result = await mediator.Send(new SaveTransferMethodCommand(
-                id, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId, body.NoteInstruction));
+                id, body.Kind, body.Number, body.RecipientName, body.DisplayOrder, actorId, body.NoteInstruction,
+                body.PaymentLink));
             return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
         })
         .WithName("UpdateTransferMethod");

@@ -105,6 +105,9 @@ public class RegistrationApprovalService(
 
         await context.SaveChangesAsync(ct);
         await BroadcastAsync(notification);
+        // إشارة حسم لشاشات الحكيم وصاحب الطلب (معرّف وقرار بس،
+        // سبب الرفض في الإشعار المحفوظ لصاحبه بس)
+        await caseUpdateService.NotifyRegistrationReviewedAsync(user.Id, approve);
         await RefreshQueueAsync(ct);
 
         logger.LogInformation(
@@ -144,8 +147,13 @@ public class RegistrationApprovalService(
         if (recentCount >= MaxResetRequestsPerDay)
             return Result<bool>.Success(true, GenericResetMessage);
 
-        context.PasswordResetRequests.Add(new PasswordResetRequest(user.Id, now));
+        var resetRequest = new PasswordResetRequest(user.Id, now);
+        context.PasswordResetRequests.Add(resetRequest);
         await context.SaveChangesAsync(ct);
+        // إشارة للحكيم بس بمعرّفات: الرد العام للطالب ما اتغيرش
+        // ولسه ما بيكشفش الرقم مسجل أو لأ
+        await caseUpdateService.NotifyPasswordResetRequestedAsync(
+            resetRequest.Id, user.Id);
         await RefreshQueueAsync(ct);
 
         return Result<bool>.Success(true, GenericResetMessage);
@@ -233,6 +241,10 @@ public class RegistrationApprovalService(
         await context.SaveChangesAsync(ct);
         if (notification is not null)
             await BroadcastAsync(notification);
+        // إشارة حسم من غير رابط ولا سبب (الرفض مالوش إشعار محفوظ
+        // أصلًا، فدي الإشارة الوحيدة اللي توصل لصاحب الطلب)
+        await caseUpdateService.NotifyPasswordResetReviewedAsync(
+            request.Id, request.UserId, approve);
         await RefreshQueueAsync(ct);
 
         logger.LogInformation(
@@ -314,6 +326,10 @@ public class RegistrationApprovalService(
         user.SecurityStamp = Guid.NewGuid().ToString();
         request.MarkUsed(now);
         await context.SaveChangesAsync(ct);
+
+        // جلسات قديمة اتقفلت: إشارة أمان لصاحب الحساب بس
+        await caseUpdateService.NotifyAccountSecurityChangedAsync(
+            user.Id, "PasswordReset");
 
         logger.LogInformation(
             "اتعينت كلمة سر جديدة برابط استرداد: {UserId}، واتقفل {Count} رمز تجديد",

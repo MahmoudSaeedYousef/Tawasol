@@ -12,7 +12,8 @@ public class RemoveTestExemptionCommandHandler(
     ITestExemptionRepository exemptions,
     IUnitOfWork unitOfWork,
     IRateLimitGate gate,
-    ILogger<RemoveTestExemptionCommandHandler> logger)
+    ILogger<RemoveTestExemptionCommandHandler> logger,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<RemoveTestExemptionCommand, Result<bool>>
 {
     public const string NotFound = "TEST_EXEMPTION_NOT_FOUND";
@@ -30,6 +31,8 @@ public class RemoveTestExemptionCommandHandler(
         exemptions.Remove(exemption);
         await unitOfWork.SaveChangesAsync(ct);
         await gate.RefreshAsync(ct);
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyAppSettingChangedAsync("testExemptions");
 
         logger.LogWarning(
             "Test exemption removed. ExemptionId: {ExemptionId}, RemovedByUserId: {UserId}",

@@ -60,7 +60,9 @@ public class GetPendingDonationsQueryHandler(
 
                 // المهلة محسوبة من التبرع نفسه، ومفيش استعلام زيادة
                 ConfirmDeadline = donation.ConfirmDeadline,
-                HoursLeftToConfirm = donation.HoursLeftToConfirm(DateTime.UtcNow),
+                HoursLeftToConfirm = donation.ConfirmDeadline.HasValue
+                    ? donation.HoursLeftToConfirm(DateTime.UtcNow)
+                    : null,
                 IsExpired = donation.IsExpired(DateTime.UtcNow),
                 ExtendedAt = donation.ExtendedAt,
                 TransferMethodId = donation.TransferMethodId,

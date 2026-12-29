@@ -29,7 +29,8 @@ public class PendingDonationDto
 
     // مهلة تأكيد التحويل: آخر وقت، والساعات الباقية، وهل خلصت
     public DateTime? ConfirmDeadline { get; set; }
-    public int HoursLeftToConfirm { get; set; }
+    // null = مفيش مهلة أصلاً (طلب جديد بإيصال إجباري)، مش صفر يعني عدّت
+    public int? HoursLeftToConfirm { get; set; }
     public bool IsExpired { get; set; }
 
     // وقت التمديد لو اتمدد (التمديد مرة واحدة)

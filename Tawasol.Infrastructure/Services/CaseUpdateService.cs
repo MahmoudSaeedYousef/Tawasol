@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Realtime;
 using Tawasol.Application.Common.Security;
+using Tawasol.Application.Common.Settings;
 using Tawasol.Application.DTOs.Donations;
 using Tawasol.Application.Features.Cases.Queries.GetVillageStats;
 using Tawasol.Application.Interfaces.Services;
@@ -250,7 +251,8 @@ namespace Tawasol.Infrastructure.Services
             PublishAsync(
                 new CaseEventEnvelope("CaseCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, Title = title, Status = status, CaseType = caseType, CreatedBy = createdBy }),
-                RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"));
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.Role("Researcher"),
+                RealtimeGroups.User(createdBy));
 
         public Task NotifyCaseUpdatedAsync(Guid caseId, string title, string? description) =>
             PublishAsync(
@@ -266,7 +268,7 @@ namespace Tawasol.Infrastructure.Services
                         CaseId = caseId,
                         Attachment = new { Id = attachmentId, Url = url, FileName = fileName, ContentType = contentType, UploadDate = uploadDate }
                     }),
-                RealtimeGroups.Case(caseId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"));
 
         // الصورة الافتراضية اتغيرت: الرابط الجديد بيمشي للمجموعة عشان الكروت
         // المفتوحة تبدّل صورتها من غير ما تعيد الجلب.
@@ -501,6 +503,23 @@ namespace Tawasol.Infrastructure.Services
                 RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId), RealtimeGroups.Public);
         }
 
+        // نفس تأكيد التسليم بس نسخة العامة بتروح لمتابع التعهد
+        // بالكود كمان، زي القبول والرفض والإلغاء بالظبط.
+        public async Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity,
+            Guid donorId, string? itemName, Guid pledgeId)
+        {
+            await PublishAsync(
+                new CaseEventEnvelope("DeliveryConfirmed", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, ItemId = itemId, Quantity = quantity, DonorId = donorId, ItemName = itemName }),
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
+
+            await PublishAsync(
+                new CaseEventEnvelope("DeliveryConfirmed", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, ItemId = itemId, Quantity = quantity, ItemName = itemName }),
+                RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId),
+                RealtimeGroups.Donation(pledgeId), RealtimeGroups.Public);
+        }
+
         // هوية اترفعت ومستنية مراجعة: الحكيم وصاحبها، معرّف وحالة بس
         public Task NotifyIdentitySubmittedAsync(Guid userId, string status) =>
             PublishAsync(
@@ -521,12 +540,28 @@ namespace Tawasol.Infrastructure.Services
                     new { UserId = userId, Change = change }),
                 RealtimeGroups.Role("Hakim"), RealtimeGroups.User(userId));
 
-        // إعداد إداري اتغير: المفتاح بس، وباقي الحكما يعيدوا التحميل
-        public Task NotifyAppSettingChangedAsync(string key) =>
-            PublishAsync(
+        // إعداد إداري اتغير: المفتاح بس، وباقي الحكما يعيدوا التحميل.
+        // المفاتيح اللي بتتعرض للعامة (واتساب الدعم، اسم القرية
+        // واللجنة، مفاتيح استقبال الشكاوى والبلاغات، قنوات الدفع)
+        // إشارتها بتروح للعامة كمان: التطبيق المفتوح عند زائر لازم
+        // يعيد جلب الإعدادات العامة وقنوات الدفع من غير ما يقفل
+        // ويفتح. المفتاح بس في الحدث، القيمة من REST.
+        public Task NotifyAppSettingChangedAsync(string key)
+        {
+            var groups = new List<string> { RealtimeGroups.Role("Hakim") };
+            if (IsPublicSettingKey(key))
+                groups.Add(RealtimeGroups.Public);
+
+            return PublishAsync(
                 new CaseEventEnvelope("AppSettingChanged", null, DateTime.UtcNow, EnvelopeVersion,
                     new { Key = key }),
-                RealtimeGroups.Role("Hakim"));
+                groups.ToArray());
+        }
+
+        private static bool IsPublicSettingKey(string key) =>
+            key == "transferMethods"
+            || key == AppSettingKeys.CaseReportsEnabled
+            || AppSettingKeys.PublicSettingsKeys().Contains(key);
 
         // سطر أخطاء جديد: تصنيف وكود حالة بس للحكيم، الشاشة تعيد التحميل
         public Task NotifyErrorLogCreatedAsync(string category, int statusCode) =>
@@ -534,6 +569,122 @@ namespace Tawasol.Infrastructure.Services
                 new CaseEventEnvelope("ErrorLogCreated", null, DateTime.UtcNow, EnvelopeVersion,
                     new { Category = category, StatusCode = statusCode }),
                 RealtimeGroups.Role("Hakim"));
+
+        // إشارة إعادة جلب حالة/قوائم: مجموعة الحالة والحكيم
+        // والباحث دايمًا، ونسخة العامة والزائر المتابع بس لو
+        // الحالة كانت أو بقت ظاهرة للعامة (قرار المستدعي اللي
+        // شايف الحالة قبل/بعد التغيير). معرّف ونوع تغيير بس.
+        public Task NotifyCaseChangedAsync(Guid caseId, string change, bool includePublic)
+        {
+            var groups = new List<string>
+            {
+                RealtimeGroups.Case(caseId),
+                RealtimeGroups.Role("Hakim"),
+                RealtimeGroups.Role("Researcher")
+            };
+            if (includePublic)
+            {
+                groups.Add(RealtimeGroups.PublicCase(caseId));
+                groups.Add(RealtimeGroups.Public);
+            }
+
+            return PublishAsync(
+                new CaseEventEnvelope("CaseChanged", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { CaseId = caseId, Change = change }),
+                groups.ToArray());
+        }
+
+        // بلاغ «بلّغ عن حالة»: للحكيم بس، معرّف وحالة بس
+        public Task NotifyCaseIntakeReportSubmittedAsync(Guid reportId, string status) =>
+            PublishAsync(
+                new CaseEventEnvelope("CaseIntakeReportSubmitted", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { ReportId = reportId, Status = status }),
+                RealtimeGroups.Role("Hakim"));
+
+        public Task NotifyCaseIntakeReportStatusChangedAsync(Guid reportId, string status) =>
+            PublishAsync(
+                new CaseEventEnvelope("CaseIntakeReportStatusChanged", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { ReportId = reportId, Status = status }),
+                RealtimeGroups.Role("Hakim"));
+
+        // شكاوى واقتراحات: للحكيم بس، معرّف ونوع وحالة بس
+        public Task NotifyFeedbackSubmittedAsync(Guid feedbackId, string type, string status) =>
+            PublishAsync(
+                new CaseEventEnvelope("FeedbackSubmitted", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { FeedbackId = feedbackId, Type = type, Status = status }),
+                RealtimeGroups.Role("Hakim"));
+
+        public Task NotifyFeedbackStatusChangedAsync(Guid feedbackId, string status) =>
+            PublishAsync(
+                new CaseEventEnvelope("FeedbackStatusChanged", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { FeedbackId = feedbackId, Status = status }),
+                RealtimeGroups.Role("Hakim"));
+
+        // بيان إصدار: إشارة عامة بالقناة والمنصة بس
+        public Task NotifyAppReleaseChangedAsync(string channel, string platform) =>
+            PublishAsync(
+                new CaseEventEnvelope("AppReleaseChanged", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { Channel = channel, Platform = platform }),
+                RealtimeGroups.Public);
+
+        // حسم فائض بالاسترداد: نفس مجموعات مراجعة طلب الدفع
+        public Task NotifySurplusRefundRequestedAsync(Guid? caseId, Guid donationId, Guid? donorId) =>
+            PublishAsync(
+                new CaseEventEnvelope("SurplusRefundRequested", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { DonationId = donationId, CaseId = caseId, Resolution = "RefundRequested" }),
+                DonationReviewGroups(donationId, donorId));
+
+        public Task NotifySurplusRefundedAsync(Guid? caseId, Guid donationId, Guid? donorId) =>
+            PublishAsync(
+                new CaseEventEnvelope("SurplusRefunded", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { DonationId = donationId, CaseId = caseId, Resolution = "Refunded" }),
+                DonationReviewGroups(donationId, donorId));
+
+        // طلبات تسجيل واسترداد كلمة سر: معرّفات وقرار بس
+        public Task NotifyRegistrationRequestedAsync(Guid userId) =>
+            PublishAsync(
+                new CaseEventEnvelope("RegistrationRequested", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { UserId = userId, Status = "PendingApproval" }),
+                RealtimeGroups.Role("Hakim"));
+
+        public Task NotifyRegistrationReviewedAsync(Guid userId, bool approved) =>
+            PublishAsync(
+                new CaseEventEnvelope("RegistrationReviewed", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { UserId = userId, Approved = approved }),
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(userId));
+
+        public Task NotifyPasswordResetRequestedAsync(Guid requestId, Guid userId) =>
+            PublishAsync(
+                new CaseEventEnvelope("PasswordResetRequested", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { RequestId = requestId, UserId = userId }),
+                RealtimeGroups.Role("Hakim"));
+
+        public Task NotifyPasswordResetReviewedAsync(Guid requestId, Guid userId, bool approved) =>
+            PublishAsync(
+                new CaseEventEnvelope("PasswordResetReviewed", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { RequestId = requestId, UserId = userId, Approved = approved }),
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(userId));
+
+        // مزامنة قراءة الإشعارات بين أجهزة نفس الحساب: إشارة بس
+        public Task NotifyNotificationsReadAsync(Guid userId, Guid? notificationId) =>
+            PublishAsync(
+                new CaseEventEnvelope("NotificationsRead", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { UserId = userId, NotificationId = notificationId, All = notificationId is null }),
+                RealtimeGroups.User(userId));
+
+        // نقاط/مستوى: إشارة لصاحب الحساب والحكيم، من غير عدد
+        public Task NotifyPointsUpdatedAsync(Guid userId) =>
+            PublishAsync(
+                new CaseEventEnvelope("PointsUpdated", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { UserId = userId }),
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(userId));
+
+        // تغيير أمان: لصاحب الحساب بس
+        public Task NotifyAccountSecurityChangedAsync(Guid userId, string change) =>
+            PublishAsync(
+                new CaseEventEnvelope("AccountSecurityChanged", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { UserId = userId, Change = change }),
+                RealtimeGroups.User(userId));
 
         public async Task NotifyVillageStatsUpdatedAsync()
         {

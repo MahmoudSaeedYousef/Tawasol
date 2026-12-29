@@ -15,7 +15,8 @@ public class SubmitFeedbackCommandHandler(
     IFeedbackMessageRepository repository,
     ISettingsService settingsService,
     IUnitOfWork unitOfWork,
-    IRateLimitGate rateLimitGate)
+    IRateLimitGate rateLimitGate,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<SubmitFeedbackCommand, Result<bool>>
 {
     // أكواد أخطاء ثابتة الـendpoint بيحوّلها لكود HTTP واضح:
@@ -118,9 +119,16 @@ public class SubmitFeedbackCommandHandler(
             }
         }
 
-        await repository.AddAsync(
-            new FeedbackMessage(type, message, contactPhone, trackingCode, ipHash, now), ct);
+        var feedback = new FeedbackMessage(
+            type, message, contactPhone, trackingCode, ipHash, now);
+        await repository.AddAsync(feedback, ct);
         await unitOfWork.SaveChangesAsync(ct);
+
+        // إشارة صامتة للحكيم بس (معرّف ونوع وحالة): قائمته
+        // وعدّاده المفتوحين يتحدثوا، من غير نص ولا رقم تواصل
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyFeedbackSubmittedAsync(
+                feedback.Id, feedback.Type.ToString(), feedback.Status.ToString());
 
         // تأكيد استلام بس: مفيش id ولا كود متابعة ولا وعد برد
         return Result<bool>.Success(true, "وصلتنا رسالتك. شكراً ليك.");

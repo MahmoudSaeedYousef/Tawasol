@@ -28,12 +28,27 @@ public class ChangeCaseStatusCommandHandler(
             return Result<bool>.Failure(CaseAccess.ForbiddenError, "غير مصرح لك بتغيير الحالة إلى هذه الحالة.");
 
         var previousStatus = @case.Status.ToString();
+        var wasPubliclyVisible = CaseAccess.IsPubliclyVisible(@case);
         @case.TransitionTo(request.Status, actorId: request.UpdatedBy, report: new VerificationReport(@case.Id, request.UpdatedBy, request.ResearcherReport, false)); // Pass actorId
 
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
             @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy, title: @case.Title);
+
+        // إغلاق/خروج من النشر بيخفيها من قوائم العامة، والدخول
+        // للنشر بيظهرها: إشارة إعادة جلب للعامة لو كانت أو بقت
+        // ظاهرة ليهم (حدث الحالة نفسه داخلي فيه فاعل وسبب)
+        if (wasPubliclyVisible || CaseAccess.IsPubliclyVisible(@case))
+            await caseUpdateService.NotifyCaseChangedAsync(
+                @case.Id, "StatusChanged", includePublic: true);
+
+        // الخروج من الاكتمال بيغيّر عدد الحالات المكتملة في
+        // إحصائيات القرية (الدخول للاكتمال من التأكيد/التسليم
+        // وبيبعت الإحصائيات من هناك)
+        if (previousStatus == nameof(CaseStatus.Fulfilled)
+            && @case.Status != CaseStatus.Fulfilled)
+            await caseUpdateService.NotifyVillageStatsUpdatedAsync();
 
         // نفس مسار الاعتماد لما الحالة بتتحوّل لـ Published من هنا
         if (@case.Status == CaseStatus.Published)

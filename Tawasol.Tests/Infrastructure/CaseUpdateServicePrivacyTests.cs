@@ -345,18 +345,18 @@ public class CaseUpdateServicePrivacyTests
         var capture = new Capture();
         var service = capture.BuildService();
 
-        await service.NotifyCaseReportCreatedAsync(Guid.NewGuid(), "New");
-        await service.NotifyCaseReportStatusChangedAsync(Guid.NewGuid(), "Contacted");
-        await service.NotifyFeedbackCreatedAsync(Guid.NewGuid(), "Complaint", "New");
-        await service.NotifyFeedbackStatusChangedAsync(Guid.NewGuid(), "Done");
+        await service.NotifyCaseNeedReportCreatedAsync(Guid.NewGuid(), "New");
+        await service.NotifyCaseNeedReportStatusChangedAsync(Guid.NewGuid(), "Contacted");
+        await service.NotifyFeedbackMessageCreatedAsync(Guid.NewGuid(), "Complaint", "New");
+        await service.NotifyFeedbackMessageStatusChangedAsync(Guid.NewGuid(), "Done");
 
         Assert.Equal(4, capture.Envelopes.Count);
         Assert.All(capture.Groups, g => Assert.Equal(new[] { "role:Hakim" }, g));
-        Assert.Equal("CaseReportCreated", capture.Envelopes[0].EventType);
+        Assert.Equal("CaseNeedReportCreated", capture.Envelopes[0].EventType);
         Assert.Null(Read(capture.Envelopes[0].Data, "FamilyName"));
         Assert.Null(Read(capture.Envelopes[0].Data, "ContactPhone"));
         Assert.Null(Read(capture.Envelopes[0].Data, "NeedSummary"));
-        Assert.Equal("FeedbackCreated", capture.Envelopes[2].EventType);
+        Assert.Equal("FeedbackMessageCreated", capture.Envelopes[2].EventType);
         Assert.Null(Read(capture.Envelopes[2].Data, "Message"));
         Assert.Null(Read(capture.Envelopes[2].Data, "ContactPhone"));
         Assert.Null(Read(capture.Envelopes[2].Data, "DonationTrackingCode"));
@@ -370,16 +370,22 @@ public class CaseUpdateServicePrivacyTests
 
         await service.NotifyAppSettingChangedAsync("feedback.enabled");
         await service.NotifyAppSettingChangedAsync("caseReports.enabled");
-        await service.NotifyAppSettingChangedAsync("transferMethods");
         await service.NotifyAppSettingChangedAsync("testExemptions");
         await service.NotifyAppSettingChangedAsync("rateLimiting.enabled");
+        await service.NotifyTransferMethodsChangedAsync();
+        await service.NotifyCaseNoteAddedAsync(Guid.NewGuid());
 
-        Assert.Equal(5, capture.Envelopes.Count);
+        Assert.Equal(6, capture.Envelopes.Count);
         Assert.Contains("public", capture.Groups[0]);
         Assert.Contains("public", capture.Groups[1]);
-        Assert.Contains("public", capture.Groups[2]);
+        Assert.Equal(new[] { "role:Hakim" }, capture.Groups[2]);
         Assert.Equal(new[] { "role:Hakim" }, capture.Groups[3]);
-        Assert.Equal(new[] { "role:Hakim" }, capture.Groups[4]);
+        Assert.Equal("TransferMethodsChanged", capture.Envelopes[4].EventType);
+        Assert.Contains("public", capture.Groups[4]);
+        Assert.Null(Read(capture.Envelopes[4].Data, "Number"));
+        Assert.Equal("CaseNoteAdded", capture.Envelopes[5].EventType);
+        Assert.DoesNotContain("public", capture.Groups[5]);
+        Assert.Null(Read(capture.Envelopes[5].Data, "Note"));
         Assert.All(capture.Envelopes, e => Assert.Null(Read(e.Data, "Value")));
     }
 
@@ -431,10 +437,10 @@ public class CaseUpdateServicePrivacyTests
         var capture = new Capture();
         var service = capture.BuildService();
 
-        await service.NotifyRegistrationRequestedAsync(userId);
-        await service.NotifyRegistrationReviewedAsync(userId, approved: false);
-        await service.NotifyPasswordResetRequestedAsync(requestId, userId);
-        await service.NotifyPasswordResetReviewedAsync(requestId, userId, approved: true);
+        await service.NotifyRegistrationRequestCreatedAsync(userId);
+        await service.NotifyRegistrationRequestReviewedAsync(userId, approved: false);
+        await service.NotifyPasswordResetRequestCreatedAsync(requestId, userId);
+        await service.NotifyPasswordResetRequestReviewedAsync(requestId, userId, approved: true);
 
         Assert.Equal(4, capture.Envelopes.Count);
         Assert.Equal(new[] { "role:Hakim" }, capture.Groups[0]);
@@ -455,7 +461,7 @@ public class CaseUpdateServicePrivacyTests
         var capture = new Capture();
         var service = capture.BuildService();
 
-        await service.NotifyNotificationsReadAsync(userId, null);
+        await service.NotifyNotificationReadChangedAsync(userId, null);
         await service.NotifyAccountSecurityChangedAsync(userId, "PasswordChanged");
         await service.NotifyPointsUpdatedAsync(userId);
 

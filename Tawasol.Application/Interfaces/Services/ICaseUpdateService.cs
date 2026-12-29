@@ -49,6 +49,27 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyDonationRejectedAsync(Guid? caseId, Guid donationId, string? reason, Guid? donorId, decimal amount = 0);
         Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid? donorId);
         Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId);
+
+        // انتقالات مراجعة طلب الدفع اللي الحالة فيها بتفضل Pending
+        // (تعليق/رفع إيصال/تمديد/رجوع بعد مهلة الإكمال): إشارة بس
+        // بمعرّفات وحالة التعليق، من غير سبب أو مبلغ أو معرّف متبرع،
+        // والحقيقة من REST. بتروح للحكيم ولصاحب الطلب ولمتابع التبرع
+        // بالكود بس، مش لمجموعة الحالة ولا العامة: أرقام الحالة ما
+        // اتغيرتش فمفيش حاجة تخص باقي الناس. التنفيذ الافتراضي فاضي
+        // زي أحداث الطابور، عشان الـfakes في التيستس ما تتكسرش.
+        Task NotifyDonationSuspendedAsync(Guid? caseId, Guid donationId, Guid? donorId)
+            => Task.CompletedTask;
+        // resumedFromSuspension: الرفع ده إكمال بعد تعليق، مش أول إيصال
+        Task NotifyDonationReceiptUploadedAsync(Guid? caseId, Guid donationId, Guid? donorId, bool resumedFromSuspension)
+            => Task.CompletedTask;
+        Task NotifyDonationDeadlineExtendedAsync(Guid? caseId, Guid donationId, Guid? donorId, bool isSuspended)
+            => Task.CompletedTask;
+        // مهلة الإكمال خلصت والطلب رجع للحكيم يحسمه (رفض/تمديد)
+        Task NotifyDonationSuspensionReturnedAsync(Guid? caseId, Guid donationId, Guid? donorId)
+            => Task.CompletedTask;
+        // إثبات تسليم تعهد عيني وصل ومستني تأكيد الحكيم: نفس الإشارة
+        Task NotifyPledgeProofSubmittedAsync(Guid pledgeId, Guid itemId, Guid donorId, string status)
+            => Task.CompletedTask;
         // طابور دفع حالة اتغير: أعداد ومبالغ وحالة مجهولة بس.
         Task NotifyDonationQueueChangedAsync(DonationQueueChangedDto queue) => Task.CompletedTask;
         // جه دور متبرع مسجل: حدث شخصي لصاحبه بس بميعاد نهاية دوره.

@@ -13,7 +13,8 @@ public class SubmitPledgeProofCommandHandler(
     IFileService fileService,
     IInKindDonationRepository inKindDonationRepository,
     IUnitOfWork unitOfWork,
-    IReviewQueueNotifier? reviewQueueNotifier = null)
+    IReviewQueueNotifier? reviewQueueNotifier = null,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<SubmitPledgeProofCommand, Result<string>>
 {
     public async Task<Result<string>> Handle(SubmitPledgeProofCommand request, CancellationToken ct)
@@ -53,6 +54,12 @@ public class SubmitPledgeProofCommandHandler(
 
         await inKindDonationRepository.Update(pledge, ct);
         await unitOfWork.SaveChangesAsync(ct);
+
+        // إشارة لحظية للحكيم وصاحب التعهد ومتابع الكود، زي إيصال
+        // التبرع المالي بالظبط
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyPledgeProofSubmittedAsync(
+                pledge.Id, pledge.CaseItemId, pledge.DonorId, pledge.Status.ToString());
 
         // إثبات التسليم مستني تأكيد الحكيم: يدخل الطابور المجمّع فورًا
         if (reviewQueueNotifier is not null)

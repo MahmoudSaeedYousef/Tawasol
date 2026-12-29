@@ -94,6 +94,12 @@ public class SuspendDonationCommandHandler(
                         donorNotification.Type, donorNotification.EventKey,
                         donorNotification.SurfaceKey, donorNotification.CaseId);
 
+                // إشارة لحظية بالتعليق للحكيم وصاحب الطلب ومتابع الكود:
+                // من غيرها المتبرع الفاتح ما يشوفش التعليق غير بعد
+                // تسجيل خروج ودخول، وشاشة مراجعة حكيم تاني ما تتحدّثش.
+                await caseUpdateService.NotifyDonationSuspendedAsync(
+                    donation.CaseId, donation.Id, donation.DonorId);
+
                 if (reviewQueueNotifier is not null)
                     await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
             }

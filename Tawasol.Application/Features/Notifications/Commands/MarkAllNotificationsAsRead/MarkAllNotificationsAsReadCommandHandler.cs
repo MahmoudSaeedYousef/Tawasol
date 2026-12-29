@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 
@@ -7,7 +8,8 @@ namespace Tawasol.Application.Features.Notifications.Commands.MarkAllNotificatio
 
 public class MarkAllNotificationsAsReadCommandHandler(
     INotificationRepository notificationRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<MarkAllNotificationsAsReadCommand, Result<int>>
 {
     public async Task<Result<int>> Handle(MarkAllNotificationsAsReadCommand request, CancellationToken ct)
@@ -24,6 +26,9 @@ public class MarkAllNotificationsAsReadCommandHandler(
             notification.MarkAsRead();
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyNotificationsReadAsync(request.UserId, null);
 
         return Result<int>.Success(unread.Count, $"{unread.Count} notifications marked as read.");
     }

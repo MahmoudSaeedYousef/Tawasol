@@ -107,7 +107,7 @@ public class RegistrationApprovalService(
         await BroadcastAsync(notification);
         // إشارة حسم لشاشات الحكيم وصاحب الطلب (معرّف وقرار بس،
         // سبب الرفض في الإشعار المحفوظ لصاحبه بس)
-        await caseUpdateService.NotifyRegistrationReviewedAsync(user.Id, approve);
+        await caseUpdateService.NotifyRegistrationRequestReviewedAsync(user.Id, approve);
         await RefreshQueueAsync(ct);
 
         logger.LogInformation(
@@ -152,7 +152,7 @@ public class RegistrationApprovalService(
         await context.SaveChangesAsync(ct);
         // إشارة للحكيم بس بمعرّفات: الرد العام للطالب ما اتغيرش
         // ولسه ما بيكشفش الرقم مسجل أو لأ
-        await caseUpdateService.NotifyPasswordResetRequestedAsync(
+        await caseUpdateService.NotifyPasswordResetRequestCreatedAsync(
             resetRequest.Id, user.Id);
         await RefreshQueueAsync(ct);
 
@@ -243,7 +243,7 @@ public class RegistrationApprovalService(
             await BroadcastAsync(notification);
         // إشارة حسم من غير رابط ولا سبب (الرفض مالوش إشعار محفوظ
         // أصلًا، فدي الإشارة الوحيدة اللي توصل لصاحب الطلب)
-        await caseUpdateService.NotifyPasswordResetReviewedAsync(
+        await caseUpdateService.NotifyPasswordResetRequestReviewedAsync(
             request.Id, request.UserId, approve);
         await RefreshQueueAsync(ct);
 

@@ -2,6 +2,7 @@ using MediatR;
 using Tawasol.Application.Common.Feedback;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Feedback;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Enums;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -10,7 +11,8 @@ namespace Tawasol.Application.Features.Feedback.Admin;
 
 public class AdminFeedbackHandler(
     IFeedbackMessageRepository repository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<GetAdminFeedbackQuery, Result<List<FeedbackMessageDto>>>,
       IRequestHandler<UpdateFeedbackStatusCommand, Result<FeedbackMessageDto>>,
       IRequestHandler<GetFeedbackNewCountQuery, Result<int>>
@@ -69,6 +71,10 @@ public class AdminFeedbackHandler(
 
         message.ChangeStatus(status, request.ActorId, DateTime.UtcNow);
         await unitOfWork.SaveChangesAsync(ct);
+
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyFeedbackStatusChangedAsync(
+                message.Id, message.Status.ToString());
 
         return Result<FeedbackMessageDto>.Success(
             FeedbackMessageDto.From(message), "اتحدّثت حالة الرسالة.");

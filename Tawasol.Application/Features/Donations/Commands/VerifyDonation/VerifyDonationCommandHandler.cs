@@ -134,6 +134,7 @@ public class VerifyDonationCommandHandler(
                 ? await userRepository.GetByIdAsync(donation.DonorId.Value, ct)
                 : null;
             Notification? createdNotification = null;
+            var pointsAwarded = false;
             if (donor != null)
             {
                 // 1 نقطة لكل 10 جنيه تبرع — من الخدمة الموحدة، والحركة بتتسجل
@@ -141,7 +142,7 @@ public class VerifyDonationCommandHandler(
                 int points = (int)((donation.Amount ?? 0) / 10);
                 if (points > 0)
                 {
-                    await pointsService.AwardAsync(
+                    pointsAwarded = await pointsService.AwardAsync(
                         donor.Id, points, PointsTransactionReason.FinancialDonationVerified,
                         PointsReferenceType.Donation, donation.Id, ct);
                 }
@@ -193,6 +194,10 @@ public class VerifyDonationCommandHandler(
             await caseUpdateService.NotifyDonationVerifiedAsync(
                 donation.CaseId, donation.Id, donation.Amount ?? 0, collectedAmount, donation.DonorId,
                 donor?.FullName, caseTitle);
+
+            // النقاط والمستوى اتغيروا: بروفايل المتبرع المفتوح يعيد الجلب
+            if (pointsAwarded && donor != null)
+                await caseUpdateService.NotifyPointsUpdatedAsync(donor.Id);
 
             // الحالة اللي اكتملت بالتحصيل: نفس حدث الاكتمال اللي بيتبعت من التسليم
             if (fulfilledCase is not null)

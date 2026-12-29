@@ -37,7 +37,8 @@ public class CaseReportAdminHandlers(
     ISettingsService settingsService,
     IUnitOfWork unitOfWork,
     ILogger<CaseReportAdminHandlers> logger,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<GetCaseReportsQuery, Result<List<CaseReportDto>>>,
       IRequestHandler<UpdateCaseReportStatusCommand, Result<CaseReportDto>>,
       IRequestHandler<GetCaseReportNewCountQuery, Result<CaseReportNewCountDto>>,
@@ -92,6 +93,11 @@ public class CaseReportAdminHandlers(
         report.ChangeStatus(status, NowUtc());
         await unitOfWork.SaveChangesAsync(ct);
 
+        // شاشة حكيم تاني وعدّاده يتحدثوا صامت
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyCaseIntakeReportStatusChangedAsync(
+                report.Id, report.Status.ToString());
+
         // تنبيه التكرار في الرد زي القايمة بالظبط: الرقم ظهر في
         // بلاغ أقدم ولا لأ
         var isDuplicate = await reports.HasOlderReportWithPhoneAsync(
@@ -141,6 +147,11 @@ public class CaseReportAdminHandlers(
         logger.LogWarning(
             "Case reports intake switch changed. Enabled: {Enabled}, ChangedByUserId: {UserId}, ChangedAtUtc: {ChangedAtUtc}",
             request.Enabled, request.ActorId, DateTimeOffset.UtcNow);
+
+        // مفتاح عام: مدخل البلاغ يظهر/يختفي عند الكل من غير إعادة فتح
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyAppSettingChangedAsync(
+                AppSettingKeys.CaseReportsEnabled);
 
         return Result<CaseReportsSettingsDto>.Success(
             new CaseReportsSettingsDto(request.Enabled),

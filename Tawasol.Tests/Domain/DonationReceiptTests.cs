@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Tawasol.Tests.Domain;
 
-// إيصال التبرع: اختياري، لصاحبه بس، وممكن يتستبدل قبل المراجعة
+// إيصال التبرع: لصاحبه بس، والاستبدال للمعلّق بس (قرار محمود 29 ديسمبر)
 public class DonationReceiptTests
 {
     private static readonly Guid DonorId = Guid.NewGuid();
@@ -37,17 +37,32 @@ public class DonationReceiptTests
     }
 
     [Fact]
-    public void A_receipt_can_be_replaced_before_review()
+    public void A_receipt_cannot_be_replaced_while_the_hakim_is_reviewing()
     {
         var donation = FinancialDonation();
         donation.SetReceipt(DonorId, "receipts/a.pdf", "application/pdf", DateTime.UtcNow);
+
+        Assert.False(donation.CanChangeReceipt);
+        Assert.Throws<DomainException>(() =>
+            donation.SetReceipt(DonorId, "receipts/b.jpg", "image/jpeg", DateTime.UtcNow));
+        Assert.Equal("receipts/a.pdf", donation.ReceiptUrl);
+    }
+
+    [Fact]
+    public void A_receipt_can_be_replaced_while_suspended()
+    {
+        var donation = FinancialDonation();
+        donation.SetReceipt(DonorId, "receipts/a.pdf", "application/pdf", DateTime.UtcNow);
+        donation.Suspend("الصورة مش واضحة", DateTime.UtcNow);
         var replacedAt = DateTime.UtcNow.AddMinutes(5);
 
+        Assert.True(donation.CanChangeReceipt);
         donation.SetReceipt(DonorId, "receipts/b.jpg", "image/jpeg", replacedAt);
 
         Assert.Equal("receipts/b.jpg", donation.ReceiptUrl);
         Assert.Equal("image/jpeg", donation.ReceiptContentType);
         Assert.Equal(replacedAt, donation.ReceiptUploadedAt);
+        Assert.False(donation.IsSuspended);
     }
 
     [Fact]

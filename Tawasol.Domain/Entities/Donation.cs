@@ -413,9 +413,12 @@ public class Donation
         return donation;
     }
 
-    // المتبرع لسه يقدر يرفع أو يستبدل الإيصال: تبرع مالي لسه مستني المراجعة
+    // المتبرع يقدر يرفع إيصال أول مرة، أو يستبدله بس لو الطلب معلّق
+    // من الحكيم لنقص في المرفقات. طول ما الحكيم بيراجع عادي، الإيصال
+    // المرفوع ما يتغيرش (قرار محمود 29 ديسمبر).
     public bool CanChangeReceipt =>
-        Type == DonationType.Financial && Status == DonationStatus.Pending;
+        Type == DonationType.Financial && Status == DonationStatus.Pending
+        && (string.IsNullOrWhiteSpace(ReceiptUrl) || IsSuspended);
 
     // فحص إن المتبرع يقدر يرفع إيصال دلوقتي. بيتنادى قبل حفظ الملف عشان مايتسابش
     // ملف يتيم على السيرفر لو الطلب مرفوض.
@@ -449,6 +452,10 @@ public class Donation
     {
         if (Type != DonationType.Financial) throw new DomainException("الإيصال بيتضاف للتبرعات المالية بس.");
         if (Status != DonationStatus.Pending) throw new DomainException("الإيصال مبيتغيرش بعد ما التبرع يتراجع.");
+        // استبدال إيصال موجود للمعلّق بس: الحكيم بيراجع اللي اترفع،
+        // والمتبرع ما يبدّلوش من وراه إلا لو الحكيم علّق الطلب وطلب مرفق.
+        if (!string.IsNullOrWhiteSpace(ReceiptUrl) && !IsSuspended)
+            throw new DomainException("الإيصال مرفوع والحكيم بيراجعه، ومش بيتبدّل إلا لو الحكيم علّق الطلب وطلب مرفق ناقص.");
     }
 
     // المتبرع يقدر يرفع إيصال بالكود المرجعي: نفس شرط المسجل (مالي ولسه مستني
@@ -482,7 +489,7 @@ public class Donation
         CompleteAttachments(uploadedAtUtc);
     }
 
-    // رفع الإيصال أو استبداله قبل المراجعة
+    // رفع الإيصال أول مرة، أو استبداله أثناء التعليق بس
     public void SetReceipt(Guid donorId, string receiptUrl, string? receiptContentType, DateTime uploadedAtUtc)
     {
         EnsureCanSetReceipt(donorId);

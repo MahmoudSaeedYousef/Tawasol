@@ -55,8 +55,7 @@ public class AddCaseNoteCommandHandler(
         // ملحوظة داخلية: إشارة لتايم لاين الحالة عند الحكيم
         // والباحث بس، ونص الملحوظة ما يطلعش في الحدث
         if (caseUpdateService is not null)
-            await caseUpdateService.NotifyCaseChangedAsync(
-                @case.Id, "NoteAdded", includePublic: false);
+            await caseUpdateService.NotifyCaseNoteAddedAsync(@case.Id);
 
         // الاسم وقت القراءة: بيتجاب من المستخدمين، فمش متخزن على الحدث
         string? actorName = null;

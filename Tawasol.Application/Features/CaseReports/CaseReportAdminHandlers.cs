@@ -95,7 +95,7 @@ public class CaseReportAdminHandlers(
 
         // شاشة حكيم تاني وعدّاده يتحدثوا صامت
         if (caseUpdateService is not null)
-            await caseUpdateService.NotifyCaseReportStatusChangedAsync(
+            await caseUpdateService.NotifyCaseNeedReportStatusChangedAsync(
                 report.Id, report.Status.ToString());
 
         // تنبيه التكرار في الرد زي القايمة بالظبط: الرقم ظهر في

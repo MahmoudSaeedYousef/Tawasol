@@ -9,9 +9,12 @@ namespace Tawasol.Application.Interfaces.Services;
 /// العقد مع الموبايل:
 /// <list type="bullet">
 /// <item><c>type</c>: نوع الحدث (ثوابت الكلاس ده).</item>
-/// <item><c>target</c>: ‏<c>case</c> لفتح الحالة، أو <c>notifications</c>
-/// لقائمة الإشعارات.</item>
-/// <item><c>caseId</c>: الحالة المرتبطة لو موجودة.</item>
+/// <item><c>target</c>: مكان الإجراء المطلوب — <c>athry</c> لصفحة
+/// «أثري» (تبرع/تعهد صاحب الإشعار نفسه)، <c>case</c> لفتح الحالة،
+/// <c>review</c> لمراجعة الحكيم، <c>researcher</c> لمهام الباحث،
+/// <c>account</c> لحسابي، أو <c>notifications</c> لقائمة الإشعارات.</item>
+/// <item><c>caseId</c>: الحالة المرتبطة لو موجودة، و<c>donationId</c>/
+/// <c>pledgeId</c>: الطلب نفسه عشان «أثري» تفتح عليه وتميّزه.</item>
 /// <item><c>notificationId</c>: الإشعار المحفوظ نفسه، عشان الموبايل
 /// يعلّمه مقروء عند الضغط.</item>
 /// <item><c>eventKey</c>: هوية الواقعة الثابتة (نوع + معرّف الكيان)،
@@ -20,9 +23,11 @@ namespace Tawasol.Application.Interfaces.Services;
 /// غير ما يكتم حدث مختلف.</item>
 /// </list>
 ///
-/// رفض الحالة بيودّي لقائمة الإشعارات مش للحالة: الحالة المرفوضة ممكن
-/// ما تبقاش قابلة للفتح أصلًا، وسبب الرفض موجود في نص الإشعار هناك.
-/// وأي إشعار من غير حالة (تبرع عام مثلًا) بيودّي للقائمة برضه.
+/// إشعارات التبرع والتعهد بتودّي «أثري» مش صفحة الحالة: الإجراء
+/// (رفع المرفق الناقص، إثبات التعهد، معرفة الحسم) مكانه طلب صاحب
+/// الإشعار نفسه هناك، وصفحة الحالة ما فيهاش الإجراء ده. رفض الحالة
+/// بيودّي لقائمة الإشعارات: الحالة المرفوضة ممكن ما تبقاش قابلة
+/// للفتح أصلًا، وسبب الرفض موجود في نص الإشعار هناك.
 /// </summary>
 public static class PushNotificationData
 {
@@ -54,23 +59,82 @@ public static class PushNotificationData
 
     public const string TargetCase = "case";
     public const string TargetNotifications = "notifications";
+    public const string TargetAthry = "athry";
+    public const string TargetReview = "review";
+    public const string TargetResearcher = "researcher";
+    public const string TargetAccount = "account";
+
+    // أنواع إجراءها في «أثري» على طلب صاحب الإشعار نفسه.
+    // الرفض والإلغاء والانتهاء مش هنا: مفيش إجراء بعدهم، وسبب
+    // الرفض موجود في نص الإشعار المحفوظ ومش بيطلع على شاشة
+    // القفل ولا في «أثري»، فوجهتهم قائمة الإشعارات.
+    private static readonly HashSet<string> DonationAthryTypes = new()
+    {
+        DonationVerified, DonationSuspended,
+        DonationCompletionReminder, DonationReminder,
+    };
+
+    private static readonly HashSet<string> PledgeAthryTypes = new()
+    {
+        PledgeAccepted, PledgeReminder,
+        PledgeProofReminder, DeliveryConfirmed,
+    };
+
+    /// <summary>
+    /// وجهة الإشعار حسب نوعه: مكان الإجراء المطلوب، مش الحالة
+    /// المرتبطة. نوع غير معروف (قديم أو جديد لسه ما اتصنفش) بيقع
+    /// على السلوك القديم: الحالة لو موجودة، وإلا القائمة.
+    /// </summary>
+    public static string TargetFor(string? type, Guid? caseId) => type switch
+    {
+        _ when type != null && (DonationAthryTypes.Contains(type)
+            || PledgeAthryTypes.Contains(type)) => TargetAthry,
+        CasePublished or CaseReopened => TargetCase,
+        ReviewQueueHakim => TargetReview,
+        ReviewQueueResearcher => TargetResearcher,
+        IdentityApproved or IdentityRejected => TargetAccount,
+        CaseRejected or RegistrationApproved or RegistrationRejected
+            or PasswordResetApproved or DonationRejected or DonationExpired
+            or PledgeRejected or PledgeCancelled or PledgeExpired
+            => TargetNotifications,
+        _ => caseId.HasValue ? TargetCase : TargetNotifications,
+    };
+
+    /// <summary>
+    /// معرّف التبرع/التعهد صاحب الإشعار، مستخرج من مفتاح الحدث
+    /// الثابت (<c>type:&lt;id&gt;[:...]</c>) اللي كل مرسل بيحطه أصلًا،
+    /// فمفيش عمود جديد ولا migration. بيرجع null لو النوع مش
+    /// تبرع/تعهد أو المفتاح مش شايل معرّف صالح.
+    /// </summary>
+    public static (Guid? DonationId, Guid? PledgeId) EntityIdsFor(
+        string? type, string? eventKey)
+    {
+        if (type == null || string.IsNullOrEmpty(eventKey))
+            return (null, null);
+        var parts = eventKey.Split(':');
+        if (parts.Length < 2 || !Guid.TryParse(parts[1], out var id))
+            return (null, null);
+        if (DonationAthryTypes.Contains(type)) return (id, null);
+        if (PledgeAthryTypes.Contains(type)) return (null, id);
+        return (null, null);
+    }
 
     public static Dictionary<string, string> For(Notification notification, string type)
     {
-        // رفض الحالة ورفض التبرع بيودّوا لقائمة الإشعارات: سبب الرفض
-        // موجود في نص الإشعار المحفوظ هناك، ومش بيطلع على شاشة القفل.
-        var toCase = type != CaseRejected && type != DonationRejected
-            && notification.CaseId.HasValue;
-
+        var (donationId, pledgeId) = EntityIdsFor(type, notification.EventKey);
         var data = new Dictionary<string, string>
         {
             ["type"] = type,
-            ["target"] = toCase ? TargetCase : TargetNotifications,
+            ["target"] = TargetFor(type, notification.CaseId),
             ["notificationId"] = notification.Id.ToString(),
         };
 
         if (notification.CaseId.HasValue)
             data["caseId"] = notification.CaseId.Value.ToString();
+        if (donationId.HasValue)
+            data["donationId"] = donationId.Value.ToString();
+        if (pledgeId.HasValue)
+            data["pledgeId"] = pledgeId.Value.ToString();
 
         if (!string.IsNullOrEmpty(notification.EventKey))
             data["eventKey"] = notification.EventKey;

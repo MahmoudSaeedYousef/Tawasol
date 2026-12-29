@@ -345,18 +345,18 @@ public class CaseUpdateServicePrivacyTests
         var capture = new Capture();
         var service = capture.BuildService();
 
-        await service.NotifyCaseIntakeReportSubmittedAsync(Guid.NewGuid(), "New");
-        await service.NotifyCaseIntakeReportStatusChangedAsync(Guid.NewGuid(), "Contacted");
-        await service.NotifyFeedbackSubmittedAsync(Guid.NewGuid(), "Complaint", "New");
+        await service.NotifyCaseReportCreatedAsync(Guid.NewGuid(), "New");
+        await service.NotifyCaseReportStatusChangedAsync(Guid.NewGuid(), "Contacted");
+        await service.NotifyFeedbackCreatedAsync(Guid.NewGuid(), "Complaint", "New");
         await service.NotifyFeedbackStatusChangedAsync(Guid.NewGuid(), "Done");
 
         Assert.Equal(4, capture.Envelopes.Count);
         Assert.All(capture.Groups, g => Assert.Equal(new[] { "role:Hakim" }, g));
-        Assert.Equal("CaseIntakeReportSubmitted", capture.Envelopes[0].EventType);
+        Assert.Equal("CaseReportCreated", capture.Envelopes[0].EventType);
         Assert.Null(Read(capture.Envelopes[0].Data, "FamilyName"));
         Assert.Null(Read(capture.Envelopes[0].Data, "ContactPhone"));
         Assert.Null(Read(capture.Envelopes[0].Data, "NeedSummary"));
-        Assert.Equal("FeedbackSubmitted", capture.Envelopes[2].EventType);
+        Assert.Equal("FeedbackCreated", capture.Envelopes[2].EventType);
         Assert.Null(Read(capture.Envelopes[2].Data, "Message"));
         Assert.Null(Read(capture.Envelopes[2].Data, "ContactPhone"));
         Assert.Null(Read(capture.Envelopes[2].Data, "DonationTrackingCode"));
@@ -484,5 +484,35 @@ public class CaseUpdateServicePrivacyTests
         Assert.Contains($"user:{donorId}", capture.Groups[0]);
         Assert.Contains($"donation:{pledgeId}", capture.Groups[1]);
         Assert.Null(Read(capture.Envelopes[1].Data, "DonorId"));
+    }
+
+    [Fact]
+    public async Task Owner_and_public_group_gaps_from_the_web_audit_are_covered()
+    {
+        var caseId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var pledgeId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyCasePublishedAsync(caseId, "حالة", ownerId);
+        await service.NotifyCaseStatusChangedAsync(
+            caseId, "Pending", "Published", ownerId, null, "حالة", ownerId);
+        await service.NotifyCaseAwaitingConfirmationAsync(caseId, 1000, 1000, "حالة");
+        await service.NotifyPledgeProofSubmittedAsync(
+            pledgeId, Guid.NewGuid(), ownerId, "Verified", caseId);
+        await service.NotifySurplusRedirectedAsync(caseId, Guid.NewGuid(), ownerId);
+        await service.NotifyNotificationPreferencesChangedAsync(ownerId);
+
+        Assert.Equal(6, capture.Envelopes.Count);
+        Assert.Contains($"user:{ownerId}", capture.Groups[0]);
+        Assert.Contains($"user:{ownerId}", capture.Groups[1]);
+        Assert.Contains("public", capture.Groups[2]);
+        Assert.Equal(caseId, capture.Envelopes[3].CaseId);
+        Assert.Equal(caseId, Read(capture.Envelopes[3].Data, "CaseId"));
+        Assert.Equal("SurplusRedirected", capture.Envelopes[4].EventType);
+        Assert.DoesNotContain("public", capture.Groups[4]);
+        Assert.Equal("NotificationPreferencesChanged", capture.Envelopes[5].EventType);
+        Assert.Equal(new[] { $"user:{ownerId}" }, capture.Groups[5]);
     }
 }

@@ -35,6 +35,14 @@ public static class CaseAccess
 
     public static bool IsOpen(CaseStatus status) => OpenStatuses.Contains(status);
 
+    // ظاهرة لأي حد حتى الزائر دلوقتي: حالة عامة ومنشورة ومش
+    // معلّقة على هوية صاحبها. دي بوابة أي بث عام عن حالة بعينها:
+    // اللي مش ظاهرة ما يتبعتش عنها حاجة لمجموعة العامة.
+    public static bool IsPubliclyVisible(Case @case) =>
+        PublicStatuses.Contains(@case.Status)
+        && @case.IsPublished
+        && !@case.IsAwaitingIdentity;
+
     // نطاق عمل الباحث: مراحل البحث
     public static readonly CaseStatus[] ResearchStatuses =
     {

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Common.Uploads;
 using Tawasol.Application.Features.Cases.Commands.CreateCase;
@@ -80,6 +81,10 @@ public class AddCaseAttachmentsCommandHandler(
             await caseUpdateService.NotifyCaseAttachmentAddedAsync(
                 @case.Id, attachment.Id, attachment.FilePath, attachment.FileName, attachment.FileType, attachment.UploadDate);
         }
+
+        // معرض الزائر وقوائم العامة (الغلاف ممكن يتغير)
+        await caseUpdateService.NotifyCaseChangedAsync(
+            @case.Id, "Attachments", CaseAccess.IsPubliclyVisible(@case));
 
         return Result<bool>.Success(true, "تمت إضافة المرفقات.");
     }

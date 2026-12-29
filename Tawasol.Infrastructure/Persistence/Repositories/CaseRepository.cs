@@ -224,10 +224,11 @@ public class CaseRepository(AppDbContext context) : BaseRepository<Case>(context
         // الجذر بيتشال من الـ ChangeTracker (Remove) مش بـ ExecuteDelete،
         // فالحذف بيتم مع الحفظ اللي جوه الـ commit بتاع نفس الترانزاكشن.
         var caseToDelete = await Context.Cases.FirstAsync(c => c.Id == caseId, ct);
+        var wasPubliclyVisible = CaseAccess.IsPubliclyVisible(caseToDelete);
         Context.Cases.Remove(caseToDelete);
 
         return new CaseCascadeResult(filePaths, donations, inKindDonations, items, attachments,
-            reports, reportAttachments, events, notifications);
+            reports, reportAttachments, events, notifications, wasPubliclyVisible);
     }
 
     public async Task<(IEnumerable<Case> Cases, int TotalCount)> GetCasesPagedAsync(

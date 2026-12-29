@@ -21,7 +21,8 @@ public class AccountDeletionService(
     AppDbContext context,
     UserManager<User> userManager,
     SignInManager<User> signInManager,
-    ILogger<AccountDeletionService> logger) : IAccountDeletionService
+    ILogger<AccountDeletionService> logger,
+    ICaseUpdateService? caseUpdateService = null) : IAccountDeletionService
 {
     // مدة الاحتفاظ بصورة بطاقة مرفوضة قبل مسحها، من وقت قرار الرفض.
     public const int RejectedIdentityRetentionDays = 30;
@@ -96,6 +97,10 @@ public class AccountDeletionService(
 
         await context.SaveChangesAsync(ct);
 
+        // قائمة مستخدمين الحكيم وباقي أجهزة صاحب الحساب يتحدثوا
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyUserUpdatedAsync(userId, "DeletionRequested");
+
         logger.LogWarning(
             "طلب حذف حساب: {UserId} طلب الحذف، الحساب اتوقف فوراً، " +
             "والتنفيذ النهائي {ScheduledDeletionAt}. اتبطل {Tokens} رمز تجديد",
@@ -136,6 +141,9 @@ public class AccountDeletionService(
 
         user.CancelDeletion();
         await context.SaveChangesAsync(ct);
+
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyUserUpdatedAsync(userId, "DeletionCancelled");
 
         logger.LogWarning("إلغاء طلب حذف حساب: {UserId} لغى الطلب ورجع الحساب شغال", userId);
 
@@ -186,6 +194,10 @@ public class AccountDeletionService(
             {
                 filesQueued += await ExecuteDeletionAsync(userId, nowUtc, ct);
                 accountsDeleted++;
+
+                // الحذف النهائي اتنفذ: قائمة الحكيم تتحدث صامت
+                if (caseUpdateService is not null)
+                    await caseUpdateService.NotifyUserUpdatedAsync(userId, "Deleted");
             }
             catch (Exception ex)
             {

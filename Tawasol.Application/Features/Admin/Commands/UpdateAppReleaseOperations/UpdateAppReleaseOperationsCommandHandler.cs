@@ -3,12 +3,15 @@ using MediatR;
 using Tawasol.Application.Common.AppReleases;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.AppReleases;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Features.Admin.Commands.UpdateAppReleaseOperations;
 
-public class UpdateAppReleaseOperationsCommandHandler(IAppReleaseRepository repository)
+public class UpdateAppReleaseOperationsCommandHandler(
+    IAppReleaseRepository repository,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<UpdateAppReleaseOperationsCommand, Result<AppReleaseManifestDto>>
 {
     public async Task<Result<AppReleaseManifestDto>> Handle(
@@ -46,6 +49,11 @@ public class UpdateAppReleaseOperationsCommandHandler(IAppReleaseRepository repo
             request.ActorId, request.Reason.Trim(), beforeJson,
             JsonSerializer.Serialize(dto)), ct);
         await repository.SaveChangesAsync(ct);
+
+        // إيقاف/فرض/تدرج: التطبيق المفتوح يعيد جلب البيان لحظيًا
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyAppReleaseChangedAsync(
+                dto.Channel, dto.Platform);
 
         return Result<AppReleaseManifestDto>.Success(dto, "تم تحديث حالة عرض الإصدار");
     }

@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 
@@ -7,7 +8,8 @@ namespace Tawasol.Application.Features.Notifications.Commands.MarkNotificationAs
 
 public class MarkNotificationAsReadCommandHandler(
     INotificationRepository notificationRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<MarkNotificationAsReadCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(MarkNotificationAsReadCommand request, CancellationToken ct)
@@ -24,6 +26,11 @@ public class MarkNotificationAsReadCommandHandler(
 
         notification.MarkAsRead();
         await unitOfWork.SaveChangesAsync(ct);
+
+        // بادج وقائمة باقي أجهزة نفس الحساب يتحدثوا صامت
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyNotificationReadChangedAsync(
+                request.UserId, request.NotificationId);
 
         return Result<bool>.Success(true, "Notification marked as read.");
     }

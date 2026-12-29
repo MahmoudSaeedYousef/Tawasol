@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
 
@@ -7,7 +8,8 @@ namespace Tawasol.Application.Features.Notifications.Commands.UpdateNotification
 
 public class UpdateNotificationPreferenceCommandHandler(
     IUserRepository userRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<UpdateNotificationPreferenceCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(UpdateNotificationPreferenceCommand request, CancellationToken ct)
@@ -17,6 +19,10 @@ public class UpdateNotificationPreferenceCommandHandler(
 
         user.SetNotificationsEnabled(request.Enabled);
         await unitOfWork.SaveChangesAsync(ct);
+
+        // باقي أجهزة نفس الحساب تعيد جلب التفضيلات صامت
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyNotificationPreferencesChangedAsync(request.UserId);
 
         return Result<bool>.Success(user.NotificationsEnabled, "Notification preference updated.");
     }

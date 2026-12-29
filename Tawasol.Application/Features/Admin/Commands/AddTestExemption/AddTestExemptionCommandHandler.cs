@@ -16,7 +16,8 @@ public class AddTestExemptionCommandHandler(
     IUserRepository users,
     IUnitOfWork unitOfWork,
     IRateLimitGate gate,
-    ILogger<AddTestExemptionCommandHandler> logger)
+    ILogger<AddTestExemptionCommandHandler> logger,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<AddTestExemptionCommand, Result<TestExemptionDto>>
 {
     public const string Forbidden = "FORBIDDEN";
@@ -69,6 +70,7 @@ public class AddTestExemptionCommandHandler(
         await exemptions.AddAsync(exemption, ct);
         await unitOfWork.SaveChangesAsync(ct);
         await gate.RefreshAsync(ct);
+        await NotifyExemptionsChangedAsync();
 
         logger.LogWarning(
             "Test exemption added. Type: device, ExemptionId: {ExemptionId}, AddedByUserId: {UserId}",
@@ -101,6 +103,7 @@ public class AddTestExemptionCommandHandler(
         await exemptions.AddAsync(exemption, ct);
         await unitOfWork.SaveChangesAsync(ct);
         await gate.RefreshAsync(ct);
+        await NotifyExemptionsChangedAsync();
 
         logger.LogWarning(
             "Test exemption added. Type: account, ExemptionId: {ExemptionId}, AddedByUserId: {UserId}",
@@ -126,5 +129,13 @@ public class AddTestExemptionCommandHandler(
         }
 
         return await users.GetByPhoneAsync(identifier, ct);
+    }
+
+    // شاشة استثناءات حكيم تاني تتحدث صامت (مفتاح إعداد داخلي،
+    // الإشارة للحكيم بس ومفيهاش بيانات جهاز أو حساب)
+    private async Task NotifyExemptionsChangedAsync()
+    {
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyAppSettingChangedAsync("testExemptions");
     }
 }

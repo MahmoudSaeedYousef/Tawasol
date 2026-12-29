@@ -56,7 +56,7 @@ public class RejectCaseCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
-            @case.Id, previousStatus, @case.Status.ToString(), request.RejectedBy, request.Reason, @case.Title);
+            @case.Id, previousStatus, @case.Status.ToString(), request.RejectedBy, request.Reason, @case.Title, ownerId: @case.CreatedBy);
 
         // الإشعار بيتبعت للشاشات المفتوحة بعد الحفظ فقط
         if (createdNotification != null)

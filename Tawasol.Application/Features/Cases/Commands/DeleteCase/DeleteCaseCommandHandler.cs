@@ -94,6 +94,18 @@ public class DeleteCaseCommandHandler(
                 "الصفوف اتشالت لكن تعذر تشغيل حذف ملفات الحالة {CaseId} الآن، وهيتعاد من الجوب", request.CaseId);
         }
 
+        // الشاشات المفتوحة على الحالة وقوائمها تعيد الجلب: العامة
+        // بس لو كانت ظاهرة ليهم قبل الحذف
+        try
+        {
+            await caseUpdateService.NotifyCaseChangedAsync(
+                request.CaseId, "Deleted", cascade.WasPubliclyVisible);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "تعذر بث إشارة حذف الحالة {CaseId}", request.CaseId);
+        }
+
         // أرقام القرية بتتغير بالحذف، فبنبلغ الشاشات المفتوحة
         try
         {

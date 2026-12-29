@@ -312,4 +312,213 @@ public class CaseUpdateServicePrivacyTests
 
         Assert.DoesNotContain("public", capture.Groups[0]);
     }
+
+    // فحص التحديث اللحظي الشامل 2026-12-29: الأحداث الجديدة إشارة
+    // بس، وكل حدث بيروح للي ليه حق يشوفه بس.
+
+    [Fact]
+    public async Task Case_changed_reaches_public_only_when_the_case_is_public()
+    {
+        var caseId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyCaseChangedAsync(caseId, "Urgency", includePublic: false);
+        await service.NotifyCaseChangedAsync(caseId, "Deleted", includePublic: true);
+
+        Assert.Equal(2, capture.Envelopes.Count);
+        Assert.Equal("CaseChanged", capture.Envelopes[0].EventType);
+        Assert.Contains($"case:{caseId}", capture.Groups[0]);
+        Assert.Contains("role:Hakim", capture.Groups[0]);
+        Assert.Contains("role:Researcher", capture.Groups[0]);
+        Assert.DoesNotContain("public", capture.Groups[0]);
+        Assert.DoesNotContain($"public-case:{caseId}", capture.Groups[0]);
+        Assert.Equal("Urgency", Read(capture.Envelopes[0].Data, "Change"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "Title"));
+        Assert.Contains("public", capture.Groups[1]);
+        Assert.Contains($"public-case:{caseId}", capture.Groups[1]);
+    }
+
+    [Fact]
+    public async Task Intake_reports_and_feedback_go_to_hakim_only_without_content()
+    {
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyCaseNeedReportCreatedAsync(Guid.NewGuid(), "New");
+        await service.NotifyCaseNeedReportStatusChangedAsync(Guid.NewGuid(), "Contacted");
+        await service.NotifyFeedbackMessageCreatedAsync(Guid.NewGuid(), "Complaint", "New");
+        await service.NotifyFeedbackMessageStatusChangedAsync(Guid.NewGuid(), "Done");
+
+        Assert.Equal(4, capture.Envelopes.Count);
+        Assert.All(capture.Groups, g => Assert.Equal(new[] { "role:Hakim" }, g));
+        Assert.Equal("CaseNeedReportCreated", capture.Envelopes[0].EventType);
+        Assert.Null(Read(capture.Envelopes[0].Data, "FamilyName"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "ContactPhone"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "NeedSummary"));
+        Assert.Equal("FeedbackMessageCreated", capture.Envelopes[2].EventType);
+        Assert.Null(Read(capture.Envelopes[2].Data, "Message"));
+        Assert.Null(Read(capture.Envelopes[2].Data, "ContactPhone"));
+        Assert.Null(Read(capture.Envelopes[2].Data, "DonationTrackingCode"));
+    }
+
+    [Fact]
+    public async Task Public_setting_keys_reach_public_but_internal_keys_stay_hakim_only()
+    {
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyAppSettingChangedAsync("feedback.enabled");
+        await service.NotifyAppSettingChangedAsync("caseReports.enabled");
+        await service.NotifyAppSettingChangedAsync("testExemptions");
+        await service.NotifyAppSettingChangedAsync("rateLimiting.enabled");
+        await service.NotifyTransferMethodsChangedAsync();
+        await service.NotifyCaseNoteAddedAsync(Guid.NewGuid());
+
+        Assert.Equal(6, capture.Envelopes.Count);
+        Assert.Contains("public", capture.Groups[0]);
+        Assert.Contains("public", capture.Groups[1]);
+        Assert.Equal(new[] { "role:Hakim" }, capture.Groups[2]);
+        Assert.Equal(new[] { "role:Hakim" }, capture.Groups[3]);
+        Assert.Equal("TransferMethodsChanged", capture.Envelopes[4].EventType);
+        Assert.Contains("public", capture.Groups[4]);
+        Assert.Null(Read(capture.Envelopes[4].Data, "Number"));
+        Assert.Equal("CaseNoteAdded", capture.Envelopes[5].EventType);
+        Assert.DoesNotContain("public", capture.Groups[5]);
+        Assert.Null(Read(capture.Envelopes[5].Data, "Note"));
+        Assert.All(capture.Envelopes, e => Assert.Null(Read(e.Data, "Value")));
+    }
+
+    [Fact]
+    public async Task App_release_change_is_a_public_signal_with_channel_and_platform_only()
+    {
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyAppReleaseChangedAsync("stable", "android");
+
+        Assert.Single(capture.Envelopes);
+        Assert.Equal("AppReleaseChanged", capture.Envelopes[0].EventType);
+        Assert.Equal(new[] { "public" }, capture.Groups[0]);
+        Assert.Equal("stable", Read(capture.Envelopes[0].Data, "Channel"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "DownloadUrl"));
+    }
+
+    [Fact]
+    public async Task Surplus_refund_signals_go_to_hakim_donor_and_tracking_group_only()
+    {
+        var caseId = Guid.NewGuid();
+        var donationId = Guid.NewGuid();
+        var donorId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifySurplusRefundRequestedAsync(caseId, donationId, donorId);
+        await service.NotifySurplusRefundedAsync(caseId, donationId, donorId);
+
+        Assert.Equal(2, capture.Envelopes.Count);
+        Assert.All(capture.Groups, g =>
+        {
+            Assert.Contains("role:Hakim", g);
+            Assert.Contains($"user:{donorId}", g);
+            Assert.Contains($"donation:{donationId}", g);
+            Assert.DoesNotContain("public", g);
+            Assert.DoesNotContain($"case:{caseId}", g);
+        });
+        Assert.Equal("RefundRequested", Read(capture.Envelopes[0].Data, "Resolution"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "Amount"));
+    }
+
+    [Fact]
+    public async Task Registration_and_password_reset_signals_carry_ids_and_decision_only()
+    {
+        var userId = Guid.NewGuid();
+        var requestId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyRegistrationRequestCreatedAsync(userId);
+        await service.NotifyRegistrationRequestReviewedAsync(userId, approved: false);
+        await service.NotifyPasswordResetRequestCreatedAsync(requestId, userId);
+        await service.NotifyPasswordResetRequestReviewedAsync(requestId, userId, approved: true);
+
+        Assert.Equal(4, capture.Envelopes.Count);
+        Assert.Equal(new[] { "role:Hakim" }, capture.Groups[0]);
+        Assert.Contains($"user:{userId}", capture.Groups[1]);
+        Assert.Equal(false, Read(capture.Envelopes[1].Data, "Approved"));
+        Assert.Null(Read(capture.Envelopes[1].Data, "Reason"));
+        Assert.Null(Read(capture.Envelopes[1].Data, "PhoneNumber"));
+        Assert.Equal(new[] { "role:Hakim" }, capture.Groups[2]);
+        Assert.Contains($"user:{userId}", capture.Groups[3]);
+        Assert.Null(Read(capture.Envelopes[3].Data, "Token"));
+        Assert.Null(Read(capture.Envelopes[3].Data, "Reason"));
+    }
+
+    [Fact]
+    public async Task Account_signals_stay_with_the_owner()
+    {
+        var userId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyNotificationReadChangedAsync(userId, null);
+        await service.NotifyAccountSecurityChangedAsync(userId, "PasswordChanged");
+        await service.NotifyPointsUpdatedAsync(userId);
+
+        Assert.Equal(3, capture.Envelopes.Count);
+        Assert.Equal(new[] { $"user:{userId}" }, capture.Groups[0]);
+        Assert.Equal(true, Read(capture.Envelopes[0].Data, "All"));
+        Assert.Equal(new[] { $"user:{userId}" }, capture.Groups[1]);
+        Assert.Contains("role:Hakim", capture.Groups[2]);
+        Assert.Contains($"user:{userId}", capture.Groups[2]);
+        Assert.Null(Read(capture.Envelopes[2].Data, "Points"));
+    }
+
+    [Fact]
+    public async Task Delivery_confirmed_reaches_the_pledge_tracking_group_sanitized()
+    {
+        var caseId = Guid.NewGuid();
+        var pledgeId = Guid.NewGuid();
+        var donorId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDeliveryConfirmedAsync(
+            caseId, Guid.NewGuid(), 2, donorId, "بطاطين", pledgeId);
+
+        Assert.Equal(2, capture.Envelopes.Count);
+        Assert.Contains($"user:{donorId}", capture.Groups[0]);
+        Assert.Contains($"donation:{pledgeId}", capture.Groups[1]);
+        Assert.Null(Read(capture.Envelopes[1].Data, "DonorId"));
+    }
+
+    [Fact]
+    public async Task Owner_and_public_group_gaps_from_the_web_audit_are_covered()
+    {
+        var caseId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var pledgeId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyCasePublishedAsync(caseId, "حالة", ownerId);
+        await service.NotifyCaseStatusChangedAsync(
+            caseId, "Pending", "Published", ownerId, null, "حالة", ownerId);
+        await service.NotifyCaseAwaitingConfirmationAsync(caseId, 1000, 1000, "حالة");
+        await service.NotifyPledgeProofSubmittedAsync(
+            pledgeId, Guid.NewGuid(), ownerId, "Verified", caseId);
+        await service.NotifySurplusRedirectedAsync(caseId, Guid.NewGuid(), ownerId);
+        await service.NotifyNotificationPreferencesChangedAsync(ownerId);
+
+        Assert.Equal(6, capture.Envelopes.Count);
+        Assert.Contains($"user:{ownerId}", capture.Groups[0]);
+        Assert.Contains($"user:{ownerId}", capture.Groups[1]);
+        Assert.Contains("public", capture.Groups[2]);
+        Assert.Equal(caseId, capture.Envelopes[3].CaseId);
+        Assert.Equal(caseId, Read(capture.Envelopes[3].Data, "CaseId"));
+        Assert.Equal("SurplusRedirected", capture.Envelopes[4].EventType);
+        Assert.DoesNotContain("public", capture.Groups[4]);
+        Assert.Equal("NotificationPreferencesChanged", capture.Envelopes[5].EventType);
+        Assert.Equal(new[] { $"user:{ownerId}" }, capture.Groups[5]);
+    }
 }

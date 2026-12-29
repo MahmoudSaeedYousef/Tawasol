@@ -114,14 +114,14 @@ namespace Tawasol.Application.Interfaces.Services
         // بلاغ «بلّغ عن حالة» وصل/اتغيرت حالته: للحكيم بس، معرّف
         // وحالة بس — الاسم والرقم ووصف الاحتياج ما يطلعوش في حدث.
         // الإشارة صامتة (إعادة جلب القائمة والعدّاد)، مش إشعار فوري.
-        Task NotifyCaseIntakeReportSubmittedAsync(Guid reportId, string status)
+        Task NotifyCaseReportCreatedAsync(Guid reportId, string status)
             => Task.CompletedTask;
-        Task NotifyCaseIntakeReportStatusChangedAsync(Guid reportId, string status)
+        Task NotifyCaseReportStatusChangedAsync(Guid reportId, string status)
             => Task.CompletedTask;
 
         // شكوى/اقتراح وصل/اتغيرت حالته: للحكيم بس، معرّف ونوع
         // وحالة بس — نص الرسالة ورقم التواصل وكود التتبع برّه الحدث.
-        Task NotifyFeedbackSubmittedAsync(Guid feedbackId, string type, string status)
+        Task NotifyFeedbackCreatedAsync(Guid feedbackId, string type, string status)
             => Task.CompletedTask;
         Task NotifyFeedbackStatusChangedAsync(Guid feedbackId, string status)
             => Task.CompletedTask;
@@ -135,6 +135,8 @@ namespace Tawasol.Application.Interfaces.Services
         // حسم فائض بطلب استرداد أو تأكيد الاسترداد: نفس مجموعات
         // مراجعة طلب الدفع (الحكيم وصاحب الطلب ومتابع الكود)،
         // معرّفات وحالة الحسم بس من غير مبلغ.
+        Task NotifySurplusRedirectedAsync(Guid? caseId, Guid donationId, Guid? donorId)
+            => Task.CompletedTask;
         Task NotifySurplusRefundRequestedAsync(Guid? caseId, Guid donationId, Guid? donorId)
             => Task.CompletedTask;
         Task NotifySurplusRefundedAsync(Guid? caseId, Guid donationId, Guid? donorId)
@@ -166,6 +168,11 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyPointsUpdatedAsync(Guid userId)
             => Task.CompletedTask;
 
+        // تفضيلات إشعارات اتغيرت على جهاز: إشارة لباقي أجهزة
+        // نفس الحساب تعيد جلب التفضيلات، من غير قيمها في الحدث.
+        Task NotifyNotificationPreferencesChangedAsync(Guid userId)
+            => Task.CompletedTask;
+
         // تغيير أمان على الحساب (كلمة سر اتغيرت/اتعينت من رابط
         // استرداد): لصاحب الحساب بس عشان باقي أجهزته تعيد التحقق،
         // والحكيم مالوش دعوة بتوقيت تغيير كلمة سر حد.
@@ -178,5 +185,20 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity,
             Guid donorId, string? itemName, Guid pledgeId) =>
             NotifyDeliveryConfirmedAsync(caseId, itemId, quantity, donorId, itemName);
+
+        // صاحب الحالة لازم توصله أحداث حالته على شاشته المفتوحة
+        // حتى لو مش منضم لمجموعة الحالة: نفس الحدث بيروح لمجموعته
+        // الشخصية كمان. الافتراضي بيحوّل للنسخ القديمة.
+        Task NotifyCasePublishedAsync(Guid caseId, string title, Guid ownerId) =>
+            NotifyCasePublishedAsync(caseId, title);
+        Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to,
+            Guid? actorId, string? reason, string? title, Guid? ownerId) =>
+            NotifyCaseStatusChangedAsync(caseId, from, to, actorId, reason, title);
+
+        // إثبات تسليم بمعرّف الحالة في الغلاف والبيانات، عشان
+        // شاشة الحالة تعرف الحدث يخصها من غير جلب التعهد.
+        Task NotifyPledgeProofSubmittedAsync(Guid pledgeId, Guid itemId,
+            Guid donorId, string status, Guid? caseId) =>
+            NotifyPledgeProofSubmittedAsync(pledgeId, itemId, donorId, status);
     }
 }

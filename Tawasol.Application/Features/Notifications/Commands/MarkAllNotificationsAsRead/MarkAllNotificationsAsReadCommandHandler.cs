@@ -28,7 +28,7 @@ public class MarkAllNotificationsAsReadCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         if (caseUpdateService is not null)
-            await caseUpdateService.NotifyNotificationsReadAsync(request.UserId, null);
+            await caseUpdateService.NotifyNotificationReadChangedAsync(request.UserId, null);
 
         return Result<int>.Success(unread.Count, $"{unread.Count} notifications marked as read.");
     }

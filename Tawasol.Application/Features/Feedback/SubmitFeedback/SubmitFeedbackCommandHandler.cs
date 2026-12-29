@@ -127,7 +127,7 @@ public class SubmitFeedbackCommandHandler(
         // إشارة صامتة للحكيم بس (معرّف ونوع وحالة): قائمته
         // وعدّاده المفتوحين يتحدثوا، من غير نص ولا رقم تواصل
         if (caseUpdateService is not null)
-            await caseUpdateService.NotifyFeedbackCreatedAsync(
+            await caseUpdateService.NotifyFeedbackMessageCreatedAsync(
                 feedback.Id, feedback.Type.ToString(), feedback.Status.ToString());
 
         // تأكيد استلام بس: مفيش id ولا كود متابعة ولا وعد برد

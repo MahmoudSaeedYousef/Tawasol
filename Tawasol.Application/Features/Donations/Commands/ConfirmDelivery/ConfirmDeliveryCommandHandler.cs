@@ -248,8 +248,13 @@ public class ConfirmDeliveryCommandHandler(
             foreach (var allocated in allocations)
             {
                 await caseUpdateService.NotifyDeliveryConfirmedAsync(
-                    @case.Id, item.Id, allocated.Quantity, allocated.Pledge.DonorId, item.Name);
+                    @case.Id, item.Id, allocated.Quantity, allocated.Pledge.DonorId, item.Name,
+                    allocated.Pledge.Id);
             }
+
+            // نقاط التسليم غيّرت رصيد/مستوى كل متعهد وصل منه جزء
+            foreach (var donorId in allocations.Select(a => a.Pledge.DonorId).Distinct())
+                await caseUpdateService.NotifyPointsUpdatedAsync(donorId);
 
             // اكتمال الحالة (لو حصل) ثم إحصائيات القرية
             if (allItemsDelivered)

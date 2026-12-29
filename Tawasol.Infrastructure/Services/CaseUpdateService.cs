@@ -309,7 +309,7 @@ namespace Tawasol.Infrastructure.Services
         // صاحب الحالة في مجموعته الشخصية: شاشته المفتوحة على
         // حالته تتحدث حتى لو مش منضم لمجموعة الحالة
         public Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to,
-            Guid? actorId, string? reason, string? title, Guid? ownerId)
+            Guid? actorId, string? reason = null, string? title = null, Guid? ownerId = null)
         {
             var groups = new List<string>
             {

@@ -34,7 +34,7 @@ public class ChangeCaseStatusCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
-            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy, title: @case.Title);
+            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy, title: @case.Title, ownerId: @case.CreatedBy);
 
         // إغلاق/خروج من النشر بيخفيها من قوائم العامة، والدخول
         // للنشر بيظهرها: إشارة إعادة جلب للعامة لو كانت أو بقت
@@ -52,7 +52,7 @@ public class ChangeCaseStatusCommandHandler(
 
         // نفس مسار الاعتماد لما الحالة بتتحوّل لـ Published من هنا
         if (@case.Status == CaseStatus.Published)
-            await caseUpdateService.NotifyCasePublishedAsync(@case.Id, @case.Title);
+            await caseUpdateService.NotifyCasePublishedAsync(@case.Id, @case.Title, @case.CreatedBy);
 
         return Result<bool>.Success(true, "Case approved and published successfully.");
     }

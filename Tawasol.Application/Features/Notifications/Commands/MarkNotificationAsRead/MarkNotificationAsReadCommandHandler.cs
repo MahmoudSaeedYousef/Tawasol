@@ -29,7 +29,7 @@ public class MarkNotificationAsReadCommandHandler(
 
         // بادج وقائمة باقي أجهزة نفس الحساب يتحدثوا صامت
         if (caseUpdateService is not null)
-            await caseUpdateService.NotifyNotificationsReadAsync(
+            await caseUpdateService.NotifyNotificationReadChangedAsync(
                 request.UserId, request.NotificationId);
 
         return Result<bool>.Success(true, "Notification marked as read.");

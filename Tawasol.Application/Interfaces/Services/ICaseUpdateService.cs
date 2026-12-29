@@ -114,16 +114,28 @@ namespace Tawasol.Application.Interfaces.Services
         // بلاغ «بلّغ عن حالة» وصل/اتغيرت حالته: للحكيم بس، معرّف
         // وحالة بس — الاسم والرقم ووصف الاحتياج ما يطلعوش في حدث.
         // الإشارة صامتة (إعادة جلب القائمة والعدّاد)، مش إشعار فوري.
-        Task NotifyCaseReportCreatedAsync(Guid reportId, string status)
+        Task NotifyCaseNeedReportCreatedAsync(Guid reportId, string status)
             => Task.CompletedTask;
-        Task NotifyCaseReportStatusChangedAsync(Guid reportId, string status)
+        Task NotifyCaseNeedReportStatusChangedAsync(Guid reportId, string status)
             => Task.CompletedTask;
 
         // شكوى/اقتراح وصل/اتغيرت حالته: للحكيم بس، معرّف ونوع
         // وحالة بس — نص الرسالة ورقم التواصل وكود التتبع برّه الحدث.
-        Task NotifyFeedbackCreatedAsync(Guid feedbackId, string type, string status)
+        Task NotifyFeedbackMessageCreatedAsync(Guid feedbackId, string type, string status)
             => Task.CompletedTask;
-        Task NotifyFeedbackStatusChangedAsync(Guid feedbackId, string status)
+        Task NotifyFeedbackMessageStatusChangedAsync(Guid feedbackId, string status)
+            => Task.CompletedTask;
+
+        // قنوات الدفع اتغيرت (إضافة/تعديل/تفعيل/إيقاف): إشارة
+        // عامة من غير أي بيانات قناة، وشاشة التبرع المفتوحة تعيد
+        // جلب القنوات من REST. اسم مستقل عن AppSettingChanged عشان
+        // العميل يفرّقها عن مفاتيح الإعدادات العامة.
+        Task NotifyTransferMethodsChangedAsync()
+            => Task.CompletedTask;
+
+        // ملحوظة داخلية على حالة: إشارة لتايم لاين الحالة عند
+        // الحكيم والباحث، ونص الملحوظة ما يطلعش في الحدث.
+        Task NotifyCaseNoteAddedAsync(Guid caseId)
             => Task.CompletedTask;
 
         // بيان إصدار التطبيق اتنشر/اتوقف/اتفرض: إشارة عامة لكل
@@ -144,22 +156,22 @@ namespace Tawasol.Application.Interfaces.Services
 
         // طلب تسجيل وصل للحكيم/اتحسم: معرّف وقرار بس، من غير اسم
         // أو رقم أو سبب رفض. الحسم بيروح لصاحبه كمان.
-        Task NotifyRegistrationRequestedAsync(Guid userId)
+        Task NotifyRegistrationRequestCreatedAsync(Guid userId)
             => Task.CompletedTask;
-        Task NotifyRegistrationReviewedAsync(Guid userId, bool approved)
+        Task NotifyRegistrationRequestReviewedAsync(Guid userId, bool approved)
             => Task.CompletedTask;
 
         // طلب استرداد كلمة سر وصل/اتحسم: معرّفات وقرار بس — الرابط
         // والسبب ما يطلعوش في حدث أبدًا. الحسم بيروح لصاحبه كمان.
-        Task NotifyPasswordResetRequestedAsync(Guid requestId, Guid userId)
+        Task NotifyPasswordResetRequestCreatedAsync(Guid requestId, Guid userId)
             => Task.CompletedTask;
-        Task NotifyPasswordResetReviewedAsync(Guid requestId, Guid userId, bool approved)
+        Task NotifyPasswordResetRequestReviewedAsync(Guid requestId, Guid userId, bool approved)
             => Task.CompletedTask;
 
         // إشعارات اتعلّمت مقروءة على جهاز: إشارة لباقي أجهزة نفس
         // الحساب تعيد جلب القائمة والبادج. notificationId فاضي
         // يعني الكل اتعلّم مقروء.
-        Task NotifyNotificationsReadAsync(Guid userId, Guid? notificationId)
+        Task NotifyNotificationReadChangedAsync(Guid userId, Guid? notificationId)
             => Task.CompletedTask;
 
         // نقاط اتمنحت (ومستوى الحساب ممكن يكون اتغير معاها):

@@ -383,6 +383,66 @@ namespace Tawasol.Infrastructure.Services
                 groups.ToArray());
         }
 
+        // مجموعات انتقالات مراجعة طلب دفع واحد: الحكيم، وصاحب الطلب
+        // لو مسجل، ومتابع التبرع بالكود (الضيف). مفيش مجموعة حالة
+        // ولا عامة: التعليق وسببه شأن صاحب الطلب والحكيم بس.
+        private static string[] DonationReviewGroups(Guid donationId, Guid? donorId)
+        {
+            var groups = new List<string>
+            {
+                RealtimeGroups.Role("Hakim"),
+                RealtimeGroups.Donation(donationId)
+            };
+            if (donorId.HasValue) groups.Add(RealtimeGroups.User(donorId.Value));
+            return groups.ToArray();
+        }
+
+        // تعليق الحكيم لطلب الدفع: إشارة بس، السبب والمهلة من REST
+        // (الإشعار المحفوظ فيه السبب كامل لصاحب الطلب).
+        public Task NotifyDonationSuspendedAsync(Guid? caseId, Guid donationId, Guid? donorId) =>
+            PublishAsync(
+                new CaseEventEnvelope("DonationSuspended", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { DonationId = donationId, CaseId = caseId, Status = "Pending", IsSuspended = true }),
+                DonationReviewGroups(donationId, donorId));
+
+        // إيصال اترفع (أول مرة أو إكمال بعد تعليق): الحكيم يعيد جلب
+        // طابور المراجعة، وصاحب الطلب يعيد جلب «أثري»/التتبع.
+        public Task NotifyDonationReceiptUploadedAsync(Guid? caseId, Guid donationId, Guid? donorId, bool resumedFromSuspension) =>
+            PublishAsync(
+                new CaseEventEnvelope("DonationReceiptUploaded", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new
+                    {
+                        DonationId = donationId,
+                        CaseId = caseId,
+                        Status = "Pending",
+                        IsSuspended = false,
+                        ResumedFromSuspension = resumedFromSuspension
+                    }),
+                DonationReviewGroups(donationId, donorId));
+
+        // تمديد المهلة: حدث باسمه بدل إعادة استخدام
+        // DonationPendingCreated اللي ما كانش بيوصل لصاحب الطلب أصلًا.
+        public Task NotifyDonationDeadlineExtendedAsync(Guid? caseId, Guid donationId, Guid? donorId, bool isSuspended) =>
+            PublishAsync(
+                new CaseEventEnvelope("DonationDeadlineExtended", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { DonationId = donationId, CaseId = caseId, Status = "Pending", IsSuspended = isSuspended }),
+                DonationReviewGroups(donationId, donorId));
+
+        // مهلة الإكمال خلصت من غير رفع: الطلب رجع للحكيم يحسمه
+        public Task NotifyDonationSuspensionReturnedAsync(Guid? caseId, Guid donationId, Guid? donorId) =>
+            PublishAsync(
+                new CaseEventEnvelope("DonationSuspensionReturned", caseId, DateTime.UtcNow, EnvelopeVersion,
+                    new { DonationId = donationId, CaseId = caseId, Status = "Pending", IsSuspended = true }),
+                DonationReviewGroups(donationId, donorId));
+
+        // إثبات تسليم تعهد عيني: معرّفات بس، من غير صورة ولا اسم
+        public Task NotifyPledgeProofSubmittedAsync(Guid pledgeId, Guid itemId, Guid donorId, string status) =>
+            PublishAsync(
+                new CaseEventEnvelope("PledgeProofSubmitted", null, DateTime.UtcNow, EnvelopeVersion,
+                    new { PledgeId = pledgeId, ItemId = itemId, Status = status }),
+                RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId),
+                RealtimeGroups.Donation(pledgeId));
+
         public async Task NotifyFundDonationCreatedAsync(Guid donationId, decimal amount, Guid? donorId)
         {
             var donorGroups = new List<string> { RealtimeGroups.Role("Hakim") };

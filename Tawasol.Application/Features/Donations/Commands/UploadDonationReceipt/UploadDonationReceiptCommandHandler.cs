@@ -13,7 +13,8 @@ public class UploadDonationReceiptCommandHandler(
     IDonationRepository donationRepository,
     IFileService fileService,
     IUnitOfWork unitOfWork,
-    IReviewQueueNotifier? reviewQueueNotifier = null)
+    IReviewQueueNotifier? reviewQueueNotifier = null,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<UploadDonationReceiptCommand, Result<string>>
 {
     public async Task<Result<string>> Handle(UploadDonationReceiptCommand request, CancellationToken ct)
@@ -58,6 +59,12 @@ public class UploadDonationReceiptCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // إشارة لحظية للحكيم وصاحب الطلب ومتابع الكود: من غيرها
+        // الحكيم لازم يعمل refresh عشان يشوف الإيصال الجديد.
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyDonationReceiptUploadedAsync(
+                donation.CaseId, donation.Id, donation.DonorId, wasSuspended);
 
         // الإيصال وصل: التبرع بقى جاهز لمراجعة الحكيم في الطابور المجمّع
         if (reviewQueueNotifier is not null)

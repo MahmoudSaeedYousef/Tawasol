@@ -14,7 +14,8 @@ public class UploadDonationReceiptByCodeCommandHandler(
     IDonationRepository donationRepository,
     IFileService fileService,
     IUnitOfWork unitOfWork,
-    IReviewQueueNotifier? reviewQueueNotifier = null)
+    IReviewQueueNotifier? reviewQueueNotifier = null,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<UploadDonationReceiptByCodeCommand, Result<string>>
 {
     // أكواد ثابتة، عشان الـendpoint يرد 400/404/409/413/415 برسايل واضحة
@@ -97,6 +98,11 @@ public class UploadDonationReceiptByCodeCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // إشارة لحظية للحكيم وصاحب الطلب (لو مسجل) ومتابع الكود
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyDonationReceiptUploadedAsync(
+                donation.CaseId, donation.Id, donation.DonorId, wasSuspended);
 
         // إيصال الضيف وصل بالكود: التبرع جاهز لمراجعة الحكيم مجمّعًا
         if (reviewQueueNotifier is not null)

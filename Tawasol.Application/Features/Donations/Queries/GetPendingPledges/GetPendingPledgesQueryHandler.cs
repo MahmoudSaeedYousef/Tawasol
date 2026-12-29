@@ -19,7 +19,7 @@ public class GetPendingPledgesQueryHandler(
         var dtos = new List<PendingPledgeDto>();
 
         // الأقدم الأول، لأنه مستني من أطول وقت
-        foreach (var pledge in pendingPledges.OrderBy(d => d.CreatedAt))
+        foreach (var pledge in pendingPledges.OrderByDescending(d => d.CreatedAt))
         {
             var item = await caseItemRepository.GetByIdAsync(pledge.CaseItemId, ct);
             var @case = item == null ? null : await caseRepository.GetByIdAsync(item.CaseId, ct);

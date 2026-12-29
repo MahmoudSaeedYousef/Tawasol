@@ -18,7 +18,15 @@ public record NotificationDto(
     Guid? CaseId,
     string? Type,
     string? EventKey,
-    string? SurfaceKey);
+    string? SurfaceKey,
+    // وجهة الضغطة ومعرّف الطلب نفسه، محسوبة من النوع ومفتاح
+    // الحدث بنفس قاعدة PushNotificationData، عشان قائمة
+    // الإشعارات في الموبايل والويب تودّي لمكان الإجراء
+    // («أثري» على الطلب المعلّق مثلًا) مش لصفحة الحالة.
+    // إضافية في آخر الـDTO فالنسخ القديمة بتتجاهلها.
+    string Target,
+    Guid? DonationId,
+    Guid? PledgeId);
 
 public record GetMyNotificationsQuery(Guid UserId)
     : IRequest<Result<IEnumerable<NotificationDto>>>;

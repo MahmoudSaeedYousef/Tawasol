@@ -73,7 +73,7 @@ public class AdminFeedbackHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         if (caseUpdateService is not null)
-            await caseUpdateService.NotifyFeedbackStatusChangedAsync(
+            await caseUpdateService.NotifyFeedbackMessageStatusChangedAsync(
                 message.Id, message.Status.ToString());
 
         return Result<FeedbackMessageDto>.Success(

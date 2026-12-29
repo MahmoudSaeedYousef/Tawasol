@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
@@ -33,6 +34,8 @@ public class ReorderCaseAttachmentsCommandHandler(
 
         // الترتيب الجديد بيمشي للمجموعة عشان أي شاشة مفتوحة تعيد الترتيب فوراً
         await caseUpdateService.NotifyCaseAttachmentsReorderedAsync(@case.Id, request.AttachmentIds);
+        await caseUpdateService.NotifyCaseChangedAsync(
+            @case.Id, "Attachments", CaseAccess.IsPubliclyVisible(@case));
 
         return Result<bool>.Success(true, "تم ترتيب الصور.");
     }

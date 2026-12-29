@@ -194,6 +194,12 @@ public class DonationConfirmationExpiryJob(
         donation.MarkSuspensionReturned(DateTime.UtcNow);
         await unitOfWork.SaveChangesAsync(ct);
 
+        // إشارة لحظية: عدد الطابور ما اتغيرش (الطلب كان Pending
+        // أصلًا) فتحديث الطابور لوحده ممكن ما يبعتش حاجة، وشاشة
+        // المراجعة لازم تعرف إن الطلب رجع للحسم.
+        await caseUpdateService.NotifyDonationSuspensionReturnedAsync(
+            donation.CaseId, donation.Id, donation.DonorId);
+
         if (reviewQueueNotifier is not null)
             await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 

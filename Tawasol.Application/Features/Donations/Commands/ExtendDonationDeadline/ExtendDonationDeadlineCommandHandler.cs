@@ -29,9 +29,11 @@ public class ExtendDonationDeadlineCommandHandler(
 
         await unitOfWork.SaveChangesAsync(ct);
 
-        // المتعهد يعرف إن المهلة اتمددت
-        await caseUpdateService.NotifyDonationPendingCreatedAsync(
-            donation.Id, donation.Amount ?? 0, donation.CaseId, donation.DonorId);
+        // المتعهد يعرف إن المهلة اتمددت: حدث باسمه بيوصل لصاحب
+        // الطلب نفسه، بدل DonationPendingCreated اللي كان بيروح
+        // للحكيم ومجموعة الحالة والعامة ومش لصاحب الطلب.
+        await caseUpdateService.NotifyDonationDeadlineExtendedAsync(
+            donation.CaseId, donation.Id, donation.DonorId, donation.IsSuspended);
 
         var deadline = donation.IsSuspended
             ? donation.CompletionDeadlineUtc!.Value

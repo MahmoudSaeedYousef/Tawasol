@@ -219,6 +219,88 @@ public class CaseUpdateServicePrivacyTests
         Assert.Equal(1500m, Read(capture.Envelopes[1].Data, "CollectedAmount"));
     }
 
+    // انتقالات مراجعة طلب الدفع (تعليق/إيصال/تمديد/رجوع): إشارة
+    // بمعرّفات بس للحكيم وصاحب الطلب ومتابع الكود، ومش لمجموعة
+    // الحالة ولا العامة، ومن غير سبب أو مبلغ أو معرّف متبرع.
+    [Fact]
+    public async Task Donation_review_signals_go_to_hakim_donor_and_tracking_group_only()
+    {
+        var caseId = Guid.NewGuid();
+        var donationId = Guid.NewGuid();
+        var donorId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDonationSuspendedAsync(caseId, donationId, donorId);
+        await service.NotifyDonationReceiptUploadedAsync(caseId, donationId, donorId, resumedFromSuspension: true);
+        await service.NotifyDonationDeadlineExtendedAsync(caseId, donationId, donorId, isSuspended: true);
+        await service.NotifyDonationSuspensionReturnedAsync(caseId, donationId, donorId);
+
+        Assert.Equal(
+            new[]
+            {
+                "DonationSuspended", "DonationReceiptUploaded",
+                "DonationDeadlineExtended", "DonationSuspensionReturned"
+            },
+            capture.Envelopes.Select(e => e.EventType).ToArray());
+        Assert.All(capture.Groups, groups =>
+        {
+            Assert.Contains("role:Hakim", groups);
+            Assert.Contains($"user:{donorId}", groups);
+            Assert.Contains($"donation:{donationId}", groups);
+            Assert.DoesNotContain(groups, g => g.StartsWith("public"));
+            Assert.DoesNotContain($"case:{caseId}", groups);
+        });
+        Assert.All(capture.Envelopes, envelope =>
+        {
+            Assert.Equal(donationId, Read(envelope.Data, "DonationId"));
+            Assert.Equal("Pending", Read(envelope.Data, "Status"));
+            Assert.Null(Read(envelope.Data, "DonorId"));
+            Assert.Null(Read(envelope.Data, "Reason"));
+            Assert.Null(Read(envelope.Data, "Amount"));
+        });
+        Assert.Equal(true, Read(capture.Envelopes[0].Data, "IsSuspended"));
+        Assert.Equal(false, Read(capture.Envelopes[1].Data, "IsSuspended"));
+        Assert.Equal(true, Read(capture.Envelopes[1].Data, "ResumedFromSuspension"));
+    }
+
+    // تبرع ضيف معلّق: مفيش حساب يتبعت له، فالحكيم ومتابع الكود بس
+    [Fact]
+    public async Task A_suspended_guest_donation_signals_hakim_and_tracking_group_only()
+    {
+        var donationId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDonationSuspendedAsync(Guid.NewGuid(), donationId, donorId: null);
+
+        Assert.Single(capture.Envelopes);
+        Assert.Equal(
+            new[] { "role:Hakim", $"donation:{donationId}" },
+            capture.Groups[0].ToArray());
+    }
+
+    [Fact]
+    public async Task Pledge_proof_submitted_signals_hakim_donor_and_tracking_group_only()
+    {
+        var pledgeId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        var donorId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyPledgeProofSubmittedAsync(pledgeId, itemId, donorId, "Verified");
+
+        Assert.Single(capture.Envelopes);
+        Assert.Equal("PledgeProofSubmitted", capture.Envelopes[0].EventType);
+        Assert.Contains("role:Hakim", capture.Groups[0]);
+        Assert.Contains($"user:{donorId}", capture.Groups[0]);
+        Assert.Contains($"donation:{pledgeId}", capture.Groups[0]);
+        Assert.Equal(pledgeId, Read(capture.Envelopes[0].Data, "PledgeId"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "DonorId"));
+        Assert.Null(Read(capture.Envelopes[0].Data, "ProofPhotoUrl"));
+    }
+
     [Fact]
     public async Task A_surplus_pending_donation_without_a_case_stays_off_public()
     {

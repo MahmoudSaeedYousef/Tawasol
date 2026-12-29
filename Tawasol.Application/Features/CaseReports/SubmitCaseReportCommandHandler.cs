@@ -95,7 +95,7 @@ public class SubmitCaseReportCommandHandler(
         // إشارة صامتة للحكيم بس (معرّف وحالة): قائمته وعدّاده
         // المفتوحين يتحدثوا، من غير إشعار فوري ولا بيانات أسرة
         if (caseUpdateService is not null)
-            await caseUpdateService.NotifyCaseIntakeReportSubmittedAsync(
+            await caseUpdateService.NotifyCaseReportCreatedAsync(
                 report.Id, report.Status.ToString());
 
         // تأكيد استلام بس: من غير id ولا كود متابعة، ومفيش إشعار

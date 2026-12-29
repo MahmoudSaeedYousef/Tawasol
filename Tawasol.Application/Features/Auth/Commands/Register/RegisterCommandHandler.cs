@@ -46,7 +46,7 @@ public class RegisterCommandHandler(
             && Guid.TryParse(result.Data.Id, out var userId))
         {
             if (caseUpdateService is not null)
-                await caseUpdateService.NotifyRegistrationRequestedAsync(userId);
+                await caseUpdateService.NotifyRegistrationRequestCreatedAsync(userId);
             if (reviewQueueNotifier is not null)
                 await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
         }

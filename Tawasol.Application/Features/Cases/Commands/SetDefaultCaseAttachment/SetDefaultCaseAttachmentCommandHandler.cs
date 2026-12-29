@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
@@ -34,6 +35,9 @@ public class SetDefaultCaseAttachmentCommandHandler(
         // الرابط الجديد بيمشي للمجموعة عشان الكروت المفتوحة تبدّل صورتها
         await caseUpdateService.NotifyCaseDefaultImageChangedAsync(
             @case.Id, request.AttachmentId, @case.ResolveDefaultAttachment()?.FilePath);
+        // كروت القوائم والرئيسية عند العامة تبدّل صورتها
+        await caseUpdateService.NotifyCaseChangedAsync(
+            @case.Id, "Attachments", CaseAccess.IsPubliclyVisible(@case));
 
         return Result<bool>.Success(true, "تم تعيين الصورة الافتراضية.");
     }

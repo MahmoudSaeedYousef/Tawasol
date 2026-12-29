@@ -9,7 +9,7 @@ public class DonationOptions
 
     // أقل وأقصى مبلغ لتبرع الضيف: حماية من التبرعات الوهمية الصغيرة،
     // وسقف للمرة الواحدة. المسجل مش داخل في الحدود دي.
-    public decimal GuestMinAmount { get; set; } = 10m;
+    public decimal GuestMinAmount { get; set; } = 5m;
     public decimal GuestMaxAmount { get; set; } = 50_000m;
 
     // أقصى عدد تبرعات ضيف من نفس الجهاز/العنوان في ٢٤ ساعة

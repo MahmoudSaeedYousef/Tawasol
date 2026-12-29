@@ -15,7 +15,8 @@ public class SubmitCaseReportCommandHandler(
     ICaseReportRepository reports,
     ISettingsService settingsService,
     IUnitOfWork unitOfWork,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<SubmitCaseReportCommand, Result<SubmitCaseReportResponseDto>>
 {
     // أكواد ثابتة للعميل يفرّق بيها سبب الرفض من غير تخمين من
@@ -90,6 +91,12 @@ public class SubmitCaseReportCommandHandler(
 
         await reports.AddAsync(report, ct);
         await unitOfWork.SaveChangesAsync(ct);
+
+        // إشارة صامتة للحكيم بس (معرّف وحالة): قائمته وعدّاده
+        // المفتوحين يتحدثوا، من غير إشعار فوري ولا بيانات أسرة
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyCaseIntakeReportSubmittedAsync(
+                report.Id, report.Status.ToString());
 
         // تأكيد استلام بس: من غير id ولا كود متابعة، ومفيش إشعار
         // فوري — الحكيم بيشوف العدّاد جوه التطبيق ويراجع دفعة واحدة

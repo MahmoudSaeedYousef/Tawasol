@@ -18,8 +18,8 @@ public class GetPendingDonationsQueryHandler(
         var pendingDonations = await donationRepository.GetByStatusAsync(DonationStatus.Pending, ct);
         var dtos = new List<PendingDonationDto>();
 
-        // الأقدم الأول، عشان اللي مستني أطول وقت يتراجع الأول
-        foreach (var donation in pendingDonations.OrderBy(d => d.CreatedAt))
+        // الأحدث الأول (قرار محمود 2026-12-29)
+        foreach (var donation in pendingDonations.OrderByDescending(d => d.CreatedAt))
         {
             // تبرع الضيف مالوش حساب ولا اسم، والكود المرجعي هو اللي بيطابق بيه
             var donor = donation.DonorId.HasValue

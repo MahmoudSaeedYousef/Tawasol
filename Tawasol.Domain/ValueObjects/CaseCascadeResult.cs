@@ -11,4 +11,7 @@ public record CaseCascadeResult(
     int VerificationReports,
     int VerificationReportAttachments,
     int CaseEvents,
-    int Notifications);
+    int Notifications,
+    // كانت ظاهرة للعامة قبل الحذف؟ بيقرر إشارة الحذف توصل
+    // لمجموعة العامة (قوائم الزوار) ولا لأ.
+    bool WasPubliclyVisible = false);

@@ -92,7 +92,7 @@ public class SaveTransferMethodCommandHandler(
             new TransferMethodChangeLog(method, action, request.ActorId, before), ct);
 
         await repository.SaveChangesAsync(ct);
-        await caseUpdateService.NotifyAppSettingChangedAsync("transferMethods");
+        await caseUpdateService.NotifyTransferMethodsChangedAsync();
 
         var dto = new TransferMethodDto(
             method.Id, method.Kind, method.Number, method.RecipientName, method.DisplayOrder, method.IsEnabled,

@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -29,6 +30,8 @@ public class SetCaseVisibilityCommandHandler(
         // الحجب بيتحسب وقت القراءة، فأي شاشة مفتوحة عندها النسخة القديمة.
         // الحدث ده بيخلي القوايم وشاشة التفاصيل تعيد الجلب.
         await caseUpdateService.NotifyCaseUpdatedAsync(@case.Id, @case.Title, @case.Description);
+        await caseUpdateService.NotifyCaseChangedAsync(
+            @case.Id, "Visibility", CaseAccess.IsPubliclyVisible(@case));
 
         return Result<bool>.Success(true, request.HideName || request.HideContact
             ? "تم تحديث اللي يظهر للناس."

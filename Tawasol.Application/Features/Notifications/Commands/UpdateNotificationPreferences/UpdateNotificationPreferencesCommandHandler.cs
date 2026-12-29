@@ -1,6 +1,7 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.Notifications;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -9,7 +10,8 @@ namespace Tawasol.Application.Features.Notifications.Commands.UpdateNotification
 
 public class UpdateNotificationPreferencesCommandHandler(
     IUserRepository userRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<UpdateNotificationPreferencesCommand, Result<NotificationPreferencesDto>>
 {
     public async Task<Result<NotificationPreferencesDto>> Handle(
@@ -50,6 +52,9 @@ public class UpdateNotificationPreferencesCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyNotificationPreferencesChangedAsync(request.UserId);
 
         return Result<NotificationPreferencesDto>.Success(
             NotificationPreferencesDto.From(user),

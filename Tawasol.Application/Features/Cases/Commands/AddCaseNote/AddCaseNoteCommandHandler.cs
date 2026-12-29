@@ -12,7 +12,8 @@ public class AddCaseNoteCommandHandler(
     ICaseRepository caseRepository,
     ICaseEventCollector caseEventCollector,
     IUserRepository userRepository,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<AddCaseNoteCommand, Result<CaseTimelineEventDto>>
 {
     // أكواد أخطاء ثابتة، عشان الـendpoint يحوّلها لرموز HTTP واضحة
@@ -50,6 +51,11 @@ public class AddCaseNoteCommandHandler(
         caseEventCollector.Add(noteEvent);
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // ملحوظة داخلية: إشارة لتايم لاين الحالة عند الحكيم
+        // والباحث بس، ونص الملحوظة ما يطلعش في الحدث
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyCaseNoteAddedAsync(@case.Id);
 
         // الاسم وقت القراءة: بيتجاب من المستخدمين، فمش متخزن على الحدث
         string? actorName = null;

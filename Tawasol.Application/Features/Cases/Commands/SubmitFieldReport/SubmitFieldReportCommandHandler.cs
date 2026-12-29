@@ -78,7 +78,7 @@ public class SubmitFieldReportCommandHandler(
             await caseUpdateService.NotifyCaseReportSubmittedAsync(
                 @case.Id, report.Id, report.IsUrgent, report.Attachments.Count, report.CreatedAt);
             await caseUpdateService.NotifyCaseStatusChangedAsync(
-                @case.Id, previousStatus, @case.Status.ToString(), request.ResearcherId, title: @case.Title);
+                @case.Id, previousStatus, @case.Status.ToString(), request.ResearcherId, title: @case.Title, ownerId: @case.CreatedBy);
 
             // التقرير الميداني وصل: الحالة دخلت طابور قرار الحكيم مجمّعة
             if (reviewQueueNotifier is not null)

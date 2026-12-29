@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Common.Settings;
 using Tawasol.Application.Features.Cases.Commands.AddCaseAttachments;
 using Tawasol.Application.Common.Uploads;
@@ -100,6 +101,12 @@ public class ReplaceCaseAttachmentImageCommandHandler(
                 attachment.FileType,
                 attachment.UploadDate);
         }
+
+        // إشارة إعادة جلب: العامة بس لو صورة عرض وحالة ظاهرة،
+        // ومستند الإثبات إشارته داخلية بس
+        await caseUpdateService.NotifyCaseChangedAsync(
+            @case.Id, "Attachments",
+            attachment.IsDisplay && CaseAccess.IsPubliclyVisible(@case));
 
         // بعد نجاح الحفظ فقط: الأصل الأول بيتحفظ على السيرفر كمرجع للحكيم،
         // فاللي بيتمسح هنا هو النسخة المطموسة القديمة (لو الحكيم طمس تاني)،

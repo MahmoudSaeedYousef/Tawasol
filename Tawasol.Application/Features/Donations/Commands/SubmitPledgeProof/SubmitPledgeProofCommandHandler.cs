@@ -14,7 +14,8 @@ public class SubmitPledgeProofCommandHandler(
     IInKindDonationRepository inKindDonationRepository,
     IUnitOfWork unitOfWork,
     IReviewQueueNotifier? reviewQueueNotifier = null,
-    ICaseUpdateService? caseUpdateService = null)
+    ICaseUpdateService? caseUpdateService = null,
+    ICaseItemRepository? caseItemRepository = null)
     : IRequestHandler<SubmitPledgeProofCommand, Result<string>>
 {
     public async Task<Result<string>> Handle(SubmitPledgeProofCommand request, CancellationToken ct)
@@ -58,8 +59,14 @@ public class SubmitPledgeProofCommandHandler(
         // إشارة لحظية للحكيم وصاحب التعهد ومتابع الكود، زي إيصال
         // التبرع المالي بالظبط
         if (caseUpdateService is not null)
+        {
+            var owningCase = caseItemRepository is null
+                ? null
+                : await caseItemRepository.GetCaseByItemIdAsync(pledge.CaseItemId, ct);
             await caseUpdateService.NotifyPledgeProofSubmittedAsync(
-                pledge.Id, pledge.CaseItemId, pledge.DonorId, pledge.Status.ToString());
+                pledge.Id, pledge.CaseItemId, pledge.DonorId, pledge.Status.ToString(),
+                owningCase?.Id);
+        }
 
         // إثبات التسليم مستني تأكيد الحكيم: يدخل الطابور المجمّع فورًا
         if (reviewQueueNotifier is not null)

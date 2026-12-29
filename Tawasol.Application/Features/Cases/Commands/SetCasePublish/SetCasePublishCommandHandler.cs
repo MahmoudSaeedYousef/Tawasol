@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -31,6 +32,11 @@ public class SetCasePublishCommandHandler(
 
         // الحالة اختفت من القوايم أو رجعت لها، فالشاشات المفتوحة تعيد الجلب.
         await caseUpdateService.NotifyCaseUpdatedAsync(@case.Id, @case.Title, @case.Description);
+        // الإيقاف بيخفيها من قوائم العامة والرجوع بيظهرها: الإشارة
+        // للعامة في الحالتين طول ما حالتها من الحالات العامة
+        await caseUpdateService.NotifyCaseChangedAsync(
+            @case.Id, "PublishState",
+            CaseAccess.PublicStatuses.Contains(@case.Status) && !@case.IsAwaitingIdentity);
 
         return Result<bool>.Success(true,
             request.IsPublished ? "تمت إعادة نشر الحالة." : "تم إيقاف نشر الحالة.");

@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Interfaces;
 using Tawasol.Domain.Interfaces.Repositories;
@@ -26,6 +27,8 @@ public class RemoveCaseAttachmentCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseAttachmentRemovedAsync(@case.Id, request.AttachmentId);
+        await caseUpdateService.NotifyCaseChangedAsync(
+            @case.Id, "Attachments", CaseAccess.IsPubliclyVisible(@case));
 
         // بعد نجاح الحفظ فقط: نحذف الملف من التخزين — الصورة نفسها والأصل قبل الطمس لو موجود
         foreach (var filePath in filePaths)

@@ -29,7 +29,7 @@ public class RequestResearchCaseCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
-            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy, title: @case.Title);
+            @case.Id, previousStatus, @case.Status.ToString(), request.UpdatedBy, title: @case.Title, ownerId: @case.CreatedBy);
         await caseUpdateService.NotifyCaseResearchRequestedAsync(@case.Id, request.UpdatedBy);
 
         // طلب بحث للباحثين: محفوظ وبادج فورًا، وpush مجمّع عند حد أو وقت.

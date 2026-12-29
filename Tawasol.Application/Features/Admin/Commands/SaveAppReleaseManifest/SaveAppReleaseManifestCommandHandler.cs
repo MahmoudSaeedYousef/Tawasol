@@ -3,12 +3,15 @@ using MediatR;
 using Tawasol.Application.Common.AppReleases;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.DTOs.AppReleases;
+using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Entities;
 using Tawasol.Domain.Interfaces.Repositories;
 
 namespace Tawasol.Application.Features.Admin.Commands.SaveAppReleaseManifest;
 
-public class SaveAppReleaseManifestCommandHandler(IAppReleaseRepository repository)
+public class SaveAppReleaseManifestCommandHandler(
+    IAppReleaseRepository repository,
+    ICaseUpdateService? caseUpdateService = null)
     : IRequestHandler<SaveAppReleaseManifestCommand, Result<AppReleaseManifestDto>>
 {
     public async Task<Result<AppReleaseManifestDto>> Handle(
@@ -79,6 +82,11 @@ public class SaveAppReleaseManifestCommandHandler(IAppReleaseRepository reposito
             manifest, action, request.ActorId, request.Reason.Trim(),
             beforeJson, JsonSerializer.Serialize(dto)), ct);
         await repository.SaveChangesAsync(ct);
+
+        // نشر/تحديث بيان: التطبيق المفتوح يعيد جلب البيان لحظيًا
+        if (caseUpdateService is not null)
+            await caseUpdateService.NotifyAppReleaseChangedAsync(
+                dto.Channel, dto.Platform);
 
         return Result<AppReleaseManifestDto>.Success(dto, "تم حفظ بيان الإصدار");
     }

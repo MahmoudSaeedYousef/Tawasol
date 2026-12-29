@@ -94,11 +94,11 @@ public class ApproveCaseCommandHandler(
         }
 
         await caseUpdateService.NotifyCaseStatusChangedAsync(
-            @case.Id, previousStatus, @case.Status.ToString(), request.ApprovedBy, title: @case.Title);
+            @case.Id, previousStatus, @case.Status.ToString(), request.ApprovedBy, title: @case.Title, ownerId: @case.CreatedBy);
 
         // النشر نفسه: بث لكل المستخدمين المسجّلين، عشان أي حد عنده التطبيق
         // يعرف إن فيه حالة جديدة نزلت (الحالة بتتحوّل لـ Published هنا)
-        await caseUpdateService.NotifyCasePublishedAsync(@case.Id, @case.Title);
+        await caseUpdateService.NotifyCasePublishedAsync(@case.Id, @case.Title, @case.CreatedBy);
 
         // إشعارات صاحب الحالة والباحث، بعد الحفظ فقط
         foreach (var (_, notification, _, _) in createdNotifications)

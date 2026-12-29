@@ -135,6 +135,9 @@ public class SurplusCommandHandler(
             // مراجعته، وجمهور الحالة الجديدة يعرف المتبقي الجديد.
             await caseUpdateService.NotifyDonationPendingCreatedAsync(
                 donation.Id, amount, donation.CaseId, donation.DonorId);
+            // حسم الفائض نفسه: صاحب الفائض ومتابع الكود والحكيم
+            await caseUpdateService.NotifySurplusRedirectedAsync(
+                donation.CaseId, donation.Id, donation.DonorId);
             if (reviewQueueNotifier is not null)
                 await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
             var suggested = DonationQueueRules.Remaining(target, pendingAfter) <= 0
@@ -190,6 +193,11 @@ public class SurplusCommandHandler(
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
 
+            // إشارة للحكيم وصاحب الفائض ومتابع الكود: عدد الطابور
+            // ما اتغيرش فتحديثه لوحده ممكن ما يبعتش حاجة
+            if (changed)
+                await caseUpdateService.NotifySurplusRefundRequestedAsync(
+                    donation.CaseId, donation.Id, donation.DonorId);
             if (changed && reviewQueueNotifier is not null)
                 await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 
@@ -246,6 +254,8 @@ public class SurplusCommandHandler(
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
 
+            await caseUpdateService.NotifySurplusRefundedAsync(
+                donation.CaseId, donation.Id, donation.DonorId);
             if (reviewQueueNotifier is not null)
                 await reviewQueueNotifier.RefreshHakimQueueAsync(ct);
 

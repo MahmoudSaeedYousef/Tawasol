@@ -98,5 +98,85 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyAppSettingChangedAsync(string key);
         // سطر جديد في سجل الأخطاء: تصنيف وكود حالة بس، من غير مسار أو رسالة.
         Task NotifyErrorLogCreatedAsync(string category, int statusCode);
+
+        // فحص التحديث اللحظي الشامل (2026-12-29): أحداث إشارة بس
+        // بمعرّفات وحالة/نوع التغيير، والحقيقة من REST. التنفيذ
+        // الافتراضي فاضي زي أحداث #84 عشان الـfakes ما تتكسرش.
+
+        // تغيير على حالة ما كانش ليه إشارة توصل لكل الشاشات المفتوحة
+        // (تفاصيل/نشر/حجب/استعجال/مرفقات/ملحوظة/حذف/حالة): إشارة
+        // إعادة جلب للحالة والقوائم. includePublic بس لو الحالة كانت
+        // أو بقت ظاهرة للعامة، عشان حالة غير منشورة ما تتسربش حتى
+        // بمعرّفها للي مالوش حق يشوفها. change نوع التغيير بس.
+        Task NotifyCaseChangedAsync(Guid caseId, string change, bool includePublic)
+            => Task.CompletedTask;
+
+        // بلاغ «بلّغ عن حالة» وصل/اتغيرت حالته: للحكيم بس، معرّف
+        // وحالة بس — الاسم والرقم ووصف الاحتياج ما يطلعوش في حدث.
+        // الإشارة صامتة (إعادة جلب القائمة والعدّاد)، مش إشعار فوري.
+        Task NotifyCaseIntakeReportSubmittedAsync(Guid reportId, string status)
+            => Task.CompletedTask;
+        Task NotifyCaseIntakeReportStatusChangedAsync(Guid reportId, string status)
+            => Task.CompletedTask;
+
+        // شكوى/اقتراح وصل/اتغيرت حالته: للحكيم بس، معرّف ونوع
+        // وحالة بس — نص الرسالة ورقم التواصل وكود التتبع برّه الحدث.
+        Task NotifyFeedbackSubmittedAsync(Guid feedbackId, string type, string status)
+            => Task.CompletedTask;
+        Task NotifyFeedbackStatusChangedAsync(Guid feedbackId, string status)
+            => Task.CompletedTask;
+
+        // بيان إصدار التطبيق اتنشر/اتوقف/اتفرض: إشارة عامة لكل
+        // اتصال (البيان نفسه عام) بالقناة والمنصة بس، والتطبيق
+        // المفتوح يعيد جلب البيان من REST بدل ما يستنى فتحه الجاي.
+        Task NotifyAppReleaseChangedAsync(string channel, string platform)
+            => Task.CompletedTask;
+
+        // حسم فائض بطلب استرداد أو تأكيد الاسترداد: نفس مجموعات
+        // مراجعة طلب الدفع (الحكيم وصاحب الطلب ومتابع الكود)،
+        // معرّفات وحالة الحسم بس من غير مبلغ.
+        Task NotifySurplusRefundRequestedAsync(Guid? caseId, Guid donationId, Guid? donorId)
+            => Task.CompletedTask;
+        Task NotifySurplusRefundedAsync(Guid? caseId, Guid donationId, Guid? donorId)
+            => Task.CompletedTask;
+
+        // طلب تسجيل وصل للحكيم/اتحسم: معرّف وقرار بس، من غير اسم
+        // أو رقم أو سبب رفض. الحسم بيروح لصاحبه كمان.
+        Task NotifyRegistrationRequestedAsync(Guid userId)
+            => Task.CompletedTask;
+        Task NotifyRegistrationReviewedAsync(Guid userId, bool approved)
+            => Task.CompletedTask;
+
+        // طلب استرداد كلمة سر وصل/اتحسم: معرّفات وقرار بس — الرابط
+        // والسبب ما يطلعوش في حدث أبدًا. الحسم بيروح لصاحبه كمان.
+        Task NotifyPasswordResetRequestedAsync(Guid requestId, Guid userId)
+            => Task.CompletedTask;
+        Task NotifyPasswordResetReviewedAsync(Guid requestId, Guid userId, bool approved)
+            => Task.CompletedTask;
+
+        // إشعارات اتعلّمت مقروءة على جهاز: إشارة لباقي أجهزة نفس
+        // الحساب تعيد جلب القائمة والبادج. notificationId فاضي
+        // يعني الكل اتعلّم مقروء.
+        Task NotifyNotificationsReadAsync(Guid userId, Guid? notificationId)
+            => Task.CompletedTask;
+
+        // نقاط اتمنحت (ومستوى الحساب ممكن يكون اتغير معاها):
+        // إشارة لصاحب الحساب والحكيم يعيدوا جلب البروفايل/القائمة،
+        // من غير عدد النقاط في الحدث.
+        Task NotifyPointsUpdatedAsync(Guid userId)
+            => Task.CompletedTask;
+
+        // تغيير أمان على الحساب (كلمة سر اتغيرت/اتعينت من رابط
+        // استرداد): لصاحب الحساب بس عشان باقي أجهزته تعيد التحقق،
+        // والحكيم مالوش دعوة بتوقيت تغيير كلمة سر حد.
+        Task NotifyAccountSecurityChangedAsync(Guid userId, string change)
+            => Task.CompletedTask;
+
+        // تأكيد تسليم بمعرّف التعهد: متابع التعهد بالكود لازم
+        // توصله الإشارة زي القبول والرفض والإلغاء. الافتراضي
+        // بيحوّل للنسخة القديمة عشان الـfakes ما تتكسرش.
+        Task NotifyDeliveryConfirmedAsync(Guid caseId, Guid itemId, int quantity,
+            Guid donorId, string? itemName, Guid pledgeId) =>
+            NotifyDeliveryConfirmedAsync(caseId, itemId, quantity, donorId, itemName);
     }
 }

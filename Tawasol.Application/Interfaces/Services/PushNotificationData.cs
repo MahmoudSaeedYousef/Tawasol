@@ -65,16 +65,19 @@ public static class PushNotificationData
     public const string TargetAccount = "account";
 
     // أنواع إجراءها في «أثري» على طلب صاحب الإشعار نفسه.
+    // الرفض والإلغاء والانتهاء مش هنا: مفيش إجراء بعدهم، وسبب
+    // الرفض موجود في نص الإشعار المحفوظ ومش بيطلع على شاشة
+    // القفل ولا في «أثري»، فوجهتهم قائمة الإشعارات.
     private static readonly HashSet<string> DonationAthryTypes = new()
     {
-        DonationVerified, DonationRejected, DonationSuspended,
-        DonationCompletionReminder, DonationReminder, DonationExpired,
+        DonationVerified, DonationSuspended,
+        DonationCompletionReminder, DonationReminder,
     };
 
     private static readonly HashSet<string> PledgeAthryTypes = new()
     {
-        PledgeAccepted, PledgeRejected, PledgeCancelled, PledgeReminder,
-        PledgeExpired, PledgeProofReminder, DeliveryConfirmed,
+        PledgeAccepted, PledgeReminder,
+        PledgeProofReminder, DeliveryConfirmed,
     };
 
     /// <summary>
@@ -91,7 +94,9 @@ public static class PushNotificationData
         ReviewQueueResearcher => TargetResearcher,
         IdentityApproved or IdentityRejected => TargetAccount,
         CaseRejected or RegistrationApproved or RegistrationRejected
-            or PasswordResetApproved => TargetNotifications,
+            or PasswordResetApproved or DonationRejected or DonationExpired
+            or PledgeRejected or PledgeCancelled or PledgeExpired
+            => TargetNotifications,
         _ => caseId.HasValue ? TargetCase : TargetNotifications,
     };
 

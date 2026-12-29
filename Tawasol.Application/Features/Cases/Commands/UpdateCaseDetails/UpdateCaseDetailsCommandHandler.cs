@@ -1,5 +1,6 @@
 using MediatR;
 using Tawasol.Application.Common.Models;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.Exceptions;
 using Tawasol.Domain.Interfaces;
@@ -42,6 +43,10 @@ public class UpdateCaseDetailsCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         await caseUpdateService.NotifyCaseUpdatedAsync(@case.Id, @case.Title, @case.Description);
+        // القوائم والرئيسية وشاشة الزائر: إشارة إعادة جلب، والعامة
+        // بس لو الحالة ظاهرة ليهم أصلًا
+        await caseUpdateService.NotifyCaseChangedAsync(
+            @case.Id, "Details", CaseAccess.IsPubliclyVisible(@case));
 
         return Result<bool>.Success(true, "Case updated successfully.");
     }

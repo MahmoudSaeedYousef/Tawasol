@@ -204,7 +204,7 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyCasePublishedAsync(Guid caseId, string title, Guid ownerId) =>
             NotifyCasePublishedAsync(caseId, title);
         Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to,
-            Guid? actorId, string? reason, string? title, Guid? ownerId) =>
+            Guid? actorId, string? reason = null, string? title = null, Guid? ownerId = null) =>
             NotifyCaseStatusChangedAsync(caseId, from, to, actorId, reason, title);
 
         // إثبات تسليم بمعرّف الحالة في الغلاف والبيانات، عشان

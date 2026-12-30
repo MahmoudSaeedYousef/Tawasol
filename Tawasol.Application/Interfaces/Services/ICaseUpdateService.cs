@@ -16,7 +16,7 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyCaseAwaitingConfirmationAsync(Guid caseId, decimal pledgedAmount, decimal targetAmount, string? title = null);
         // تعهد عيني جديد: الاسم الحقيقي للحكيم وللمتعهد، والاسم البديل (لو مخفي)
         // لمجموعة الحالة، ومعاهم اسم البند والكمية عشان الشريط الطاير.
-        Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false);
+        Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false, Guid? pledgeId = null);
         // PledgeId واسم البند والكمية للكل، وDonorId للحكيم وللمتعهد نفسه بس.
         // reason موجود بس في إلغاء الحكيم للمقبول، وبيروح للحكيم وللمتعهد
         // نفسه بس — مش لمجموعة الحالة.

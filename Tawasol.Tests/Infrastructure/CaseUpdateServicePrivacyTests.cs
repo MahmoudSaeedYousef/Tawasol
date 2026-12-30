@@ -48,11 +48,13 @@ public class CaseUpdateServicePrivacyTests
     {
         var caseId = Guid.NewGuid();
         var donorId = Guid.NewGuid();
+        var pledgeId = Guid.NewGuid();
         var capture = new Capture();
         var service = capture.BuildService();
 
         await service.NotifyPledgeCreatedAsync(
-            caseId, Guid.NewGuid(), donorId, "أحمد محمود", "بطاطين", 3, isAnonymous: true);
+            caseId, Guid.NewGuid(), donorId, "أحمد محمود", "بطاطين", 3, isAnonymous: true,
+            pledgeId: pledgeId);
 
         Assert.Equal(2, capture.Envelopes.Count);
 
@@ -65,6 +67,10 @@ public class CaseUpdateServicePrivacyTests
         Assert.Contains($"case:{caseId}", capture.Groups[1]);
         Assert.Equal(DonorVisibility.AnonymousPledgeLabel, Read(capture.Envelopes[1].Data, "DonorName"));
         Assert.Null(Read(capture.Envelopes[1].Data, "DonorId"));
+
+        // PledgeId في النسختين عشان تتبع الكود يحدّث لحظياً
+        Assert.Equal(pledgeId, Read(capture.Envelopes[0].Data, "PledgeId"));
+        Assert.Equal(pledgeId, Read(capture.Envelopes[1].Data, "PledgeId"));
     }
 
     [Fact]
@@ -493,6 +499,8 @@ public class CaseUpdateServicePrivacyTests
         Assert.Contains($"user:{donorId}", capture.Groups[0]);
         Assert.Contains($"donation:{pledgeId}", capture.Groups[1]);
         Assert.Null(Read(capture.Envelopes[1].Data, "DonorId"));
+        Assert.Equal(pledgeId, Read(capture.Envelopes[0].Data, "PledgeId"));
+        Assert.Equal(pledgeId, Read(capture.Envelopes[1].Data, "PledgeId"));
     }
 
     [Fact]

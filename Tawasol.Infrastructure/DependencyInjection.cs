@@ -28,6 +28,8 @@ public static class DependencyInjection
         {
             // سجل أحداث الحالة بيتسجل من نفس نقطة الحفظ
             options.AddInterceptors(sp.GetRequiredService<CaseEventInterceptor>());
+            // SQL ما يظهرش إلا بطيء أو فاشل، ومن غير قيم باراميترز
+            options.AddInterceptors(sp.GetRequiredService<SlowQueryLoggingInterceptor>());
 
             options.UseSqlServer(connectionString,
                 b => b.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName));
@@ -111,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<ICurrentUser, CurrentUser>();
         services.AddScoped<ICaseEventCollector, CaseEventCollector>();
         services.AddScoped<CaseEventInterceptor>();
+        services.AddSingleton<SlowQueryLoggingInterceptor>();
 
         // بوابة حدود المحاولات: نسخة ذاكرة واحدة من مفتاح القواعد
         // المؤقت واستثناءات التجربة، بتقراها حدود المعدل في كل طلب

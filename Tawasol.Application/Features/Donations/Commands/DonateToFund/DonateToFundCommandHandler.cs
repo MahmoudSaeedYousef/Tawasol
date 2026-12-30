@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Idempotency;
@@ -29,7 +30,8 @@ public class DonateToFundCommandHandler(
     IReviewQueueNotifier? reviewQueueNotifier = null,
     ITransferMethodRepository? transferMethodRepository = null,
     IDonationQueueRepository? queueRepository = null,
-    IUserRepository? userRepository = null)
+    IUserRepository? userRepository = null,
+    ILogger<DonateToFundCommandHandler>? logger = null)
     : IRequestHandler<DonateToFundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateToFundCommand request, CancellationToken ct)
@@ -169,6 +171,10 @@ public class DonateToFundCommandHandler(
                     decision, donation.Id, DateTime.UtcNow);
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
+            logger?.LogInformation(
+                "تبرع اتسجل {DonationId}: {Amount} جنيه، حالة {CaseId}، ضيف {IsGuest}",
+                donation.Id, donation.Amount, donation.CaseId, donation.IsGuestDonation);
+
 
             // البث بعد الـ commit بس
             await caseUpdateService.NotifyFundDonationCreatedAsync(donation.Id, donation.Amount ?? 0, donation.DonorId);

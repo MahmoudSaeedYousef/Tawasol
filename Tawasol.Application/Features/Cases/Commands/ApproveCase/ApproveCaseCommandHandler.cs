@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Tawasol.Application.Common.Models;
 using Tawasol.Application.Features.Notifications.ReviewQueue;
 using Tawasol.Application.Features.Notifications.Templates;
@@ -17,7 +18,8 @@ public class ApproveCaseCommandHandler(
     ISmartNotificationService smartNotifications,
     IUnitOfWork unitOfWork,
     ICaseUpdateService caseUpdateService,
-    IReviewQueueNotifier? reviewQueueNotifier = null)
+    IReviewQueueNotifier? reviewQueueNotifier = null,
+    ILogger<ApproveCaseCommandHandler>? logger = null)
     : IRequestHandler<ApproveCaseCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(ApproveCaseCommand request, CancellationToken ct)
@@ -78,6 +80,7 @@ public class ApproveCaseCommandHandler(
 
         // 4. حفظ كل التغييرات (تحديث الحالة + إضافة الإشعارات) في وحدة عمل واحدة
         await unitOfWork.SaveChangesAsync(ct);
+        logger?.LogInformation("حالة اتنشرت {CaseId} بواسطة {ApprovedBy}", @case.Id, request.ApprovedBy);
 
         // الـpush بعد الحفظ بس، مش قبله: مفيش تنبيه شبحي عن نشر ما حصلش.
         // وبقرار المحرك: صاحب الحالة شخصي فوري، والباحث تشغيلي مجمّع.

@@ -193,9 +193,12 @@ public class CaseUpdateServicePrivacyTests
         var capture = new Capture();
         var service = capture.BuildService();
 
+        var donorId = Guid.NewGuid();
         await service.NotifyDonationPendingCreatedAsync(
-            Guid.NewGuid(), 500, caseId, Guid.NewGuid());
+            Guid.NewGuid(), 500, caseId, donorId);
 
+        // صاحب الطلب مستلم، والحمولة من غير بياناته
+        Assert.Contains($"user:{donorId}", capture.Groups[0]);
         Assert.Contains("public", capture.Groups[0]);
         Assert.Contains($"public-case:{caseId}", capture.Groups[0]);
         Assert.Null(Read(capture.Envelopes[0].Data, "DonorId"));

@@ -309,7 +309,7 @@ namespace Tawasol.Infrastructure.Services
             PublishAsync(
                 new CaseEventEnvelope("CaseAttachmentRemoved", caseId, DateTime.UtcNow, EnvelopeVersion,
                     new { CaseId = caseId, AttachmentId = attachmentId }),
-                RealtimeGroups.Case(caseId));
+                RealtimeGroups.Case(caseId), RealtimeGroups.Role("Hakim"));
 
         // معاه عنوان الحالة عشان الشريط الطاير يكتب «الحالة X بقت ...» من غير قراءة
         public Task NotifyCaseStatusChangedAsync(Guid caseId, string? from, string to, Guid? actorId, string? reason = null, string? title = null) =>

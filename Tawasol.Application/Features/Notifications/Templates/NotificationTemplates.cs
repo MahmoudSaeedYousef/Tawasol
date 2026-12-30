@@ -1,3 +1,4 @@
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Interfaces.Services;
 using Tawasol.Domain.ValueObjects;
 
@@ -265,12 +266,24 @@ public static class NotificationTemplates
             : new("تم رفض حالتك",
                 $"الحالة «{caseTitle}» اترفضت. السبب: {reason}");
 
+    // المرحلة الأولى: إضافة الحالات للباحث والحكيم بس
+    // (PhaseOneCaseCreationPolicy)، فالنص ما يوعدش المستخدم العادي
+    // إنه يبعت حالة، وبيوجّهه لـ«بلّغ عن حالة» الخفيفة. لما العلم
+    // يتقلب وترجع الإضافة للكل، الصياغة القديمة ترجع لوحدها.
     public static NotificationText IdentityApproved(string? language) =>
-        En(language)
-            ? new("Your identity is verified",
-                "Your identity is verified, and you can submit your case now.")
-            : new("تم تأكيد هويتك",
-                "هويتك اتأكدت، وتقدر تبعت حالتك دلوقتي.");
+        PhaseOneCaseCreationPolicy.StaffOnly
+            ? En(language)
+                ? new("Your identity is verified",
+                    "Your identity is verified. Thank you. "
+                    + "If you know a family that needs help, you can report their case through \u201cReport a case\u201d.")
+                : new("تم تأكيد هويتك",
+                    "هويتك اتأكدت، شكراً ليك. "
+                    + "ولو تعرف أسرة محتاجة مساعدة، تقدر تبلّغ عن حالتها من «بلّغ عن حالة».")
+            : En(language)
+                ? new("Your identity is verified",
+                    "Your identity is verified, and you can submit your case now.")
+                : new("تم تأكيد هويتك",
+                    "هويتك اتأكدت، وتقدر تبعت حالتك دلوقتي.");
 
     public static NotificationText IdentityRejected(
         string? language, string? rejectionReason) =>
@@ -417,12 +430,20 @@ public static class NotificationTemplates
     public const string QueuePasswordResetRequests = "password_reset_requests";
     public const string QueueResearchRequests = "research_requests";
 
+    // نفس قاعدة المرحلة الأولى فوق: الاعتماد ما يوعدش بتقديم حالات
+    // طول ما الإضافة للفريق بس، والوعد يرجع مع قلب العلم.
     public static NotificationText RegistrationApproved(string? language) =>
-        En(language)
-            ? new("Your account is approved",
-                "The Hakim approved your registration. You can now submit cases and pledge in-kind donations.")
-            : new("تمت الموافقة على حسابك",
-                "الحكيم وافق على تسجيلك، وتقدر دلوقتي تقدم حالات وتتعهد بتبرعات عينية.");
+        PhaseOneCaseCreationPolicy.StaffOnly
+            ? En(language)
+                ? new("Your account is approved",
+                    "The Hakim approved your registration. You can now pledge in-kind donations and donate from your account.")
+                : new("تمت الموافقة على حسابك",
+                    "الحكيم وافق على تسجيلك، وتقدر دلوقتي تتعهد بتبرعات عينية وتتبرع من حسابك.")
+            : En(language)
+                ? new("Your account is approved",
+                    "The Hakim approved your registration. You can now submit cases and pledge in-kind donations.")
+                : new("تمت الموافقة على حسابك",
+                    "الحكيم وافق على تسجيلك، وتقدر دلوقتي تقدم حالات وتتعهد بتبرعات عينية.");
 
     public static NotificationText RegistrationRejected(
         string? language, string? rejectionReason) =>

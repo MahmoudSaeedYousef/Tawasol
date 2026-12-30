@@ -287,6 +287,15 @@ public class GuestDonateCommandHandler(
                     queueAfter.NewlyActivated);
             }
 
+            // الحالة غطّت هدفها بتبرع الضيف: بتعلن إنها مستنية تأكيد
+            // الحكيم زي مسار المسجل بالضبط، عشان الشاشات تتحدّث لحظيًا
+            // لحالة انتظار التأكيد (المبلغ المعلق حاجز الهدف أصلاً).
+            if (@case is not null && !isSurplus && @case.IsAwaitingConfirmation)
+            {
+                await caseUpdateService.NotifyCaseAwaitingConfirmationAsync(
+                    @case.Id, @case.PledgedAmount, @case.TargetAmount, @case.Title);
+            }
+
             return Result<GuestDonationResponseDto>.Success(
                 BuildResponse(donation, @case?.Title),
                 isSurplus

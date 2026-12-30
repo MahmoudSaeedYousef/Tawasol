@@ -85,6 +85,10 @@ public class GuestDonateHandlerTests
         updates
             .Setup(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<Guid?>(), It.IsAny<Guid?>()))
             .Returns(Task.CompletedTask);
+        updates
+            .Setup(s => s.NotifyCaseAwaitingConfirmationAsync(
+                It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<string?>()))
+            .Returns(Task.CompletedTask);
 
         var handler = new GuestDonateCommandHandler(
             cases.Object, donations.Object, files.Object, unitOfWork.Object, updates.Object,
@@ -137,6 +141,22 @@ public class GuestDonateHandlerTests
             It.Is<Donation>(d => d.CaseId == @case.Id && d.RequiredWallet() == WalletCategory.CasesFund),
             It.IsAny<CancellationToken>()), Times.Once);
         h.Updates.Verify(s => s.NotifyDonationPendingCreatedAsync(It.IsAny<Guid>(), 500m, @case.Id, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_guest_donation_covering_the_target_announces_the_case_as_awaiting_confirmation()
+    {
+        var @case = PublishedCase();
+        var h = Build(@case);
+
+        var result = await h.Handler.Handle(
+            new GuestDonateCommand(@case.Id, 10_000m, "fp", TransferMethodId: Channel.Id),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(@case.IsAwaitingConfirmation);
+        h.Updates.Verify(s => s.NotifyCaseAwaitingConfirmationAsync(
+            @case.Id, 10_000m, 10_000m, @case.Title), Times.Once);
     }
 
     [Fact]

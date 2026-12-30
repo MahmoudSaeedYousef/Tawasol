@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Tawasol.Application.Common.Security;
 using Tawasol.Application.Features.Notifications;
 using Tawasol.Application.Features.Notifications.Templates;
 using Tawasol.Application.Interfaces.Services;
@@ -103,6 +104,41 @@ public class NotificationTemplatesTests
 
         var english = NotificationTemplates.PledgeExpired("en", "blanket", 2);
         Assert.Contains("isn't on you", english.Message);
+    }
+
+    [Fact]
+    public void Phase_one_approval_texts_do_not_promise_submitting_a_case()
+    {
+        // المرحلة الأولى: الإضافة للباحث والحكيم بس، فإشعارا اعتماد
+        // التسجيل وتأكيد الهوية ما يوعدوش المستخدم العادي بتقديم
+        // حالة. لما العلم يتقلب ترجع الصياغة القديمة، والاختبار
+        // بيتبع العلم في الحالتين.
+        var registrationAr = NotificationTemplates.RegistrationApproved("ar");
+        var registrationEn = NotificationTemplates.RegistrationApproved("en");
+        var identityAr = NotificationTemplates.IdentityApproved("ar");
+        var identityEn = NotificationTemplates.IdentityApproved("en");
+
+        if (PhaseOneCaseCreationPolicy.StaffOnly)
+        {
+            Assert.Contains("تتعهد بتبرعات عينية وتتبرع من حسابك", registrationAr.Message);
+            Assert.DoesNotContain("تقدم حالات", registrationAr.Message);
+            Assert.Contains("pledge in-kind donations and donate from your account", registrationEn.Message);
+            Assert.DoesNotContain("submit cases", registrationEn.Message);
+
+            Assert.Contains("هويتك اتأكدت، شكراً ليك", identityAr.Message);
+            Assert.Contains("بلّغ عن حالة", identityAr.Message);
+            Assert.DoesNotContain("تبعت حالتك", identityAr.Message);
+            Assert.Contains("Your identity is verified. Thank you.", identityEn.Message);
+            Assert.Contains("Report a case", identityEn.Message);
+            Assert.DoesNotContain("submit your case", identityEn.Message);
+        }
+        else
+        {
+            Assert.Contains("تقدم حالات", registrationAr.Message);
+            Assert.Contains("submit cases", registrationEn.Message);
+            Assert.Contains("تبعت حالتك", identityAr.Message);
+            Assert.Contains("submit your case", identityEn.Message);
+        }
     }
 
     [Fact]

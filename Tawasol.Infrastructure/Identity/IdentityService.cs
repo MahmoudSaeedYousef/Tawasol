@@ -126,7 +126,7 @@ public class IdentityService(
 
         if (user == null)
         {
-            return Result<AuthResponseDto>.Failure("Invalid phone number or password");
+            return Result<AuthResponseDto>.Failure("Invalid phone number or password", "رقم الموبايل أو كلمة السر مش صح.");
         }
 
         // lockoutOnFailure: كل محاولة خاطئة تُحسب، وبعد 5 يُقفل الحساب 15 دقيقة (حتى لو كانت الكلمة صحيحة بعدها)
@@ -134,12 +134,12 @@ public class IdentityService(
 
         if (signIn.IsLockedOut)
         {
-            return Result<AuthResponseDto>.Failure("Account is temporarily locked. Try again in 15 minutes.");
+            return Result<AuthResponseDto>.Failure("Account is temporarily locked. Try again in 15 minutes.", "الحساب مقفول مؤقتًا بعد محاولات غلط كتير. جرّب تاني بعد 15 دقيقة.");
         }
 
         if (!signIn.Succeeded)
         {
-            return Result<AuthResponseDto>.Failure("Invalid phone number or password");
+            return Result<AuthResponseDto>.Failure("Invalid phone number or password", "رقم الموبايل أو كلمة السر مش صح.");
         }
 
         // حساب معطّل من لوحة الحكيم ما يدخلش، حتى لو الباسورد سليم.
@@ -148,7 +148,7 @@ public class IdentityService(
         // لمسار الحذف بس بوسيط الحماية في الـAPI، فمش استخدام عادي.
         if (!user.IsActive && !CanEnterForDeletionCancellation(user))
         {
-            return Result<AuthResponseDto>.Failure("الحساب موقوف. كلّم إدارة واصل.");
+            return Result<AuthResponseDto>.Failure("ACCOUNT_SUSPENDED", "الحساب موقوف. كلّم إدارة واصل.");
         }
 
         // طلب التسجيل المرفوض ما بيدخلش، والسبب بيوصله هنا بدل

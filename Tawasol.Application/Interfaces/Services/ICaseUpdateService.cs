@@ -16,7 +16,7 @@ namespace Tawasol.Application.Interfaces.Services
         Task NotifyCaseAwaitingConfirmationAsync(Guid caseId, decimal pledgedAmount, decimal targetAmount, string? title = null);
         // تعهد عيني جديد: الاسم الحقيقي للحكيم وللمتعهد، والاسم البديل (لو مخفي)
         // لمجموعة الحالة، ومعاهم اسم البند والكمية عشان الشريط الطاير.
-        Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false);
+        Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false, Guid? pledgeId = null);
         // PledgeId واسم البند والكمية للكل، وDonorId للحكيم وللمتعهد نفسه بس.
         // reason موجود بس في إلغاء الحكيم للمقبول، وبيروح للحكيم وللمتعهد
         // نفسه بس — مش لمجموعة الحالة.
@@ -24,9 +24,10 @@ namespace Tawasol.Application.Interfaces.Services
         // اسم المتبرع واسم البند والكمية: بيتبعتوا للحكيم وللمتبرع نفسه بس،
         // ومش بيروحوا لمجموعة الحالة.
         Task NotifyPledgeAcceptedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0);
-        // رفض التعهد: DonorId والسبب للحكيم وللمتعهد نفسه، ومجموعة الحالة بتاخد
-        // السبب من غير أي معرّف للشخص (نفس تقسيم DonationRejected).
-        // اسم البند والكمية مع السبب: بيتنفعوا في النسختين، مفيش فيهم بيانات شخصية.
+        // رفض التعهد: السبب للحكيم ولصاحب التعهد بس (المسجل بحسابه،
+        // والضيف بمجموعة تتبع الكود)، ومجموعة الحالة والعامة بياخدوا
+        // إشارة الرفض من غير السبب (نفس تقسيم DonationRejected).
+        // اسم البند والكمية في كل النسخ، مفيش فيهم بيانات شخصية.
         Task NotifyPledgeRejectedAsync(Guid caseId, Guid itemId, Guid pledgeId, Guid donorId, string? reason = null, string? itemName = null, int quantity = 0);
         Task NotifyVillageStatsUpdatedAsync();
         Task NotifyCaseCreatedAsync(Guid caseId, string title, string status, string caseType, Guid createdBy);
@@ -214,3 +215,4 @@ namespace Tawasol.Application.Interfaces.Services
             NotifyPledgeProofSubmittedAsync(pledgeId, itemId, donorId, status);
     }
 }
+

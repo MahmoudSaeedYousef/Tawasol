@@ -406,6 +406,9 @@ namespace Tawasol.Infrastructure.Services
         public Task NotifyDonationPendingCreatedAsync(Guid donationId, decimal amount, Guid? caseId, Guid? donorId)
         {
             var groups = new List<string> { RealtimeGroups.Role("Hakim"), RealtimeGroups.Donation(donationId) };
+            // صاحب الطلب المسجل مستلم زي باقي أحداث التبرع: «أثري» على
+            // جهاز تاني يتحدّث لحظيًا. الحمولة من غير معرّف أو اسم متبرع.
+            if (donorId.HasValue) groups.Add(RealtimeGroups.User(donorId.Value));
             if (caseId.HasValue)
             {
                 groups.Add(RealtimeGroups.Case(caseId.Value));

@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Idempotency;
@@ -27,7 +28,8 @@ public class DonateCommandHandler(
     IReviewQueueNotifier? reviewQueueNotifier = null,
     ITransferMethodRepository? transferMethodRepository = null,
     IDonationQueueRepository? queueRepository = null,
-    IUserRepository? userRepository = null)
+    IUserRepository? userRepository = null,
+    ILogger<DonateCommandHandler>? logger = null)
     : IRequestHandler<DonateCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DonateCommand request, CancellationToken ct)
@@ -172,6 +174,10 @@ public class DonateCommandHandler(
 
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
+            logger?.LogInformation(
+                "تبرع اتسجل {DonationId}: {Amount} جنيه، حالة {CaseId}، ضيف {IsGuest}",
+                donation.Id, donation.Amount, donation.CaseId, donation.IsGuestDonation);
+
 
             // البث بعد الـ commit بس
             // الحكيم يعرف إن فيه تعهد/فائض مستني قراره. الفائض من غير

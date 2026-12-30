@@ -47,6 +47,15 @@ namespace Tawasol.Infrastructure.Services
                     await _hubContext.Clients.Groups(groups).ReceiveCaseEvent(envelope);
                 else
                     await _hubContext.Clients.All.ReceiveCaseEvent(envelope);
+
+                // سطر واحد لكل بث فعلي: ده المدخل اللي يتحقق منه إن
+                // التحديث اللحظي اتبعت فعلاً ولمين، بدل نبضات الاتصال
+                // اللي كانت مالية اللوج من غير معلومة.
+                _logger?.LogInformation(
+                    "SignalR {EventType} -> {Target} (حالة {CaseId})",
+                    envelope.EventType,
+                    groups is { Length: > 0 } ? string.Join(", ", groups) : "الكل",
+                    envelope.CaseId);
             }
             catch (Exception ex)
             {

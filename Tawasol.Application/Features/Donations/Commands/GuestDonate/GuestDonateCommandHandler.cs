@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.AspNetCore.Http;
 using Tawasol.Application.Common.Donations;
 using Tawasol.Application.Common.Security;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tawasol.Application.Common.Idempotency;
 using Tawasol.Application.Common.Models;
@@ -34,7 +35,8 @@ public class GuestDonateCommandHandler(
     IDonationQueueRepository? queueRepository = null,
     // بوابة حدود المحاولات: مفتاح القواعد المؤقت واستثناءات
     // التجربة (جهاز/حساب معتمد) بيعدّوا السقف اليومي
-    IRateLimitGate? rateLimitGate = null)
+    IRateLimitGate? rateLimitGate = null,
+    ILogger<GuestDonateCommandHandler>? logger = null)
     : IRequestHandler<GuestDonateCommand, Result<GuestDonationResponseDto>>,
       IRequestHandler<GuestDonateWithReceiptCommand, Result<GuestDonationResponseDto>>
 {
@@ -259,6 +261,10 @@ public class GuestDonateCommandHandler(
                     decision, donation.Id, DateTime.UtcNow);
             await unitOfWork.SaveChangesAsync(ct);
             await unitOfWork.CommitTransactionAsync(ct);
+            logger?.LogInformation(
+                "تبرع اتسجل {DonationId}: {Amount} جنيه، حالة {CaseId}، ضيف {IsGuest}",
+                donation.Id, donation.Amount, donation.CaseId, donation.IsGuestDonation);
+
 
             // البث بعد الـ commit بس: الحكيم يعرف إن فيه تبرع ضيف/فائض
             // مستني قراره (من غير أي بيانات شخصية، والفائض من غير caseId)

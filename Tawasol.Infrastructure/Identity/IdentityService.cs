@@ -44,6 +44,19 @@ public class IdentityService(
     private readonly AuthSessionOptions _sessionOptions = AuthSessionOptions.FromConfiguration(configuration);
     private readonly ILogger _logger = logger ?? NullLogger<IdentityService>.Instance;
 
+    // فشل الدخول بسطر واحد بسببه الحقيقي، والرقم مقنّع وكلمة السر
+    // ما بتتسجلش أبداً — ده اللي بيفرّق بين «كلمة سر غلط» و«مقفول».
+    private void LogLoginFailure(string phoneNumber, string reason) =>
+        _logger.LogWarning("فشل دخول {Phone}: {Reason}", MaskPhone(phoneNumber), reason);
+
+    private static string MaskPhone(string? phoneNumber)
+    {
+        var digits = new string((phoneNumber ?? string.Empty).Where(char.IsDigit).ToArray());
+        return digits.Length <= 5
+            ? "****"
+            : digits[..3] + "****" + digits[^2..];
+    }
+
     public async Task<Result<AuthResponseDto>> RegisterAsync(
         string fullName, string phoneNumber, string password,
         string? governorate = null, string? village = null, string? deviceId = null)
@@ -126,6 +139,7 @@ public class IdentityService(
 
         if (user == null)
         {
+            LogLoginFailure(phoneNumber, "رقم مش مسجل");
             return Result<AuthResponseDto>.Failure("Invalid phone number or password", "رقم الموبايل أو كلمة السر مش صح.");
         }
 
@@ -134,11 +148,13 @@ public class IdentityService(
 
         if (signIn.IsLockedOut)
         {
+            LogLoginFailure(phoneNumber, "حساب مقفول مؤقتًا 15 دقيقة");
             return Result<AuthResponseDto>.Failure("Account is temporarily locked. Try again in 15 minutes.", "الحساب مقفول مؤقتًا بعد محاولات غلط كتير. جرّب تاني بعد 15 دقيقة.");
         }
 
         if (!signIn.Succeeded)
         {
+            LogLoginFailure(phoneNumber, "كلمة سر غلط");
             return Result<AuthResponseDto>.Failure("Invalid phone number or password", "رقم الموبايل أو كلمة السر مش صح.");
         }
 
@@ -148,6 +164,7 @@ public class IdentityService(
         // لمسار الحذف بس بوسيط الحماية في الـAPI، فمش استخدام عادي.
         if (!user.IsActive && !CanEnterForDeletionCancellation(user))
         {
+            LogLoginFailure(phoneNumber, "حساب موقوف");
             return Result<AuthResponseDto>.Failure("ACCOUNT_SUSPENDED", "الحساب موقوف. كلّم إدارة واصل.");
         }
 
@@ -159,6 +176,7 @@ public class IdentityService(
             var reason = string.IsNullOrWhiteSpace(user.RegistrationRejectedReason)
                 ? string.Empty
                 : $" السبب: {user.RegistrationRejectedReason}";
+            LogLoginFailure(phoneNumber, "طلب تسجيل مرفوض");
             return Result<AuthResponseDto>.Failure(
                 "REGISTRATION_REJECTED",
                 "طلب تسجيلك ما اتوافقش عليه." + reason + " كلّم الحكيم لو شايف إن ده غلط.");

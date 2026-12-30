@@ -41,6 +41,16 @@ builder.Services.Configure<Tawasol.Application.Common.Settings.ErrorLogOptions>(
 
 var loggerConfiguration = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
+    // اللوج مقري: سطور ASP.NET الداخلية وEF Core وSignalR بتتخفي،
+    // وبيفضل سطر واحد لكل طلب (RequestLoggingMiddleware) وأحداث
+    // الشغل المهمة وبث SignalR الفعلي والاستعلام البطيء أو الفاشل.
+    // الـoverrides هنا في الكود مش في appsettings بس، عشان أي إعداد
+    // بيئة على السيرفر ما يرجعش الزحمة من غير ما نحس.
+    .MinimumLevel.Information()
+    .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
+    .MinimumLevel.Override("Microsoft.AspNetCore.SignalR", LogEventLevel.Warning)
+    .MinimumLevel.Override("Microsoft.AspNetCore.Http.Connections", LogEventLevel.Warning)
     .Enrich.FromLogContext()
     .WriteTo.Console()
     .WriteTo.File("Logs/tawasol_log.txt", rollingInterval: RollingInterval.Day);
@@ -615,6 +625,9 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 });
+
+// سطر واحد لكل طلب في اللوج، قبل أي حاجة تانية عشان يقيس الطلب كله
+app.UseMiddleware<RequestLoggingMiddleware>();
 
 // قبل معالج الاستثناءات: عشان يشوف كود الحالة النهائي ويمنع تسجيل الطلب مرتين
 app.UseMiddleware<BusinessErrorLoggingMiddleware>();

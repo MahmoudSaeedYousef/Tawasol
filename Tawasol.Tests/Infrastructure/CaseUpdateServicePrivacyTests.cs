@@ -68,27 +68,63 @@ public class CaseUpdateServicePrivacyTests
     }
 
     [Fact]
-    public async Task A_rejected_pledge_sends_the_donor_id_only_to_the_hakim_and_the_donor()
+    public async Task A_rejected_pledge_sends_the_reason_only_to_the_hakim_and_the_owner()
     {
         var caseId = Guid.NewGuid();
+        var pledgeId = Guid.NewGuid();
         var donorId = Guid.NewGuid();
         var capture = new Capture();
         var service = capture.BuildService();
 
         await service.NotifyPledgeRejectedAsync(
-            caseId, Guid.NewGuid(), Guid.NewGuid(), donorId,
+            caseId, Guid.NewGuid(), pledgeId, donorId,
             reason: "الكمية مش مطابقة للطلب", itemName: "بطاطين", quantity: 3);
 
-        Assert.Equal(2, capture.Envelopes.Count);
+        Assert.Equal(3, capture.Envelopes.Count);
 
+        // الحكيم وصاحب التعهد المسجل: السبب موجود
+        Assert.Contains("role:Hakim", capture.Groups[0]);
         Assert.Contains($"user:{donorId}", capture.Groups[0]);
         Assert.Equal(donorId, Read(capture.Envelopes[0].Data, "DonorId"));
         Assert.Equal("الكمية مش مطابقة للطلب", Read(capture.Envelopes[0].Data, "Reason"));
 
-        Assert.Contains($"case:{caseId}", capture.Groups[1]);
-        Assert.Null(Read(capture.Envelopes[1].Data, "DonorId"));
+        // متتبع الكود هو صاحب التعهد نفسه: السبب موجود، ولوحده
+        Assert.Equal(new[] { $"donation:{pledgeId}" }, capture.Groups[1]);
         Assert.Equal("الكمية مش مطابقة للطلب", Read(capture.Envelopes[1].Data, "Reason"));
-        Assert.Equal(3, Read(capture.Envelopes[1].Data, "Quantity"));
+
+        // مجموعة الحالة والعامة: إشارة رفض من غير السبب ومن غير معرّف
+        Assert.Contains($"case:{caseId}", capture.Groups[2]);
+        Assert.Contains("public", capture.Groups[2]);
+        Assert.Null(Read(capture.Envelopes[2].Data, "DonorId"));
+        Assert.Null(Read(capture.Envelopes[2].Data, "Reason"));
+        Assert.Equal(3, Read(capture.Envelopes[2].Data, "Quantity"));
+    }
+
+    [Fact]
+    public async Task A_rejected_donation_sends_the_reason_only_to_the_hakim_and_the_owner()
+    {
+        var caseId = Guid.NewGuid();
+        var donationId = Guid.NewGuid();
+        var donorId = Guid.NewGuid();
+        var capture = new Capture();
+        var service = capture.BuildService();
+
+        await service.NotifyDonationRejectedAsync(
+            caseId, donationId, "الإيصال مش واضح", donorId, amount: 100);
+
+        Assert.Equal(3, capture.Envelopes.Count);
+
+        Assert.Contains("role:Hakim", capture.Groups[0]);
+        Assert.Contains($"user:{donorId}", capture.Groups[0]);
+        Assert.Equal("الإيصال مش واضح", Read(capture.Envelopes[0].Data, "Reason"));
+
+        Assert.Equal(new[] { $"donation:{donationId}" }, capture.Groups[1]);
+        Assert.Equal("الإيصال مش واضح", Read(capture.Envelopes[1].Data, "Reason"));
+
+        Assert.Contains($"case:{caseId}", capture.Groups[2]);
+        Assert.Contains("public", capture.Groups[2]);
+        Assert.Null(Read(capture.Envelopes[2].Data, "Reason"));
+        Assert.Null(Read(capture.Envelopes[2].Data, "DonorId"));
     }
 
     [Fact]
@@ -525,3 +561,4 @@ public class CaseUpdateServicePrivacyTests
         Assert.Equal(new[] { $"user:{ownerId}" }, capture.Groups[5]);
     }
 }
+

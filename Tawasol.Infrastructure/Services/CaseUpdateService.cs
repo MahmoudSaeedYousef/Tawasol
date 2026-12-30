@@ -86,7 +86,7 @@ namespace Tawasol.Infrastructure.Services
         // تعهد عيني جديد: نفس تقسيم القبول. النسخة اللي فيها الاسم الحقيقي بتروح
         // للحكيم وللمتعهد نفسه الأول، ومجموعة الحالة بتاخد نسخة فيها الاسم البديل
         // (لو المتعهد مخفي) أو الاسم العادي، ومعاها اسم البند والكمية للشريط الطاير.
-        public async Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false)
+        public async Task NotifyPledgeCreatedAsync(Guid caseId, Guid itemId, Guid donorId, string? donorName = null, string? itemName = null, int quantity = 0, bool isAnonymous = false, Guid? pledgeId = null)
         {
             await PublishAsync(
                 new CaseEventEnvelope("PledgeCreated", caseId, DateTime.UtcNow, EnvelopeVersion,
@@ -94,6 +94,7 @@ namespace Tawasol.Infrastructure.Services
                     {
                         CaseId = caseId,
                         ItemId = itemId,
+                        PledgeId = pledgeId,
                         Status = "Pledged",
                         DonorName = donorName,
                         ItemName = itemName,
@@ -111,6 +112,7 @@ namespace Tawasol.Infrastructure.Services
                     {
                         CaseId = caseId,
                         ItemId = itemId,
+                        PledgeId = pledgeId,
                         Status = "Pledged",
                         DonorName = publicDonorName,
                         ItemName = itemName,
@@ -553,12 +555,12 @@ namespace Tawasol.Infrastructure.Services
         {
             await PublishAsync(
                 new CaseEventEnvelope("DeliveryConfirmed", caseId, DateTime.UtcNow, EnvelopeVersion,
-                    new { CaseId = caseId, ItemId = itemId, Quantity = quantity, DonorId = donorId, ItemName = itemName }),
+                    new { CaseId = caseId, ItemId = itemId, PledgeId = pledgeId, Quantity = quantity, DonorId = donorId, ItemName = itemName }),
                 RealtimeGroups.Role("Hakim"), RealtimeGroups.User(donorId));
 
             await PublishAsync(
                 new CaseEventEnvelope("DeliveryConfirmed", caseId, DateTime.UtcNow, EnvelopeVersion,
-                    new { CaseId = caseId, ItemId = itemId, Quantity = quantity, ItemName = itemName }),
+                    new { CaseId = caseId, ItemId = itemId, PledgeId = pledgeId, Quantity = quantity, ItemName = itemName }),
                 RealtimeGroups.Case(caseId), RealtimeGroups.PublicCase(caseId),
                 RealtimeGroups.Donation(pledgeId), RealtimeGroups.Public);
         }

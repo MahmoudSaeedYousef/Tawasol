@@ -144,7 +144,8 @@ public class PledgeInKindDonationCommandHandler(
             donor?.FullName,
             item.Name,
             request.Quantity,
-            request.IsAnonymous);
+            request.IsAnonymous,
+            donation.Id);
 
         // طابور مراجعة الحكيم: محفوظ وبادج فورًا، وpush مجمّع عند حد أو وقت
         if (reviewQueueNotifier is not null)
